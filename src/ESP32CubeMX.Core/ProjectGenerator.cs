@@ -35,6 +35,11 @@ public static class ProjectGenerator
             string path = Path.Combine(directory, relative);
             if (!File.Exists(path) || File.ReadAllText(path) != contents) ProjectStore.WriteAtomically(path, contents);
         }
+        foreach (var (relative, known) in previous.Where(pair => !files.ContainsKey(pair.Key)))
+        {
+            string path = Path.Combine(directory, relative);
+            if (File.Exists(path) && Hash(File.ReadAllText(path)) == known) File.Delete(path);
+        }
         var preserved = new Dictionary<string, string>
         {
             ["main/CMakeLists.txt"] = "idf_component_register(SRCS \"main.c\" INCLUDE_DIRS \".\" REQUIRES esp32mx_config)\n",
@@ -58,10 +63,17 @@ public static class ProjectGenerator
 
     public static Dictionary<string, string> Render(ProjectConfig project)
     {
+        if (!IdfVersionSupport.TryResolve(project, out var profile, out string versionError))
+            throw new InvalidOperationException(versionError);
         var peripherals = ConfigValidator.EffectivePeripherals(project);
-        var dependencies = new HashSet<string> { "esp_driver_gpio", "freertos" };
+        var dependencies = new HashSet<string> { "freertos", profile.UsesGranularDriverComponents ? "esp_driver_gpio" : "driver" };
         foreach (var item in peripherals)
         {
+            if (!profile.UsesGranularDriverComponents)
+            {
+                if (item.Kind == "ADC") dependencies.Add("esp_adc");
+                continue;
+            }
             dependencies.Add(item.Kind switch
             {
                 "UART" => "esp_driver_uart", "I2C" => "esp_driver_i2c", "SPI" => "esp_driver_spi",
@@ -71,19 +83,42 @@ public static class ProjectGenerator
         }
         if (project.EnableWifi) dependencies.UnionWith(["esp_wifi","esp_event","esp_netif","nvs_flash"]);
         if (project.EnableBluetooth) dependencies.UnionWith(["bt","nvs_flash"]);
+        if (project.Framework == ProjectFrameworks.PlatformIO && !ProjectFrameworks.SupportsPlatformIO(project.Target))
+            throw new InvalidOperationException("PlatformIO 官方平台暂未提供当前芯片的开发板定义，请改用 ESP-IDF。");
         var files = new Dictionary<string,string>
         {
-            ["CMakeLists.txt"] = "cmake_minimum_required(VERSION 3.16)\n" +
-                "set(IDF_TARGET \"" + project.Target + "\" CACHE STRING \"Target chip\")\n" +
-                "file(MAKE_DIRECTORY \"${CMAKE_SOURCE_DIR}/.esp32mx\")\n" +
-                "set(SDKCONFIG \"${CMAKE_SOURCE_DIR}/.esp32mx/sdkconfig\")\n" +
-                "include($ENV{IDF_PATH}/tools/cmake/project.cmake)\n" +
-                "project(" + project.Name + ")\n",
+            ["CMakeLists.txt"] = project.Framework == ProjectFrameworks.PlatformIO
+                ? "cmake_minimum_required(VERSION 3.16)\n" +
+                  "include($ENV{IDF_PATH}/tools/cmake/project.cmake)\n" +
+                  "project(" + project.Name + ")\n"
+                : "cmake_minimum_required(VERSION 3.16)\n" +
+                  "set(IDF_TARGET \"" + project.Target + "\" CACHE STRING \"Target chip\")\n" +
+                  "file(MAKE_DIRECTORY \"${CMAKE_SOURCE_DIR}/.esp32mx\")\n" +
+                  "set(SDKCONFIG \"${CMAKE_SOURCE_DIR}/.esp32mx/sdkconfig\")\n" +
+                  "include($ENV{IDF_PATH}/tools/cmake/project.cmake)\n" +
+                  "project(" + project.Name + ")\n",
             ["components/esp32mx_config/CMakeLists.txt"] = "idf_component_register(SRCS \"esp32mx.c\" INCLUDE_DIRS \"include\" REQUIRES " + string.Join(' ', dependencies.Order()) + ")\n",
             ["components/esp32mx_config/include/esp32mx.h"] = RenderHeader(peripherals),
-            ["sdkconfig.defaults"] = RenderDefaults(project),
-            ["components/esp32mx_config/esp32mx.c"] = RenderC(project, peripherals)
+            ["sdkconfig.defaults"] = RenderDefaults(project, profile),
+            ["components/esp32mx_config/esp32mx.c"] = RenderC(project, peripherals, profile)
         };
+        if (project.Framework == ProjectFrameworks.PlatformIO)
+        {
+            string board = ProjectFrameworks.PlatformIOBoard(project.Target) ?? throw new InvalidOperationException("当前芯片没有 PlatformIO 开发板映射。");
+            var ini = new List<string>
+            {
+                "[platformio]",
+                "src_dir = main",
+                "",
+                "[env:" + board + "]",
+                "platform = " + ProjectFrameworks.PlatformIoPlatform,
+                "board = " + board,
+                "framework = espidf",
+                "monitor_speed = 115200"
+            };
+            if (project.Partitions.Count > 0) ini.Add("board_build.partitions = partitions.csv");
+            files["platformio.ini"] = string.Join('\n', ini) + "\n";
+        }
         if (project.Partitions.Count > 0)
             files["partitions.csv"] = "# Name, Type, SubType, Offset, Size, Flags\n" + string.Join('\n', ConfigValidator.LayoutPartitions(project).Select(p =>
                 $"{p.Partition.Name},{p.Partition.Type},{p.Partition.Subtype},0x{p.Start:x},0x{p.Size:x},{p.Partition.Flags}")) + "\n";
@@ -110,7 +145,7 @@ public static class ProjectGenerator
             string.Join('\n', declarations) + "\n#ifdef __cplusplus\n}\n#endif\n";
     }
 
-    private static string RenderDefaults(ProjectConfig p)
+    private static string RenderDefaults(ProjectConfig p, IdfVersionProfile profile)
     {
         var config = new Dictionary<string,string>(p.Kconfig)
         {
@@ -127,12 +162,13 @@ public static class ProjectGenerator
             config["CONFIG_BT_ENABLED"] = "y";
             config["CONFIG_BT_NIMBLE_ENABLED"] = "y";
         }
-        return "# Generated by ESP32CubeMX. ESP-IDF 5.5 driver API.\n" + string.Join('\n', config.OrderBy(x => x.Key).Select(x => $"{x.Key}={x.Value}")) + "\n";
+        if (profile.IsSixOrNewer) config["CONFIG_COMPILER_DISABLE_DEFAULT_ERRORS"] = "y";
+        return $"# Generated by ESP32CubeMX for ESP-IDF {profile.Version}.\n" + string.Join('\n', config.OrderBy(x => x.Key).Select(x => $"{x.Key}={x.Value}")) + "\n";
     }
 
-    private static string RenderC(ProjectConfig project, IReadOnlyList<PeripheralConfig> peripherals)
+    private static string RenderC(ProjectConfig project, IReadOnlyList<PeripheralConfig> peripherals, IdfVersionProfile profile)
     {
-        var includes = new SortedSet<string> { "esp32mx.h", "esp_err.h", "driver/gpio.h", "freertos/FreeRTOS.h", "freertos/task.h", "stdint.h" };
+        var includes = new SortedSet<string> { "esp32mx.h", "esp_err.h", "driver/gpio.h", "freertos/FreeRTOS.h", "freertos/idf_additions.h", "freertos/task.h", "stdint.h" };
         var declarations = new StringBuilder();
         var initialization = new StringBuilder();
         void Add(string text) => initialization.AppendLine("    " + text);
@@ -206,7 +242,8 @@ public static class ProjectGenerator
                     int duty = (int)(((1L << bits) - 1) * Param(p,"DutyPercent",50) / 100);
                     Add($"ledc_timer_config_t {id}_timer = {{ .speed_mode = LEDC_LOW_SPEED_MODE, .duty_resolution = (ledc_timer_bit_t){bits}, .timer_num = LEDC_TIMER_{timer}, .freq_hz = {Param(p,"FrequencyHz",1000)}, .clk_cfg = LEDC_AUTO_CLK }};");
                     Add($"ESP_ERROR_CHECK(ledc_timer_config(&{id}_timer));");
-                    Add($"ledc_channel_config_t {id}_channel = {{ .gpio_num = {Pin(p.Instance,"PWM")}, .speed_mode = LEDC_LOW_SPEED_MODE, .channel = LEDC_CHANNEL_{index}, .intr_type = LEDC_INTR_DISABLE, .timer_sel = LEDC_TIMER_{timer}, .duty = {duty}, .hpoint = 0 }};");
+                    string interruptType = profile.IsSixOrNewer ? "" : ".intr_type = LEDC_INTR_DISABLE, ";
+                    Add($"ledc_channel_config_t {id}_channel = {{ .gpio_num = {Pin(p.Instance,"PWM")}, .speed_mode = LEDC_LOW_SPEED_MODE, .channel = LEDC_CHANNEL_{index}, {interruptType}.timer_sel = LEDC_TIMER_{timer}, .duty = {duty}, .hpoint = 0 }};");
                     Add($"ESP_ERROR_CHECK(ledc_channel_config(&{id}_channel));");
                     break;
                 case "GPTimer":

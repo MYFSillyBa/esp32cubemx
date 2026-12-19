@@ -59,7 +59,7 @@ internal sealed class SettingsDialog : Window
         Grid.SetColumn(check, 1);
         versionRow.Children.Add(check);
         update.Children.Add(versionRow);
-        var auto = new CheckBox { Content = "启动时自动检测更新", IsChecked = updater.StartupCheckEnabled, FontSize = 12.5, Foreground = Ink };
+        var auto = new CheckBox { Content = "每 1 分钟自动检测更新", IsChecked = updater.StartupCheckEnabled, FontSize = 12.5, Foreground = Ink };
         auto.IsCheckedChanged += (_, _) => updater.StartupCheckEnabled = auto.IsChecked == true;
         update.Children.Add(auto);
         if (updater.Scheduled is { } queued)
@@ -75,24 +75,27 @@ internal sealed class SettingsDialog : Window
         }
         root.Children.Add(Card(update));
 
-        var chip = new StackPanel { Spacing = 10 };
-        chip.Children.Add(SectionTitle("当前芯片"));
-        var chipRow = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 12 };
-        chipRow.Children.Add(new StackPanel
+        if (mainWindow.HasProject)
         {
-            Spacing = 2, VerticalAlignment = VerticalAlignment.Center,
-            Children =
+            var chip = new StackPanel { Spacing = 10 };
+            chip.Children.Add(SectionTitle("当前芯片"));
+            var chipRow = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 12 };
+            chipRow.Children.Add(new StackPanel
             {
-                new TextBlock { Text = mainWindow.CurrentChipName, FontSize = 14, FontWeight = FontWeight.SemiBold, Foreground = Ink },
-                new TextBlock { Text = "查看当前目标的官方芯片资料", FontSize = 12, Foreground = Muted }
-            }
-        });
-        var docs = SecondaryButton("打开芯片资料 ↗");
-        docs.Click += (_, _) => mainWindow.OpenCurrentChipDocumentation();
-        Grid.SetColumn(docs, 1);
-        chipRow.Children.Add(docs);
-        chip.Children.Add(chipRow);
-        root.Children.Add(Card(chip));
+                Spacing = 2, VerticalAlignment = VerticalAlignment.Center,
+                Children =
+                {
+                    new TextBlock { Text = mainWindow.CurrentChipName, FontSize = 14, FontWeight = FontWeight.SemiBold, Foreground = Ink },
+                    new TextBlock { Text = "查看当前目标的官方芯片资料", FontSize = 12, Foreground = Muted }
+                }
+            });
+            var docs = SecondaryButton("打开芯片资料 ↗");
+            docs.Click += (_, _) => mainWindow.OpenCurrentChipDocumentation();
+            Grid.SetColumn(docs, 1);
+            chipRow.Children.Add(docs);
+            chip.Children.Add(chipRow);
+            root.Children.Add(Card(chip));
+        }
 
         var developer = new StackPanel { Spacing = 12 };
         developer.Children.Add(SectionTitle("开发者与项目"));

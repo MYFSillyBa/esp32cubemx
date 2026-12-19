@@ -8,6 +8,7 @@ public sealed class ProjectConfig
     public int FormatVersion { get; set; } = 1;
     public string Name { get; set; } = "MyESP32Project";
     public string Target { get; set; } = "esp32s3";
+    public string Framework { get; set; } = ProjectFrameworks.EspIdf;
     public string Board { get; set; } = "通用 SoC";
     public string PackageId { get; set; } = "";
     public int CpuFrequencyMHz { get; set; } = 240;
@@ -74,6 +75,7 @@ public static class ProjectStore
         var project = JsonSerializer.Deserialize<ProjectConfig>(File.ReadAllText(file), Json)
             ?? throw new InvalidDataException("工程文件内容为空。");
         if (project.FormatVersion != 1) throw new InvalidDataException("工程文件格式版本不受支持。");
+        if (string.IsNullOrWhiteSpace(project.Framework)) project.Framework = ProjectFrameworks.EspIdf;
         _ = ChipCatalog.Get(project.Target);
         return project;
     }

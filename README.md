@@ -1,27 +1,35 @@
 # ESP32CubeMX
 
-面向 ESP32 的独立可视化配置工具。C# / .NET 10 + Avalonia 构建桌面界面，生成标准 ESP-IDF C 工程。
+面向 ESP32 的独立可视化配置工具。C# / .NET 10 + Avalonia 构建桌面界面，生成 ESP-IDF C 工程，也可生成 PlatformIO 工程。
 
-## 当前版本 v0.1.3
+## 当前版本 v0.2.0
 
-已有功能包含 10 个正式 ESP-IDF 5.5 目标的 GPIO 数据、12 种芯片物理封装、5 种 WROOM 模组图形、引脚映射、基础资源检查、时钟参数、外设初始化、Flash 分区、FreeRTOS 任务、Wi-Fi/BLE 基础初始化、附加 Kconfig、工程生成及自动更新。工作台采用外设资源、模式参数和物理引脚图联动的独立工程配置布局，按官方封装尺寸、间距和焊盘位置绘制，支持缩放、拖动、点击以及物理引脚数据导出。
-
-这是持续开发的早期版本。部分芯片特殊外设、完整时钟树联动、驱动配置覆盖率、SDK 包管理、更多模组和开发板库仍待实现。
+- **全新新建流程**：启动先显示欢迎页，可新建工程或打开已有 `.espmx`；新建后依次搜索芯片、选择对应封装、选择本次配置使用的开发框架和 ESP-IDF 版本，再进入配置工作台。工程管理中的“新建”也会回到这个流程。
+- **开发框架可选**：ESP-IDF 与 PlatformIO 二选一；PlatformIO 生成 `platformio.ini`，固定 `platformio/espressif32@6.12.0`（内置 ESP-IDF 5.5.0）。官方平台暂无开发板映射的芯片会禁用 PlatformIO 并说明原因。
+- **ESP-IDF 版本适配**：支持 ESP-IDF 5.2–6.1。软件读取当前工程所选 SDK 的版本并按版本生成不同配置和源码：
+  - 5.2 使用合并的 `driver` 组件依赖；5.3–5.5 使用拆分后的 `esp_driver_*` 组件；
+  - 6.0–6.1 额外适配已弃用的 LEDC 配置项、FreeRTOS 附加接口头文件与编译器严格警告设置；
+  - 按版本与芯片校验目标支持矩阵（例如 5.2 不支持 ESP32-P4 / C5 / C61，5.3 起支持 P4，5.5 起支持 C5 / C61），不兼容时在选择页和配置检查中明确提示并阻止生成。
+- **自动安装 ESP-IDF**：未检测到 SDK 时提供“下载并安装 ESP-IDF”入口，也可在工程设置中安装或切换版本。安装窗口默认使用 `<软件目录>\sdks\esp-idf`，安装目录与 ESP-IDF 版本均可选择；需勾选同意后才会开始。安装使用 Espressif 官方 EIM CLI，显示下载/安装状态和日志，完成后自动检测并将新版本写回当前工程。
+- **下载源自动选择**：下载时先 ping `www.google.com`，连通使用官方源，不通时自动使用国内镜像（`dl.espressif.cn` / `git.espressif.com.cn` / 清华 PyPI 镜像）；窗口展示官方与国内镜像下载地址，但不再要求用户选择。若一条源失败，会自动切换到另一条源重试。
+- **自动更新**：每 1 分钟检查一次更新；发现新版本后，在没有其他模态窗口时弹窗提示。同一版本每次运行只自动提示一次，手动检查仍可随时使用。设置窗口集中显示软件更新、当前芯片资料、项目仓库和开发者主页。
+- 已有能力：10 个 ESP32 目标的 GPIO 资料、12 种芯片物理封装、5 种 WROOM 模组图形、引脚映射与资源检查、外设初始化、Flash 分区、FreeRTOS 任务、Wi-Fi/BLE 基础初始化、附加 Kconfig、代码生成及自动更新。
+- 修复：打开“代码预览”时可能因选择事件冒泡触发刷新重入而导致应用崩溃的问题。
 
 ## 本地运行
 
-1. 安装 .NET 10 SDK，并准备 ESP-IDF 5.5.4（包含官方工具链及其运行环境）。
+1. 安装 .NET 10 SDK。已有 ESP-IDF SDK 时可自动发现；没有时可在新建工程流程中下载安装。只有 PlatformIO 框架不需要本机 ESP-IDF。
 2. 执行以下命令。
 
 ~~~powershell
 dotnet run --project src/ESP32CubeMX.Desktop
 ~~~
 
-软件内选择目标芯片、引脚、外设及参数，保存 .espmx 文件，点击生成代码选择目标目录。生成后的 main/main.c 留给业务逻辑，自动生成的组件文件若被修改，下一次生成会提示冲突并保留修改。生成工程可直接由外部 ESP-IDF 开发环境打开。
+软件内选择目标芯片、封装、开发框架与可用 SDK 版本，配置引脚、外设及参数，保存 `.espmx` 文件，点击生成代码选择目标目录。生成后的 `main/main.c` 留给业务逻辑，自动生成的组件文件若被修改，下一次生成会提示冲突并保留修改。切换 SDK 或开发框架后，生成器会自动更新对应的依赖与配置；用户修改过的文件不会被覆盖。
 
-Windows 安装程序默认勾选创建桌面快捷方式，并在安装完成页提供打开 ESP32CubeMX 的选项。
+PlatformIO 工程使用 `[platformio] src_dir = main`，可直接由 PlatformIO 打开。ESP-IDF 工程可切换到其他已安装且受支持的 ESP-IDF 版本重新生成并构建。
 
-顶栏只保留“设置”入口，芯片资料、检查更新、GitHub/Gitee 项目仓库和开发者个人主页集中在设置窗口中展示。界面采用浅色 Fluent 风格；更新下载在窗口内显示进度条、百分比、已下载大小和总大小，并支持取消。应用、窗口、安装程序和快捷方式统一使用黄底 MX 图标。发布输出为包含完整运行文件的多文件目录，安装包仍打包为一个 Setup.exe。
+Windows 安装程序默认勾选创建桌面快捷方式，并在安装完成页提供打开 ESP32CubeMX 的选项。顶栏只保留“设置”入口；软件采用浅色 Fluent 风格，更新下载窗口显示进度条、百分比、已下载大小和总大小，并支持取消。应用、窗口、安装程序和快捷方式统一使用黄底 MX 图标。发布输出为包含完整运行文件的多文件目录，安装包仍打包为一个 Setup.exe。
 
 ## CLI
 
@@ -32,6 +40,8 @@ dotnet run --project src/ESP32CubeMX.Cli -- generate project.espmx output-direct
 dotnet run --project src/ESP32CubeMX.Cli -- pinout project.espmx pinout.csv
 ~~~
 
+ESP-IDF 工程的 `.espmx` 需要包含可读取版本的 `SdkPath`；PlatformIO 工程使用固定 IDE 配置，无需本机 SDK 路径。
+
 ## 测试与发布
 
 ~~~powershell
@@ -40,7 +50,9 @@ dotnet run --project tests/ESP32CubeMX.Smoke -- artifacts/idf-smoke --idf
 .\scripts\Build-Installer.ps1 -Makensis 'C:\Program Files (x86)\NSIS\makensis.exe'
 ~~~
 
-更新器检查 GitHub Release 和 Gitee updates/latest.json，校验安装包大小和 SHA-256 后安装。发布资产使用固定文件名 ESP32CubeMX-Setup.exe，支持 v主.次.修订 三段版本。Gitee 更新清单使用 tag、size、sha256、notes、force_update 字段。
+冒烟测试覆盖 SDK 版本解析、目标支持矩阵、按版本生成的依赖与源码差异；`--idf` 会调用真实 ESP-IDF 编译生成的混合外设工程。发布前另用本地已安装的 ESP-IDF 5.2.7、5.5.4 验证生成工程（含 Wi-Fi/BLE）的构建。
+
+更新器检查 GitHub Release 和 Gitee `updates/latest.json`，校验安装包大小和 SHA-256 后安装。发布资产使用固定文件名 `ESP32CubeMX-Setup.exe`，支持 `v主.次.修订` 三段版本。Gitee 更新清单使用 `tag`、`size`、`sha256`、`notes`、`force_update` 字段。
 
 ## 数据资料
 
@@ -49,6 +61,8 @@ dotnet run --project tests/ESP32CubeMX.Smoke -- artifacts/idf-smoke --idf
 - [STM32CubeMX 工作流参考](https://dev.st.com/stm32cube-docs/stm32cubemx/6.19.0/en/docs/markup/CubeMX_UserManual/chapters/04_4_stm32cubemx_user_interface.html)
 - [ESP-IDF GPIO 官方手册](https://docs.espressif.com/projects/esp-idf/en/release-v5.5/esp32/api-reference/peripherals/gpio.html)
 - [ESP-IDF 工程构建系统](https://docs.espressif.com/projects/esp-idf/en/release-v5.5/esp32/api-guides/build-system.html)
+- [ESP-IDF 6.0 迁移指南](https://docs.espressif.com/projects/esp-idf/en/v6.1.1/esp32/migration-guides/release-6.x/6.0/index.html)
+- [ESP-IDF Installation Manager](https://docs.espressif.com/projects/idf-im-ui/en/latest/)
 
 ## 仓库
 

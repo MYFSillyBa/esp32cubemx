@@ -18,7 +18,9 @@ public sealed class MainWindow : Window
     private ProjectConfig project = new() { SdkPath = SdkRunner.Discover() ?? "" };
     private string? projectFile;
     private string? generatedDirectory;
-    private bool refreshing, dirty;
+    private bool refreshing, dirty, hasProject, refreshingPreview;
+    private readonly ContentControl pageHost = new();
+    private Control? workspacePage;
     private int selectedPin = -1;
     private PhysicalPin? selectedPhysical;
     private readonly ComboBox chips = new() { Width = 170 };
@@ -45,13 +47,14 @@ public sealed class MainWindow : Window
     private readonly StackPanel tasks = new() { Spacing = 10 };
     private readonly Button generateButton = new() { Content = "生成代码" };
     public bool IsDirty => dirty;
+    public bool HasProject => hasProject;
     internal string CurrentChipName => ChipCatalog.Get(project.Target).Name;
     internal void OpenCurrentChipDocumentation() => Ui.OpenUrl(ChipCatalog.Get(project.Target).Documentation);
     public event Func<MainWindow, Task>? SettingsRequested;
 
     public MainWindow()
     {
-        Title = "ESP32CubeMX — 配置工作台";
+        Title = "ESP32CubeMX";
         Icon = Ui.AppIcon;
         Width = 1500; Height = 900; MinWidth = 1080; MinHeight = 700;
         Background = Page; Foreground = Ink;
@@ -67,15 +70,27 @@ public sealed class MainWindow : Window
         Content = BuildLayout();
         Closing += async (_, e) =>
         {
-            if (dirty) { e.Cancel = true; if (await ConfirmAsync("退出工程", "有未保存的配置，是否直接退出？")) { dirty = false; Close(); } }
+            if (hasProject && dirty) { e.Cancel = true; if (await ConfirmAsync("退出工程", "有未保存的配置，是否直接退出？")) { dirty = false; Close(); } }
         };
-        RefreshAll();
+        ShowWelcome();
     }
 
     private Control BuildLayout()
     {
         var root = new Grid { RowDefinitions = new("Auto,*,28") };
-        var header = new StackPanel { Spacing = 0 };
+        root.Children.Add(BuildBrandBar());
+        Grid.SetRow(pageHost, 1);
+        root.Children.Add(pageHost);
+        workspacePage = BuildWorkspace();
+        var footer = new Grid { ColumnDefinitions = new("*,Auto") };
+        footer.Children.Add(status);
+        Grid.SetColumn(counts,1); footer.Children.Add(counts);
+        var footerBorder = new Border { Background = Brush.Parse("#F1F6F8"), BorderBrush=Edge,BorderThickness=new Thickness(0,1,0,0),Padding = new Thickness(10,4), Child = footer }; Grid.SetRow(footerBorder,2); root.Children.Add(footerBorder);
+        return root;
+    }
+
+    private Control BuildBrandBar()
+    {
         var brand = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 16, Margin = new Thickness(16, 10, 16, 10) };
         var logo = new Border
         {
@@ -106,7 +121,12 @@ public sealed class MainWindow : Window
         settings.VerticalAlignment = VerticalAlignment.Center;
         ToolTip.SetTip(settings, "软件更新、芯片资料与项目链接");
         Grid.SetColumn(settings,1); brand.Children.Add(settings);
-        header.Children.Add(new Border { Background = Brush.Parse("#F7FBFC"), BorderBrush = Brush.Parse("#E4EDF0"), BorderThickness = new Thickness(0, 0, 0, 1), Child = brand });
+        return new Border { Background = Brush.Parse("#F7FBFC"), BorderBrush = Brush.Parse("#E4EDF0"), BorderThickness = new Thickness(0, 0, 0, 1), Child = brand };
+    }
+
+    private Control BuildWorkspace()
+    {
+        var view = new Grid { RowDefinitions = new("Auto,*") };
         var toolbar=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=16};
         var bar = new WrapPanel { Orientation = Orientation.Horizontal };
         void Tool(Control c) { c.Margin = new Thickness(0,0,6,0); bar.Children.Add(c); }
@@ -116,8 +136,7 @@ public sealed class MainWindow : Window
         toolbar.Children.Add(bar);
         generateButton.Background=Accent;generateButton.Foreground=Brushes.White;generateButton.Padding=new Thickness(16,7);generateButton.FontWeight=FontWeight.SemiBold;generateButton.CornerRadius=new CornerRadius(8);
         Grid.SetColumn(generateButton,1);toolbar.Children.Add(generateButton);
-        header.Children.Add(new Border{Background=Panel,Padding=new Thickness(12,8),BorderBrush=Edge,BorderThickness=new Thickness(0,0,0,1),Child=toolbar});
-        root.Children.Add(header);
+        view.Children.Add(new Border{Background=Panel,Padding=new Thickness(12,8),BorderBrush=Edge,BorderThickness=new Thickness(0,0,0,1),Child=toolbar});
 
         workspaceTabs.Margin=new Thickness(6,2,6,2);
         workspaceTabs.Items.Add(Tab("引脚与配置", BuildPinPage()));
@@ -125,17 +144,71 @@ public sealed class MainWindow : Window
         managerTabs.Items.Add(Tab("工程设置",PageCard(system)));
         managerTabs.Items.Add(Tab("Flash 分区",PageCard(partitions)));
         managerTabs.Items.Add(Tab("代码预览",BuildPreviewPage()));
-        managerTabs.SelectionChanged+=(_,_)=>{if(managerTabs.SelectedIndex==2)RefreshPreview();};
+        managerTabs.SelectionChanged+=(_,e)=>{if(ReferenceEquals(e.Source,managerTabs)&&managerTabs.SelectedIndex==2)RefreshPreview();};
         workspaceTabs.Items.Add(Tab("工程管理",managerTabs));
         toolTabs.Items.Add(Tab("引脚总览",PageCard(pinTable)));
         toolTabs.Items.Add(Tab("配置检查",PageCard(diagnostics)));
         workspaceTabs.Items.Add(Tab("工具",toolTabs));
-        Grid.SetRow(workspaceTabs, 1); root.Children.Add(workspaceTabs);
-        var footer = new Grid { ColumnDefinitions = new("*,Auto") };
-        footer.Children.Add(status);
-        Grid.SetColumn(counts,1); footer.Children.Add(counts);
-        var footerBorder = new Border { Background = Brush.Parse("#F1F6F8"), BorderBrush=Edge,BorderThickness=new Thickness(0,1,0,0),Padding = new Thickness(10,4), Child = footer }; Grid.SetRow(footerBorder,2); root.Children.Add(footerBorder);
-        return root;
+        Grid.SetRow(workspaceTabs, 1); view.Children.Add(workspaceTabs);
+        return view;
+    }
+
+    private void ShowWelcome()
+    {
+        hasProject = false;
+        dirty = false;
+        projectFile = null;
+        generatedDirectory = null;
+        selectedPin = -1;
+        selectedPhysical = null;
+        counts.Text = "";
+        Title = "ESP32CubeMX";
+        var page = new WelcomePage();
+        page.NewRequested += () => _ = RunGuarded(NewProject);
+        page.OpenRequested += () => _ = RunGuarded(Open);
+        pageHost.Content = page;
+        SetStatus("就绪");
+    }
+
+    private void ShowChipPicker()
+    {
+        hasProject = false;
+        counts.Text = "";
+        Title = "ESP32CubeMX — 新建工程";
+        var page = new ChipPickerPage();
+        page.BackRequested += ShowWelcome;
+        page.StartRequested += selection =>
+        {
+            var chip = ChipCatalog.Get(selection.Target);
+            project = new()
+            {
+                Name = "MyESP32Project",
+                Target = selection.Target,
+                PackageId = selection.PackageId,
+                Framework = selection.Framework,
+                CpuFrequencyMHz = chip.CpuFrequenciesMHz.Max(),
+                SdkPath = selection.SdkPath
+            };
+            projectFile = null;
+            generatedDirectory = null;
+            selectedPin = -1;
+            selectedPhysical = null;
+            dirty = false;
+            activeResource = "GPIO";
+            activeInstance = "";
+            ShowWorkspace();
+            SetStatus("已新建工程");
+        };
+        pageHost.Content = page;
+        SetStatus("选择芯片和封装");
+    }
+
+    private void ShowWorkspace()
+    {
+        hasProject = true;
+        pageHost.Content = workspacePage;
+        Title = $"ESP32CubeMX — {project.Name}";
+        RefreshAll();
     }
 
     private Control BuildPinPage()
@@ -173,6 +246,19 @@ public sealed class MainWindow : Window
         if (refreshing || chips.SelectedIndex < 0) return;
         var chip = ChipCatalog.All[chips.SelectedIndex];
         if (chip.Target == project.Target) return;
+        if (project.Framework == ProjectFrameworks.EspIdf && IdfVersionSupport.TryGetProfile(SdkRunner.ReadVersion(project.SdkPath) ?? "", out var profile)
+            && !IdfVersionSupport.SupportsTarget(profile.Version, chip.Target))
+        {
+            RefreshAll();
+            SetStatus($"当前 ESP-IDF {profile.Version} 不支持 {chip.Name}，请先在工程设置中更换 SDK 版本。");
+            return;
+        }
+        if (project.Framework == ProjectFrameworks.PlatformIO && !ProjectFrameworks.SupportsPlatformIO(chip.Target))
+        {
+            RefreshAll();
+            SetStatus($"PlatformIO 官方平台不支持 {chip.Name}，请先在工程设置中改用 ESP-IDF。");
+            return;
+        }
         if (project.Pins.Count > 0 && !await ConfirmAsync("更换芯片", "更换芯片将清除当前硬件引脚及外设分配。继续？"))
         {
             RefreshAll(); return;
@@ -546,26 +632,150 @@ public sealed class MainWindow : Window
 
     private void DrawSystem()
     {
-        system.Children.Clear(); system.Children.Add(Heading("工程及开发环境"));
-        var name = new TextBox { Text=project.Name,Width=300 }; var sdk=new TextBox { Text=project.SdkPath,Width=500 };
-        var flash = new ComboBox { ItemsSource=new[]{2,4,8,16,32},SelectedItem=project.FlashSizeMb,Width=120 };
+        system.Children.Clear();
+        system.Children.Add(Heading("工程及开发环境"));
+        var name = new TextBox { Text = project.Name, Width = 300 };
+        var sdk = new TextBox { Text = project.SdkPath, Width = 500 };
+        var flash = new ComboBox { ItemsSource = new[] { 2, 4, 8, 16, 32 }, SelectedItem = project.FlashSizeMb, Width = 120 };
         var chip = ChipCatalog.Get(project.Target);
-        var wifi=new CheckBox { Content="启用原生 Wi-Fi STA", IsChecked=project.EnableWifi, IsEnabled=chip.Wifi };
-        var ble=new CheckBox { Content="启用 BLE NimBLE", IsChecked=project.EnableBluetooth, IsEnabled=chip.Bluetooth };
-        var memory=new CheckBox { Content="ESP32-S3 Octal Flash / PSRAM 引脚保护", IsChecked=project.OctalMemory, IsEnabled=chip.Target=="esp32s3" };
-        system.Children.Add(Labeled("工程名称",name)); system.Children.Add(Labeled("ESP-IDF SDK 路径",sdk)); system.Children.Add(Button("自动发现 SDK",()=>{ sdk.Text=SdkRunner.Discover()??"";return Task.CompletedTask;}));
-        system.Children.Add(Labeled("Flash 容量 (MB)",flash));system.Children.Add(wifi);system.Children.Add(ble);system.Children.Add(memory);
-        var kconfig=new TextBox { Text=string.Join('\n',project.Kconfig.Select(p=>$"{p.Key}={p.Value}")),AcceptsReturn=true,Height=125,Watermark="CONFIG_...=y",FontFamily=new("Consolas") };
-        system.Children.Add(Labeled("附加 Kconfig 参数（一行一项）",kconfig));
-        system.Children.Add(Button("应用工程配置",()=>
+        var wifi = new CheckBox { Content = "启用原生 Wi-Fi STA", IsChecked = project.EnableWifi, IsEnabled = chip.Wifi };
+        var ble = new CheckBox { Content = "启用 BLE NimBLE", IsChecked = project.EnableBluetooth, IsEnabled = chip.Bluetooth };
+        var memory = new CheckBox { Content = "ESP32-S3 Octal Flash / PSRAM 引脚保护", IsChecked = project.OctalMemory, IsEnabled = chip.Target == "esp32s3" };
+        system.Children.Add(Labeled("工程名称", name));
+
+        var espIdfRadio = new RadioButton { Content = "ESP-IDF", GroupName = "project-framework", FontSize = 13 };
+        var pioRadio = new RadioButton { Content = "PlatformIO", GroupName = "project-framework", FontSize = 13 };
+        bool pioSupported = ProjectFrameworks.SupportsPlatformIO(project.Target);
+        pioRadio.IsEnabled = pioSupported;
+        if (project.Framework == ProjectFrameworks.PlatformIO && pioSupported) pioRadio.IsChecked = true;
+        else espIdfRadio.IsChecked = true;
+        system.Children.Add(Labeled("开发框架", new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18, Children = { espIdfRadio, pioRadio } }));
+        if (!pioSupported)
+            system.Children.Add(Sub("当前芯片没有官方 PlatformIO 开发板映射，只能使用 ESP-IDF。"));
+
+        var sdkChoices = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, FontSize = 12.5, MaxDropDownHeight = 360 };
+        var sdkInfo = new TextBlock { FontSize = 12, Foreground = Muted, TextWrapping = TextWrapping.Wrap };
+        var discover = Button("自动发现 SDK", () =>
         {
-            var items=new Dictionary<string,string>();
-            foreach(var row in (kconfig.Text??"").Split('\n',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries))
-            {var pair=row.Split('=',2);if(pair.Length!=2||!items.TryAdd(pair[0].Trim(),pair[1].Trim())){SetStatus("Kconfig 格式无效或出现重复参数。");return Task.CompletedTask;}}
-            project.Name=name.Text??"";project.SdkPath=sdk.Text??"";project.FlashSizeMb=flash.SelectedItem is int size?size:4;project.EnableWifi=wifi.IsChecked==true;project.EnableBluetooth=ble.IsChecked==true;project.OctalMemory=memory.IsChecked==true;project.Kconfig=items;
-            MarkChanged();RefreshAll();return Task.CompletedTask;
+            sdk.Text = SdkRunner.Discover() ?? "";
+            RefreshSdkChoices(sdk.Text);
+            return Task.CompletedTask;
+        });
+        var install = Button("下载并安装 ESP-IDF…", InstallSdkAsync);
+        var sdkBlock = new StackPanel
+        {
+            Spacing = 8,
+            Children =
+            {
+                Sub("检测到的 ESP-IDF 安装："),
+                sdkChoices,
+                Labeled("ESP-IDF SDK 路径", sdk),
+                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { discover, install } },
+                sdkInfo
+            }
+        };
+        var pioNote = Sub("PlatformIO 会使用官方 platformio/espressif32@6.12.0 内置的 ESP-IDF 5.5.0；生成的源码与配置会按该版本适配。");
+        pioNote.TextWrapping = TextWrapping.Wrap;
+        system.Children.Add(sdkBlock);
+        system.Children.Add(pioNote);
+        var installations = Array.Empty<SdkInstallation>();
+        bool updatingSdkChoice = false;
+
+        void UpdateSdkInfo()
+        {
+            string path = (sdk.Text ?? "").Trim();
+            sdkInfo.Foreground = Muted;
+            if (path.Length == 0)
+            {
+                sdkInfo.Text = "尚未选择 ESP-IDF。可以安装新版本，或填写已有 SDK 的路径。";
+                return;
+            }
+            string? version = SdkRunner.ReadVersion(path);
+            if (version is null)
+            {
+                sdkInfo.Foreground = Brush.Parse("#A32B3C");
+                sdkInfo.Text = "无法读取该路径的 ESP-IDF 版本，请选择包含 tools/idf.py 的目录。";
+                return;
+            }
+            if (!IdfVersionSupport.TryGetProfile(version, out var profile))
+            {
+                sdkInfo.Foreground = Brush.Parse("#A32B3C");
+                sdkInfo.Text = $"检测到 ESP-IDF {version}，但软件仅适配 {IdfVersionSupport.SupportedRange}。请选择受支持的版本。";
+                return;
+            }
+            if (!IdfVersionSupport.SupportsTarget(profile.Version, project.Target))
+            {
+                sdkInfo.Foreground = Brush.Parse("#A8661A");
+                sdkInfo.Text = $"ESP-IDF {profile.Version} 不支持当前目标 {chip.Name}，请更换 SDK 版本。";
+                return;
+            }
+            sdkInfo.Text = $"已适配 ESP-IDF {profile.Version}：将按该版本生成对应的依赖、构建配置与源码。";
+        }
+
+        void RefreshSdkChoices(string? preferredPath = null)
+        {
+            installations = SdkRunner.DiscoverAll().ToArray();
+            string wanted = (preferredPath ?? sdk.Text ?? "").Trim();
+            updatingSdkChoice = true;
+            sdkChoices.ItemsSource = installations.Select(item => $"{item.Version}  ·  {item.Path}").ToArray();
+            sdkChoices.SelectedIndex = Array.FindIndex(installations, item => string.Equals(item.Path, wanted, StringComparison.OrdinalIgnoreCase));
+            updatingSdkChoice = false;
+            sdkChoices.IsEnabled = installations.Length > 0;
+            UpdateSdkInfo();
+        }
+
+        async Task InstallSdkAsync()
+        {
+            string? selectedPath = sdk.Text?.Trim();
+            string initialVersion = (selectedPath is { Length: > 0 } ? SdkRunner.ReadVersion(selectedPath) : null) ?? EspIdfInstaller.DefaultIdfVersion;
+            string? installed = await EspIdfSetupDialog.InstallAsync(this, initialVersion, project.Target);
+            if (installed is null) return;
+            sdk.Text = installed;
+            RefreshSdkChoices(installed);
+            SetStatus("ESP-IDF 安装完成，已选择新版本。");
+        }
+
+        sdkChoices.SelectionChanged += (_, _) =>
+        {
+            if (updatingSdkChoice || sdkChoices.SelectedIndex < 0 || sdkChoices.SelectedIndex >= installations.Length) return;
+            sdk.Text = installations[sdkChoices.SelectedIndex].Path;
+            UpdateSdkInfo();
+        };
+        sdk.TextChanged += (_, _) => UpdateSdkInfo();
+        espIdfRadio.IsCheckedChanged += (_, _) => { if (espIdfRadio.IsChecked == true) { sdkBlock.IsVisible = true; pioNote.IsVisible = false; } };
+        pioRadio.IsCheckedChanged += (_, _) => { if (pioRadio.IsChecked == true) { sdkBlock.IsVisible = false; pioNote.IsVisible = true; } };
+        RefreshSdkChoices(project.SdkPath);
+        bool showEspIdf = espIdfRadio.IsChecked == true;
+        sdkBlock.IsVisible = showEspIdf;
+        pioNote.IsVisible = !showEspIdf;
+
+        system.Children.Add(Labeled("Flash 容量 (MB)", flash));
+        system.Children.Add(wifi);
+        system.Children.Add(ble);
+        system.Children.Add(memory);
+        var kconfig = new TextBox { Text = string.Join('\n', project.Kconfig.Select(p => $"{p.Key}={p.Value}")), AcceptsReturn = true, Height = 125, Watermark = "CONFIG_...=y", FontFamily = new("Consolas") };
+        system.Children.Add(Labeled("附加 Kconfig 参数（一行一项）", kconfig));
+        system.Children.Add(Button("应用工程配置", () =>
+        {
+            var items = new Dictionary<string, string>();
+            foreach (var row in (kconfig.Text ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                var pair = row.Split('=', 2);
+                if (pair.Length != 2 || !items.TryAdd(pair[0].Trim(), pair[1].Trim())) { SetStatus("Kconfig 格式无效或出现重复参数。"); return Task.CompletedTask; }
+            }
+            project.Name = name.Text ?? "";
+            project.Framework = espIdfRadio.IsChecked == true ? ProjectFrameworks.EspIdf : ProjectFrameworks.PlatformIO;
+            project.SdkPath = sdk.Text ?? "";
+            project.FlashSizeMb = flash.SelectedItem is int size ? size : 4;
+            project.EnableWifi = wifi.IsChecked == true;
+            project.EnableBluetooth = ble.IsChecked == true;
+            project.OctalMemory = memory.IsChecked == true;
+            project.Kconfig = items;
+            MarkChanged();
+            RefreshAll();
+            return Task.CompletedTask;
         }));
-        system.Children.Add(Sub("当前生成器以 ESP-IDF 5.5.4 为开发基准。"));
+        system.Children.Add(Sub($"软件已适配 ESP-IDF {IdfVersionSupport.SupportedRange}，会按所选版本生成对应代码；PlatformIO 使用内置的 ESP-IDF {ProjectFrameworks.PlatformIoIdfVersion}。"));
     }
 
     private void Validate()
@@ -589,7 +799,7 @@ public sealed class MainWindow : Window
     public void OpenProject(string path)
     {
         project=ProjectStore.Load(path);projectFile=path;generatedDirectory=Path.GetFileName(path)=="project.espmx"&&File.Exists(Path.Combine(Path.GetDirectoryName(path)!,"CMakeLists.txt"))?Path.GetDirectoryName(path):null;
-        dirty=false;selectedPin=-1;selectedPhysical=null;Title=$"ESP32CubeMX — {project.Name}";RefreshAll();SetStatus("工程已打开");
+        dirty=false;selectedPin=-1;selectedPhysical=null;ShowWorkspace();SetStatus("工程已打开");
     }
 
     private async Task Open()
@@ -601,8 +811,9 @@ public sealed class MainWindow : Window
 
     private async Task NewProject()
     {
-        if(dirty&&!await ConfirmAsync("新建工程","当前工程修改尚未保存，继续新建？"))return;
-        project=new(){SdkPath=project.SdkPath};projectFile=null;generatedDirectory=null;selectedPin=-1;selectedPhysical=null;dirty=false;RefreshAll();SetStatus("已新建工程");
+        if(hasProject&&dirty&&!await ConfirmAsync("新建工程","当前工程修改尚未保存，继续新建？"))return;
+        hasProject=false;dirty=false;projectFile=null;generatedDirectory=null;selectedPin=-1;selectedPhysical=null;
+        ShowChipPicker();
     }
 
     public async Task Generate()
@@ -644,14 +855,23 @@ public sealed class MainWindow : Window
     }
     private void RefreshPreview()
     {
-        previewContents.Clear();
-        if(ConfigValidator.Validate(project).Any(d=>d.Severity=="错误"))
+        if (refreshingPreview) return;
+        refreshingPreview = true;
+        try
         {
-            previewFiles.ItemsSource=Array.Empty<string>();previewCode.Text="请先在配置检查页面解决错误。";return;
+            previewContents.Clear();
+            if(ConfigValidator.Validate(project).Any(d=>d.Severity=="错误"))
+            {
+                previewFiles.ItemsSource=Array.Empty<string>();previewCode.Text="请先在配置检查页面解决错误。";return;
+            }
+            try{foreach(var pair in ProjectGenerator.Render(project))previewContents[pair.Key]=pair.Value;}
+            catch(Exception ex){previewCode.Text=ex.Message;return;}
+            previewFiles.ItemsSource=previewContents.Keys.ToArray();previewFiles.SelectedIndex=previewContents.Count>0?0:-1;
         }
-        try{foreach(var pair in ProjectGenerator.Render(project))previewContents[pair.Key]=pair.Value;}
-        catch(Exception ex){previewCode.Text=ex.Message;return;}
-        previewFiles.ItemsSource=previewContents.Keys.ToArray();previewFiles.SelectedIndex=previewContents.Count>0?0:-1;
+        finally
+        {
+            refreshingPreview = false;
+        }
     }
     private Button Button(string label,Func<Task> action)
     {

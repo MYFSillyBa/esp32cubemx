@@ -12,6 +12,10 @@ public static class ConfigValidator
         void Warn(string message) => result.Add(new("警告", message));
         var chip = ChipCatalog.Get(project.Target);
         if (!Regex.IsMatch(project.Name, @"^[A-Za-z][A-Za-z0-9_\-]{0,63}$")) Error("工程名应以英文字母开头，只含字母、数字、_ 或 -。");
+        if (!ProjectFrameworks.IsKnown(project.Framework)) Error("开发框架必须是 ESP-IDF 或 PlatformIO。");
+        else if (project.Framework == ProjectFrameworks.PlatformIO && !ProjectFrameworks.SupportsPlatformIO(project.Target))
+            Error("PlatformIO 官方平台暂未提供当前芯片的开发板定义，请改用 ESP-IDF。");
+        else if (!IdfVersionSupport.TryResolve(project, out _, out string versionError)) Error(versionError);
         if (!chip.CpuFrequenciesMHz.Contains(project.CpuFrequencyMHz)) Error("CPU 频率不受该目标支持。");
         if (project.FlashSizeMb is not (2 or 4 or 8 or 16 or 32)) Error("Flash 容量必须为 2、4、8、16 或 32 MB。");
         if (project.EnableWifi && !chip.Wifi) Error("当前芯片没有原生 Wi-Fi。");

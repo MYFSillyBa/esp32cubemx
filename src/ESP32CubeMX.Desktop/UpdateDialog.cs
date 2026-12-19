@@ -109,7 +109,7 @@ internal sealed class UpdateDialog : Window
             Child = new ScrollViewer { MaxHeight = 230, Content = noteText }
         });
 
-        var startup = new CheckBox { Content = "启动时自动检测更新", IsChecked = updater.StartupCheckEnabled, FontSize = 12.5, Foreground = Ink };
+        var startup = new CheckBox { Content = "每 1 分钟自动检测更新", IsChecked = updater.StartupCheckEnabled, FontSize = 12.5, Foreground = Ink };
         startup.IsCheckedChanged += (_, _) => updater.StartupCheckEnabled = startup.IsChecked == true;
         panel.Children.Add(startup);
 

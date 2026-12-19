@@ -9,9 +9,28 @@ void Check(bool value,string label){if(!value)throw new Exception("FAIL: "+label
 bool Errors(ProjectConfig p)=>ConfigValidator.Validate(p).Any(d=>d.Severity=="错误");
 var output=Path.GetFullPath(args.FirstOrDefault()??Path.Combine(Path.GetTempPath(),"ESP32CubeMX-tests-"+Guid.NewGuid().ToString("N")));
 Directory.CreateDirectory(output);
+string FakeSdk(string version)
+{
+    string[] parts=version.TrimStart('v').Split('.');
+    string dir=Path.Combine(output,"fake-sdks",version);
+    Directory.CreateDirectory(Path.Combine(dir,"tools","cmake"));
+    File.WriteAllText(Path.Combine(dir,"tools","idf.py"),"# version-test sentinel\n");
+    File.WriteAllText(Path.Combine(dir,"tools","cmake","version.cmake"),$"set(IDF_VERSION_MAJOR {parts[0]})\nset(IDF_VERSION_MINOR {parts[1]})\nset(IDF_VERSION_PATCH {parts[2]})\n");
+    return dir;
+}
+string fake52=FakeSdk("v5.2.7"),fake55=FakeSdk("v5.5.4"),fake61=FakeSdk("v6.1.1");
+string projectSdk=SdkRunner.Discover()??fake55;
+Check(IdfVersionSupport.TryGetProfile("v5.2.7",out var profile52)&&!profile52.UsesGranularDriverComponents&&!profile52.IsSixOrNewer,"IDF 5.2 version profile");
+Check(IdfVersionSupport.TryGetProfile("v5.3.6",out var profile53)&&profile53.UsesGranularDriverComponents&&!profile53.IsSixOrNewer,"IDF 5.3 version profile");
+Check(IdfVersionSupport.TryGetProfile("v6.1.1",out var profile61)&&profile61.UsesGranularDriverComponents&&profile61.IsSixOrNewer,"IDF 6.1 version profile");
+Check(!IdfVersionSupport.IsSupported("v5.1.6")&&!IdfVersionSupport.IsSupported("v6.2-beta1"),"unsupported IDF versions rejected");
+Check(IdfVersionSupport.SupportsTarget("v5.2.7","esp32s3")&&!IdfVersionSupport.SupportsTarget("v5.2.7","esp32c5")&&IdfVersionSupport.SupportsTarget("v5.5.4","esp32c5")&&IdfVersionSupport.SupportsTarget("v6.1.1","esp32c61"),"IDF target support matrix");
+Check(EspIdfInstaller.VersionOptions.All(option=>IdfVersionSupport.IsSupported(option.Version)),"all offered IDF versions have an adaptation profile");
+string renderedConfig=EspIdfInstaller.RenderConfig(Path.Combine(output,"eim-config-test"),EspIdfInstaller.Mirror,"v5.5.4");
+Check(renderedConfig.Contains("idf_versions = [\"v5.5.4\"]")&&renderedConfig.Contains("target = [\"all\"]")&&renderedConfig.Contains("mirror = \"https://dl.espressif.cn/github_assets\"")&&renderedConfig.Contains("idf_mirror = \"https://git.espressif.com.cn\"")&&renderedConfig.Contains("non_interactive = true")&&renderedConfig.Contains("install_all_prerequisites = true"),"EIM configuration selects domestic mirrors and non-interactive installation");
 Check(ChipCatalog.All.Count==10,"10 official ESP-IDF targets");
 foreach(var chip in ChipCatalog.All)
-    Check(chip.Pins.Select(p=>p.Number).Distinct().Count()==chip.Pins.Count && !Errors(new(){Target=chip.Target,CpuFrequencyMHz=chip.CpuFrequenciesMHz.Max()}),chip.Target+" catalog");
+    Check(chip.Pins.Select(p=>p.Number).Distinct().Count()==chip.Pins.Count && !Errors(new(){Target=chip.Target,CpuFrequencyMHz=chip.CpuFrequenciesMHz.Max(),SdkPath=fake55}),chip.Target+" catalog");
 Check(PackageCatalog.All.Count==17,"12 physical SoC packages and 5 module layouts");
 foreach(var package in PackageCatalog.All)
     Check(package.Pins.Select(p=>p.Number).SequenceEqual(Enumerable.Range(1,package.Pins.Count))&&package.Pins.Count==package.SideCounts.Sum()+1,
@@ -23,18 +42,18 @@ foreach(var package in PackageCatalog.All)
     var first=package.GetPadGeometry(package.Pins[0]);var second=package.GetPadGeometry(package.Pins[1]);
     Check(g.WidthMm>0&&g.HeightMm>0&&Math.Abs((second.Ymm-first.Ymm)-g.PitchMm)<.00001,package.Id+" physical body and pitch");
 }
-var moduleProject=new ProjectConfig{PackageId="esp32s3-wroom1",Pins=[new(){Pin=33,Function="GPIO_Output"}]};
+var moduleProject=new ProjectConfig{PackageId="esp32s3-wroom1",SdkPath=fake55,Pins=[new(){Pin=33,Function="GPIO_Output"}]};
 Check(Errors(moduleProject),"S3 WROOM-1 prohibits unexposed GPIO33");
-var invalid=new ProjectConfig{Target="esp32",CpuFrequencyMHz=240,Pins=[new(){Pin=34,Function="GPIO_Output"}]};
+var invalid=new ProjectConfig{Target="esp32",CpuFrequencyMHz=240,SdkPath=fake55,Pins=[new(){Pin=34,Function="GPIO_Output"}]};
 Check(Errors(invalid),"ESP32 GPIO34 output blocked");
 invalid.Pins=[new(){Pin=6,Function="GPIO_Input"}];Check(Errors(invalid),"Flash pin blocked");
 invalid.Pins=[new(){Pin=4,Function="GPIO_Output"},new(){Pin=4,Function="GPIO_Input"}];Check(Errors(invalid),"pin collision");
-var octal=new ProjectConfig{OctalMemory=true,Pins=[new(){Pin=35,Function="GPIO_Output"}]};Check(Errors(octal),"S3 Octal reserved pins");
-var invalidPartitions=new ProjectConfig { Partitions=[new(){Name="factory",Type="app",Subtype="factory",Offset="0x9000",Size="1M"}] };
+var octal=new ProjectConfig{OctalMemory=true,SdkPath=fake55,Pins=[new(){Pin=35,Function="GPIO_Output"}]};Check(Errors(octal),"S3 Octal reserved pins");
+var invalidPartitions=new ProjectConfig { SdkPath=fake55,Partitions=[new(){Name="factory",Type="app",Subtype="factory",Offset="0x9000",Size="1M"}] };
 Check(Errors(invalidPartitions),"partition alignment");
 var project=new ProjectConfig
 {
-    Name="mx_smoke",SdkPath=SdkRunner.Discover()??"",
+    Name="mx_smoke",SdkPath=projectSdk,
     Pins=[new(){Pin=4,Function="GPIO_Output"},new(){Pin=5,Function="GPIO_Input",PullUp=true},new(){Pin=6,Function="UART1_TX"},new(){Pin=7,Function="UART1_RX"},new(){Pin=8,Function="I2C0_SDA",PullUp=true},new(){Pin=9,Function="I2C0_SCL",PullUp=true},new(){Pin=10,Function="SPI2_SCLK"},new(){Pin=11,Function="SPI2_MOSI"},new(){Pin=12,Function="SPI2_MISO"},new(){Pin=13,Function="SPI2_CS"},new(){Pin=14,Function="LEDC0_PWM"},new(){Pin=1,Function="ADC1_CH0"}],
     Peripherals=[new(){Kind="GPTimer",Instance="GPTimer0"}],
     Tasks=[new(){Name="worker0"}]
@@ -51,6 +70,36 @@ string generatedCode=Path.Combine(generated,"components","esp32mx_config","esp32
 string code=File.ReadAllText(generatedCode);File.AppendAllText(generatedCode,"\n/* manual edit */");
 try{ProjectGenerator.Generate(project,generated);Check(false,"manual edit conflict");}catch(IOException){Check(true,"manual edit conflict");}
 File.WriteAllText(generatedCode,code);
+project.SdkPath=fake52;var files52=ProjectGenerator.Render(project);
+string deps52=files52["components/esp32mx_config/CMakeLists.txt"];
+Check(deps52.Contains("driver")&&!deps52.Contains("esp_driver_")&&deps52.Contains("esp_adc")&&files52["components/esp32mx_config/esp32mx.c"].Contains("freertos/idf_additions.h"),"IDF 5.2 driver dependency and FreeRTOS include adaptation");
+project.SdkPath=fake55;var files55=ProjectGenerator.Render(project);
+string deps55=files55["components/esp32mx_config/CMakeLists.txt"];
+Check(deps55.Contains("esp_driver_gpio")&&deps55.Contains("esp_driver_uart")&&deps55.Contains("esp_driver_i2c")&&deps55.Contains("esp_driver_spi")&&deps55.Contains("esp_driver_ledc")&&deps55.Contains("esp_driver_gptimer")&&deps55.Contains("esp_adc"),"IDF 5.3+ granular driver dependencies");
+project.SdkPath=fake61;var files61=ProjectGenerator.Render(project);
+string code61=files61["components/esp32mx_config/esp32mx.c"];
+Check(!code61.Contains(".intr_type = LEDC_INTR_DISABLE")&&files61["sdkconfig.defaults"].Contains("CONFIG_COMPILER_DISABLE_DEFAULT_ERRORS=y")&&files61["sdkconfig.defaults"].Contains("for ESP-IDF v6.1.1"),"IDF 6.x LEDC and warning-config adaptation");
+Check(files55["components/esp32mx_config/esp32mx.c"].Contains(".intr_type = LEDC_INTR_DISABLE")&&!files55["sdkconfig.defaults"].Contains("CONFIG_COMPILER_DISABLE_DEFAULT_ERRORS"),"IDF 5.5 retains legacy LEDC config");
+project.SdkPath=projectSdk;
+var c5project=new ProjectConfig{Target="esp32c5",CpuFrequencyMHz=240,SdkPath=fake55};
+Check(!Errors(c5project),"IDF 5.5 accepts ESP32-C5");
+c5project.SdkPath=fake52;Check(Errors(c5project),"IDF 5.2 refuses ESP32-C5");
+Check(Errors(new ProjectConfig{Target="esp32s3"}),"ESP-IDF generation requires a selected SDK");
+Check(Errors(new ProjectConfig{Target="esp32s3",SdkPath=FakeSdk("v5.1.6")}),"IDF outside adapted range refused");
+var pio=new ProjectConfig{Name="pio_smoke",Target="esp32s3",PackageId="esp32s3-qfn56",Framework=ProjectFrameworks.PlatformIO};
+Check(!Errors(pio),"PlatformIO configuration");
+string pioDirectory=Path.Combine(output,"pio");
+ProjectGenerator.Generate(pio,pioDirectory);
+string pioIni=File.ReadAllText(Path.Combine(pioDirectory,"platformio.ini"));
+Check(pioIni.Contains("src_dir = main")&&pioIni.Contains("board = esp32-s3-devkitc-1")&&pioIni.Contains("framework = espidf")&&pioIni.Contains("platform = platformio/espressif32@6.12.0"),"PlatformIO project configuration");
+Check(File.ReadAllText(Path.Combine(pioDirectory,"sdkconfig.defaults")).Contains("for ESP-IDF v5.5.0"),"PlatformIO uses pinned IDF 5.5.0 profile");
+Check(!File.ReadAllText(Path.Combine(pioDirectory,"CMakeLists.txt")).Contains(".esp32mx"),"PlatformIO uses its own sdkconfig");
+Check(ProjectStore.Load(Path.Combine(pioDirectory,"project.espmx")).Framework==ProjectFrameworks.PlatformIO,"framework serialization");
+pio.Framework=ProjectFrameworks.EspIdf;pio.SdkPath=fake55;
+ProjectGenerator.Generate(pio,pioDirectory);
+Check(!File.Exists(Path.Combine(pioDirectory,"platformio.ini")),"switching framework removes unused generated PlatformIO file");
+var unsupportedPio=new ProjectConfig{Target="esp32c2",Framework=ProjectFrameworks.PlatformIO};
+Check(Errors(unsupportedPio),"unsupported PlatformIO target rejected");
 byte[] payload=Encoding.UTF8.GetBytes("mock installer");string hash=Convert.ToHexString(SHA256.HashData(payload));
 using(var manager=new UpdateManager(new(0,1,0),Path.Combine(output,"update"),new FakeHttp(payload,hash)))
 {
@@ -64,8 +113,11 @@ using(var manager=new UpdateManager(new(0,1,0),Path.Combine(output,"update"),new
 Console.WriteLine($"{checks} checks passed; firmware: {generated}");
 if(args.Contains("--idf"))
 {
-    if(string.IsNullOrEmpty(project.SdkPath))throw new Exception("ESP-IDF SDK not discovered");
-    int exit=await SdkRunner.RunAsync(project.SdkPath,generated,["build"],Console.WriteLine);
+    string? actualSdk=SdkRunner.Discover();
+    if(string.IsNullOrEmpty(actualSdk))throw new Exception("ESP-IDF SDK not discovered");
+    project.SdkPath=actualSdk;
+    ProjectGenerator.Generate(project,generated);
+    int exit=await SdkRunner.RunAsync(actualSdk,generated,["build"],Console.WriteLine);
     Check(exit==0,"ESP-IDF real firmware compile");
 }
 

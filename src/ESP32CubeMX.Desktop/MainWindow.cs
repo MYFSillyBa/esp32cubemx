@@ -12,9 +12,9 @@ public sealed class MainWindow : Window
 {
     // Workspace hierarchy: physical device is primary, contextual properties secondary, diagnostics tertiary.
     // Palette adapted from Lucian UX/UI Prompt light theme, with an engineering-oriented blue accent.
-    private static readonly IBrush Ink = Brush.Parse("#263747"), Muted = Brush.Parse("#607484"),
-        Accent = Brush.Parse("#22758D"), Panel = Brush.Parse("#FFFFFF"), Edge = Brush.Parse("#D5DDE3"),
-        Page = Brush.Parse("#E8EEF1"), Subtle = Brush.Parse("#F0F5F7");
+    private static readonly IBrush Ink = Ui.Ink, Muted = Ui.Muted,
+        Accent = Ui.Accent, Panel = Ui.Panel, Edge = Ui.Edge,
+        Page = Ui.Page, Subtle = Ui.Subtle;
     private ProjectConfig project = new() { SdkPath = SdkRunner.Discover() ?? "" };
     private string? projectFile;
     private string? generatedDirectory;
@@ -50,9 +50,10 @@ public sealed class MainWindow : Window
     public MainWindow()
     {
         Title = "ESP32CubeMX — 配置工作台";
+        Icon = Ui.AppIcon;
         Width = 1500; Height = 900; MinWidth = 1080; MinHeight = 700;
         Background = Page; Foreground = Ink;
-        FontFamily = new("Segoe UI, Microsoft YaHei UI");
+        FontFamily = new("Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI");
         chips.ItemsSource = ChipCatalog.All.Select(c => c.Name).ToArray();
         chips.SelectionChanged += (_, _) => SwitchChip();
         packages.SelectionChanged += (_, _) => SwitchPackage();
@@ -73,21 +74,49 @@ public sealed class MainWindow : Window
     {
         var root = new Grid { RowDefinitions = new("Auto,*,28") };
         var header = new StackPanel { Spacing = 0 };
-        var brand = new Grid { ColumnDefinitions = new("*,Auto"),ColumnSpacing=16 };
-        var logo = new Border{Width=25,Height=25,CornerRadius=new CornerRadius(4),Background=Brush.Parse("#398FA0"),
-            Child=new TextBlock{Text="MX",FontSize=11,FontWeight=FontWeight.Bold,Foreground=Brushes.White,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center}};
-        var mark=new StackPanel{Orientation=Orientation.Horizontal,Spacing=9,VerticalAlignment=VerticalAlignment.Center,
-            Children={logo,new TextBlock{Text="ESP32CubeMX",FontSize=16,FontWeight=FontWeight.SemiBold,Foreground=Brushes.White,VerticalAlignment=VerticalAlignment.Center},
-                new Border{Width=1,Height=18,Background=Brush.Parse("#658093"),VerticalAlignment=VerticalAlignment.Center},
-                new TextBlock{Text="硬件配置工作台",FontSize=12,Foreground=Brush.Parse("#D9E5EA"),VerticalAlignment=VerticalAlignment.Center}}};
+        var brand = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 16, Margin = new Thickness(16, 10, 16, 10) };
+        var logo = new Border
+        {
+            Width = 36, Height = 36, CornerRadius = new CornerRadius(9), Background = Ui.BrandYellow,
+            Child = new TextBlock { Text = "MX", FontSize = 16, FontWeight = FontWeight.Bold, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
+        };
+        var mark = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 11, VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                logo,
+                new StackPanel
+                {
+                    Spacing = 1, VerticalAlignment = VerticalAlignment.Center,
+                    Children =
+                    {
+                        new TextBlock { Text = "ESP32CubeMX", FontSize = 16, FontWeight = FontWeight.SemiBold, Foreground = Ink },
+                        new TextBlock { Text = "硬件配置工作台", FontSize = 11.5, Foreground = Muted }
+                    }
+                }
+            }
+        };
         brand.Children.Add(mark);
-        var links = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
-        Button DarkLink(string label,Func<Task> action){var b=Button(label,action);b.Background=Brushes.Transparent;b.BorderThickness=new Thickness(0);b.Foreground=Brushes.White;b.Padding=new Thickness(8,4);return b;}
-        links.Children.Add(DarkLink("芯片资料", () => { OpenUrl(ChipCatalog.Get(project.Target).Documentation); return Task.CompletedTask; }));
-        links.Children.Add(DarkLink("检查更新", () => InvokeAction(UpdateRequested)));
-        links.Children.Add(DarkLink("设置", () => InvokeAction(UpdateSettingsRequested)));
+        var links = new Border
+        {
+            Background = Brush.Parse("#EEF5F7"), CornerRadius = new CornerRadius(11), Padding = new Thickness(3),
+            VerticalAlignment = VerticalAlignment.Center, Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 }
+        };
+        var linkPanel = (StackPanel)links.Child;
+        Button LightLink(string label, string tip, Func<Task> action)
+        {
+            var b = Button(label, action);
+            b.Background = Brushes.Transparent; b.BorderThickness = new Thickness(0); b.Foreground = Ink;
+            b.FontSize = 12.5; b.Padding = new Thickness(11, 5); b.MinHeight = 30; b.CornerRadius = new CornerRadius(8);
+            ToolTip.SetTip(b, tip);
+            return b;
+        }
+        linkPanel.Children.Add(LightLink("芯片资料", "查看当前芯片的官方资料", () => { OpenUrl(ChipCatalog.Get(project.Target).Documentation); return Task.CompletedTask; }));
+        linkPanel.Children.Add(LightLink("检查更新", "检查并下载新版本", () => InvokeAction(UpdateRequested)));
+        linkPanel.Children.Add(LightLink("设置", "更新与启动选项", () => InvokeAction(UpdateSettingsRequested)));
         Grid.SetColumn(links,1); brand.Children.Add(links);
-        header.Children.Add(new Border{Background=Brush.Parse("#254659"),Padding=new Thickness(14,8),Child=brand});
+        header.Children.Add(new Border { Background = Brush.Parse("#F7FBFC"), BorderBrush = Brush.Parse("#E4EDF0"), BorderThickness = new Thickness(0, 0, 0, 1), Child = brand });
         var toolbar=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=16};
         var bar = new WrapPanel { Orientation = Orientation.Horizontal };
         void Tool(Control c) { c.Margin = new Thickness(0,0,6,0); bar.Children.Add(c); }
@@ -95,7 +124,7 @@ public sealed class MainWindow : Window
         Tool(new Border{Width=1,Height=26,Background=Edge,VerticalAlignment=VerticalAlignment.Center});
         Tool(new TextBlock { Text = "目标", VerticalAlignment = VerticalAlignment.Center, Foreground = Muted,FontSize=12 });Tool(chips);Tool(packages);
         toolbar.Children.Add(bar);
-        generateButton.Background=Accent;generateButton.Foreground=Brushes.White;generateButton.Padding=new Thickness(16,7);generateButton.FontWeight=FontWeight.SemiBold;
+        generateButton.Background=Accent;generateButton.Foreground=Brushes.White;generateButton.Padding=new Thickness(16,7);generateButton.FontWeight=FontWeight.SemiBold;generateButton.CornerRadius=new CornerRadius(8);
         Grid.SetColumn(generateButton,1);toolbar.Children.Add(generateButton);
         header.Children.Add(new Border{Background=Panel,Padding=new Thickness(12,8),BorderBrush=Edge,BorderThickness=new Thickness(0,0,0,1),Child=toolbar});
         root.Children.Add(header);
@@ -602,7 +631,7 @@ public sealed class MainWindow : Window
 
     public async Task<bool> ConfirmAsync(string title,string message)
     {
-        var dialog=new Window{Title=title,Width=440,SizeToContent=SizeToContent.Height,WindowStartupLocation=WindowStartupLocation.CenterOwner,CanResize=false,Background=Panel,Foreground=Ink};
+        var dialog=new Window{Title=title,Icon=Ui.AppIcon,Width=440,SizeToContent=SizeToContent.Height,WindowStartupLocation=WindowStartupLocation.CenterOwner,CanResize=false,Background=Panel,Foreground=Ink};
         var body=new StackPanel{Spacing=20,Margin=new Thickness(22),Children={new TextBlock{Text=message,TextWrapping=TextWrapping.Wrap}}};
         var actions=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=10};
         var no=new Button{Content="取消"};no.Click+=(_,_)=>dialog.Close(false);var yes=new Button{Content="确认"};yes.Click+=(_,_)=>dialog.Close(true);actions.Children.Add(no);actions.Children.Add(yes);body.Children.Add(actions);dialog.Content=body;

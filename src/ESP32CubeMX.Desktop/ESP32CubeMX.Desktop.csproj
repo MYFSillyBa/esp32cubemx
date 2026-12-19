@@ -6,10 +6,12 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>ESP32CubeMX</AssemblyName>
     <RootNamespace>ESP32CubeMX.Desktop</RootNamespace>
-    <Version>0.1.1</Version>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <Version>0.1.2</Version>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>
   <ItemGroup>
+    <AvaloniaResource Include="Assets\app.png" />
     <PackageReference Include="Avalonia" Version="11.3.24" />
     <PackageReference Include="Avalonia.Desktop" Version="11.3.24" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.24" />

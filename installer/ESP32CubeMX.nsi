@@ -9,6 +9,9 @@ Name "ESP32CubeMX"
 !ifndef PUBLISH
 !define PUBLISH "..\dist\app"
 !endif
+!ifndef APP_ICON
+!define APP_ICON "..\src\ESP32CubeMX.Desktop\Assets\app.ico"
+!endif
 OutFile "${OUTPUT}"
 InstallDir "$LOCALAPPDATA\Programs\ESP32CubeMX"
 InstallDirRegKey HKCU "Software\ESP32CubeMX" "InstallDir"
@@ -18,10 +21,10 @@ Var UpdatePid
 Var CreateDesktopLink
 Var DesktopLinkCheckbox
 !ifndef PRODUCT_VERSION
-!define PRODUCT_VERSION "0.1.1"
+!define PRODUCT_VERSION "0.1.2"
 !endif
 !ifndef PRODUCT_VERSION_FULL
-!define PRODUCT_VERSION_FULL "0.1.1.0"
+!define PRODUCT_VERSION_FULL "0.1.2.0"
 !endif
 VIProductVersion "${PRODUCT_VERSION_FULL}"
 VIAddVersionKey "ProductName" "ESP32CubeMX"
@@ -31,6 +34,8 @@ VIAddVersionKey "ProductVersion" "${PRODUCT_VERSION}"
 VIAddVersionKey "FileVersion" "${PRODUCT_VERSION}"
 VIAddVersionKey "LegalCopyright" "Copyright (C) 2026 MYFSillyBa"
 !define MUI_ABORTWARNING
+!define MUI_ICON "${APP_ICON}"
+!define MUI_UNICON "${APP_ICON}"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\ESP32CubeMX.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "安装完成后打开 ESP32CubeMX"
 !insertmacro MUI_PAGE_WELCOME
@@ -121,11 +126,7 @@ Section "Uninstall"
   Delete "$DESKTOP\ESP32CubeMX.lnk"
   Delete "$SMPROGRAMS\ESP32CubeMX\ESP32CubeMX.lnk"
   RMDir "$SMPROGRAMS\ESP32CubeMX"
-  Delete "$INSTDIR\Uninstall.exe"
-  Delete "$INSTDIR\ESP32CubeMX.exe"
-  Delete "$INSTDIR\ESP32CubeMX*.dll"
-  Delete "$INSTDIR\ESP32CubeMX*.json"
-  Delete "$INSTDIR\ESP32CubeMX*.pdb"
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ESP32CubeMX"
   DeleteRegKey HKCU "Software\ESP32CubeMX"
+  RMDir /r "$INSTDIR"
 SectionEnd

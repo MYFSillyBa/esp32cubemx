@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>ESP32CubeMX</AssemblyName>
     <RootNamespace>ESP32CubeMX.Desktop</RootNamespace>
-    <Version>0.1.0</Version>
+    <Version>0.1.1</Version>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>
   <ItemGroup>

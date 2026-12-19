@@ -1,6 +1,7 @@
 Unicode true
 !include "MUI2.nsh"
 !include "FileFunc.nsh"
+!include "nsDialogs.nsh"
 Name "ESP32CubeMX"
 !ifndef OUTPUT
 !define OUTPUT "..\dist\ESP32CubeMX-Setup.exe"
@@ -14,9 +15,27 @@ InstallDirRegKey HKCU "Software\ESP32CubeMX" "InstallDir"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
 Var UpdatePid
+Var CreateDesktopLink
+Var DesktopLinkCheckbox
+!ifndef PRODUCT_VERSION
+!define PRODUCT_VERSION "0.1.1"
+!endif
+!ifndef PRODUCT_VERSION_FULL
+!define PRODUCT_VERSION_FULL "0.1.1.0"
+!endif
+VIProductVersion "${PRODUCT_VERSION_FULL}"
+VIAddVersionKey "ProductName" "ESP32CubeMX"
+VIAddVersionKey "CompanyName" "MYFSillyBa"
+VIAddVersionKey "FileDescription" "ESP32CubeMX Setup"
+VIAddVersionKey "ProductVersion" "${PRODUCT_VERSION}"
+VIAddVersionKey "FileVersion" "${PRODUCT_VERSION}"
+VIAddVersionKey "LegalCopyright" "Copyright (C) 2026 MYFSillyBa"
 !define MUI_ABORTWARNING
+!define MUI_FINISHPAGE_RUN "$INSTDIR\ESP32CubeMX.exe"
+!define MUI_FINISHPAGE_RUN_TEXT "安装完成后打开 ESP32CubeMX"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
+Page custom DesktopLinkPage DesktopLinkPageLeave
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
@@ -25,6 +44,14 @@ Var UpdatePid
 !insertmacro MUI_LANGUAGE "English"
 
 Function .onInit
+  SetShellVarContext current
+  StrCpy $CreateDesktopLink ${BST_CHECKED}
+  ClearErrors
+  ReadRegDWORD $0 HKCU "Software\ESP32CubeMX" "DesktopShortcut"
+  IfErrors shortcut_preference_done
+  StrCmp $0 0 0 shortcut_preference_done
+    StrCpy $CreateDesktopLink ${BST_UNCHECKED}
+  shortcut_preference_done:
   ${GetParameters} $0
   ClearErrors
   ${GetOptions} $0 "/UPDATEPID=" $UpdatePid
@@ -37,6 +64,22 @@ Function .onInit
   no_update:
     StrCpy $UpdatePid ""
   end_init:
+FunctionEnd
+
+Function DesktopLinkPage
+  !insertmacro MUI_HEADER_TEXT "快捷方式" "请选择是否在桌面创建 ESP32CubeMX 快捷方式。"
+  nsDialogs::Create 1018
+  Pop $0
+  StrCmp $0 error 0 +2
+    Abort
+  ${NSD_CreateCheckbox} 0 10u 100% 14u "创建桌面快捷方式"
+  Pop $DesktopLinkCheckbox
+  ${NSD_SetState} $DesktopLinkCheckbox $CreateDesktopLink
+  nsDialogs::Show
+FunctionEnd
+
+Function DesktopLinkPageLeave
+  ${NSD_GetState} $DesktopLinkCheckbox $CreateDesktopLink
 FunctionEnd
 
 Section "ESP32CubeMX"
@@ -54,15 +97,28 @@ Section "ESP32CubeMX"
   WriteRegStr HKCU "Software\ESP32CubeMX" "InstallDir" "$INSTDIR"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ESP32CubeMX" "DisplayName" "ESP32CubeMX"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ESP32CubeMX" "DisplayVersion" "${PRODUCT_VERSION}"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ESP32CubeMX" "DisplayIcon" "$INSTDIR\ESP32CubeMX.exe"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ESP32CubeMX" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ESP32CubeMX" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   CreateDirectory "$SMPROGRAMS\ESP32CubeMX"
   CreateShortcut "$SMPROGRAMS\ESP32CubeMX\ESP32CubeMX.lnk" "$INSTDIR\ESP32CubeMX.exe"
+  StrCmp $CreateDesktopLink ${BST_CHECKED} create_desktop skip_desktop
+  create_desktop:
+    CreateShortcut "$DESKTOP\ESP32CubeMX.lnk" "$INSTDIR\ESP32CubeMX.exe" "" "$INSTDIR\ESP32CubeMX.exe" 0
+    WriteRegDWORD HKCU "Software\ESP32CubeMX" "DesktopShortcut" 1
+    Goto desktop_done
+  skip_desktop:
+    WriteRegDWORD HKCU "Software\ESP32CubeMX" "DesktopShortcut" 0
+  desktop_done:
   StrCmp $UpdatePid "" done
   Exec '"$INSTDIR\ESP32CubeMX.exe"'
   done:
 SectionEnd
 
 Section "Uninstall"
+  SetShellVarContext current
+  Delete "$DESKTOP\ESP32CubeMX.lnk"
   Delete "$SMPROGRAMS\ESP32CubeMX\ESP32CubeMX.lnk"
   RMDir "$SMPROGRAMS\ESP32CubeMX"
   Delete "$INSTDIR\Uninstall.exe"

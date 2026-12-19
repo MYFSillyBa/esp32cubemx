@@ -20,4 +20,7 @@ internal static class Ui
 
     public static WindowIcon AppIcon => appIcon ??= new WindowIcon(
         AssetLoader.Open(new Uri("avares://ESP32CubeMX/Assets/app.png")));
+
+    public static void OpenUrl(string url) => System.Diagnostics.Process.Start(
+        new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
 }

@@ -45,7 +45,9 @@ public sealed class MainWindow : Window
     private readonly StackPanel tasks = new() { Spacing = 10 };
     private readonly Button generateButton = new() { Content = "生成代码" };
     public bool IsDirty => dirty;
-    public event Func<MainWindow, Task>? UpdateRequested, UpdateSettingsRequested;
+    internal string CurrentChipName => ChipCatalog.Get(project.Target).Name;
+    internal void OpenCurrentChipDocumentation() => Ui.OpenUrl(ChipCatalog.Get(project.Target).Documentation);
+    public event Func<MainWindow, Task>? SettingsRequested;
 
     public MainWindow()
     {
@@ -98,24 +100,12 @@ public sealed class MainWindow : Window
             }
         };
         brand.Children.Add(mark);
-        var links = new Border
-        {
-            Background = Brush.Parse("#EEF5F7"), CornerRadius = new CornerRadius(11), Padding = new Thickness(3),
-            VerticalAlignment = VerticalAlignment.Center, Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 }
-        };
-        var linkPanel = (StackPanel)links.Child;
-        Button LightLink(string label, string tip, Func<Task> action)
-        {
-            var b = Button(label, action);
-            b.Background = Brushes.Transparent; b.BorderThickness = new Thickness(0); b.Foreground = Ink;
-            b.FontSize = 12.5; b.Padding = new Thickness(11, 5); b.MinHeight = 30; b.CornerRadius = new CornerRadius(8);
-            ToolTip.SetTip(b, tip);
-            return b;
-        }
-        linkPanel.Children.Add(LightLink("芯片资料", "查看当前芯片的官方资料", () => { OpenUrl(ChipCatalog.Get(project.Target).Documentation); return Task.CompletedTask; }));
-        linkPanel.Children.Add(LightLink("检查更新", "检查并下载新版本", () => InvokeAction(UpdateRequested)));
-        linkPanel.Children.Add(LightLink("设置", "更新与启动选项", () => InvokeAction(UpdateSettingsRequested)));
-        Grid.SetColumn(links,1); brand.Children.Add(links);
+        var settings = Button("设置", () => InvokeAction(SettingsRequested));
+        settings.Background = Brush.Parse("#EEF5F7"); settings.BorderThickness = new Thickness(0); settings.Foreground = Ink;
+        settings.FontSize = 12.5; settings.Padding = new Thickness(14, 6); settings.MinHeight = 30; settings.CornerRadius = new CornerRadius(9);
+        settings.VerticalAlignment = VerticalAlignment.Center;
+        ToolTip.SetTip(settings, "软件更新、芯片资料与项目链接");
+        Grid.SetColumn(settings,1); brand.Children.Add(settings);
         header.Children.Add(new Border { Background = Brush.Parse("#F7FBFC"), BorderBrush = Brush.Parse("#E4EDF0"), BorderThickness = new Thickness(0, 0, 0, 1), Child = brand });
         var toolbar=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=16};
         var bar = new WrapPanel { Orientation = Orientation.Horizontal };
@@ -680,5 +670,4 @@ public sealed class MainWindow : Window
     private static Border PageCard(Control child){var card=Card(Scroll(child));card.Margin=new Thickness(0,10,0,0);return card;}
     private static ScrollViewer Scroll(Control control)=>new(){Content=control,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled};
     private static TabItem Tab(string header,Control content)=>new(){Header=header,Content=content,FontSize=13,FontWeight=FontWeight.SemiBold,Padding=new Thickness(12,7)};
-    private static void OpenUrl(string url)=>System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url){UseShellExecute=true});
 }

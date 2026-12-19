@@ -1,8 +1,4 @@
 using System.Reflection;
-using Avalonia;
-using Avalonia.Controls;
-using Avalonia.Layout;
-using Avalonia.Media;
 using ESP32CubeMX.Updater;
 
 namespace ESP32CubeMX.Desktop;
@@ -15,10 +11,15 @@ internal static class AppIntegration
         bool checking=false;
         var version=Assembly.GetExecutingAssembly().GetName().Version??new Version(0,1,0);
         var updater=new UpdateManager(version);
-        window.UpdateRequested+=w=>CheckUpdate(w,false);
-        window.UpdateSettingsRequested+=w=>ShowSettings(w,updater,version);
+        window.SettingsRequested+=w=>OpenSettings(w);
         window.Opened+=async (_,_)=>await CheckUpdate(window,true);
         window.Closed+=(_,_)=>{lifetime.Cancel();updater.Dispose();lifetime.Dispose();};
+
+        async Task OpenSettings(MainWindow w)
+        {
+            var dialog=new SettingsDialog(updater,version,w);
+            if(await dialog.ShowForResultAsync(w)==SettingsResult.CheckUpdate)await CheckUpdate(w,false);
+        }
 
         async Task CheckUpdate(MainWindow w,bool startup)
         {
@@ -62,22 +63,5 @@ internal static class AppIntegration
             catch(Exception e){if(!lifetime.IsCancellationRequested&&(!startup||updater.Scheduled is not null))w.SetStatus("更新失败："+e.Message);}
             finally{checking=false;}
         }
-    }
-
-    private static async Task ShowSettings(MainWindow owner,UpdateManager updater,Version version)
-    {
-        var dialog=new Window {Title="软件更新",Icon=Ui.AppIcon,Width=465,SizeToContent=SizeToContent.Height,WindowStartupLocation=WindowStartupLocation.CenterOwner,CanResize=false,Background=Ui.Panel,Foreground=Ui.Ink};
-        var content=new StackPanel{Margin=new Thickness(20),Spacing=12};
-        content.Children.Add(new TextBlock{Text=$"当前安装版本 {version.ToString(3)}",TextWrapping=TextWrapping.Wrap});
-        var auto=new CheckBox{Content="启动时自动检测更新",IsChecked=updater.StartupCheckEnabled};
-        auto.IsCheckedChanged+=(_,_)=>updater.StartupCheckEnabled=auto.IsChecked==true;content.Children.Add(auto);
-        if(updater.Scheduled is { } queued)
-        {
-            var cancel=new Button{Content="取消已安排的 "+queued.Version.ToString(3)+" 更新"};
-            cancel.Click+=(_,_)=>{updater.ClearScheduled();cancel.IsEnabled=false;};
-            content.Children.Add(cancel);
-        }
-        var close=new Button{Content="关闭",HorizontalAlignment=HorizontalAlignment.Right};close.Click+=(_,_)=>dialog.Close();content.Children.Add(close);dialog.Content=content;
-        await dialog.ShowDialog(owner);
     }
 }

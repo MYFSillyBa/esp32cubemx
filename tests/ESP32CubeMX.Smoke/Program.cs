@@ -12,6 +12,19 @@ Directory.CreateDirectory(output);
 Check(ChipCatalog.All.Count==10,"10 official ESP-IDF targets");
 foreach(var chip in ChipCatalog.All)
     Check(chip.Pins.Select(p=>p.Number).Distinct().Count()==chip.Pins.Count && !Errors(new(){Target=chip.Target,CpuFrequencyMHz=chip.CpuFrequenciesMHz.Max()}),chip.Target+" catalog");
+Check(PackageCatalog.All.Count==17,"12 physical SoC packages and 5 module layouts");
+foreach(var package in PackageCatalog.All)
+    Check(package.Pins.Select(p=>p.Number).SequenceEqual(Enumerable.Range(1,package.Pins.Count))&&package.Pins.Count==package.SideCounts.Sum()+1,
+        package.Id+" physical pad numbering");
+Check(PackageCatalog.ForTarget("esp32s3").First().Pins.Single(p=>p.Number==5).Gpio==0,"S3 physical pad 5 maps to GPIO0");
+foreach(var package in PackageCatalog.All)
+{
+    var g=package.Geometry;
+    var first=package.GetPadGeometry(package.Pins[0]);var second=package.GetPadGeometry(package.Pins[1]);
+    Check(g.WidthMm>0&&g.HeightMm>0&&Math.Abs((second.Ymm-first.Ymm)-g.PitchMm)<.00001,package.Id+" physical body and pitch");
+}
+var moduleProject=new ProjectConfig{PackageId="esp32s3-wroom1",Pins=[new(){Pin=33,Function="GPIO_Output"}]};
+Check(Errors(moduleProject),"S3 WROOM-1 prohibits unexposed GPIO33");
 var invalid=new ProjectConfig{Target="esp32",CpuFrequencyMHz=240,Pins=[new(){Pin=34,Function="GPIO_Output"}]};
 Check(Errors(invalid),"ESP32 GPIO34 output blocked");
 invalid.Pins=[new(){Pin=6,Function="GPIO_Input"}];Check(Errors(invalid),"Flash pin blocked");

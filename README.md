@@ -1,10 +1,10 @@
 # ESP32CubeMX
 
-面向 ESP32 的独立可视化配置工具。C# / .NET 10 + Avalonia 构建桌面界面，使用官方 ESP-IDF 生成、编译和烧录 C 固件。
+面向 ESP32 的独立可视化配置工具。C# / .NET 10 + Avalonia 构建桌面界面，生成标准 ESP-IDF C 工程。
 
 ## 当前版本 v0.1.0
 
-已有功能包含 10 个正式 ESP-IDF 5.5 目标的逻辑 GPIO 数据、引脚映射、基础资源检查、时钟参数、外设初始化、Flash 分区、FreeRTOS 任务、Wi-Fi/BLE 基础初始化、附加 Kconfig、工程生成及自动更新。GPIO 数据以 ESP-IDF 5.5.4 soc_caps.h、adc_channel.h 和各目标 GPIO 文档为基础；实体封装、模组、开发板的引出限制后续逐步扩充。
+已有功能包含 10 个正式 ESP-IDF 5.5 目标的 GPIO 数据、12 种芯片物理封装、5 种 WROOM 模组图形、引脚映射、基础资源检查、时钟参数、外设初始化、Flash 分区、FreeRTOS 任务、Wi-Fi/BLE 基础初始化、附加 Kconfig、工程生成及自动更新。工作台采用外设资源、模式参数和物理引脚图联动的独立工程配置布局，按官方封装尺寸、间距和焊盘位置绘制，支持缩放、拖动、点击以及物理引脚数据导出。
 
 这是持续开发的早期版本。部分芯片特殊外设、完整时钟树联动、驱动配置覆盖率、SDK 包管理、更多模组和开发板库仍待实现。
 
@@ -17,7 +17,7 @@
 dotnet run --project src/ESP32CubeMX.Desktop
 ~~~
 
-软件内选择目标芯片、引脚、外设及参数，保存 .espmx 文件，点击生成代码选择目标目录。生成后的 main/main.c 留给业务逻辑，自动生成的组件文件若被修改，下一次生成会提示冲突并保留修改。编译与烧录调用选定的 ESP-IDF 环境；串口监视默认 115200。
+软件内选择目标芯片、引脚、外设及参数，保存 .espmx 文件，点击生成代码选择目标目录。生成后的 main/main.c 留给业务逻辑，自动生成的组件文件若被修改，下一次生成会提示冲突并保留修改。生成工程可直接由外部 ESP-IDF 开发环境打开。
 
 ## CLI
 
@@ -25,7 +25,6 @@ dotnet run --project src/ESP32CubeMX.Desktop
 dotnet run --project src/ESP32CubeMX.Cli -- chips
 dotnet run --project src/ESP32CubeMX.Cli -- validate project.espmx
 dotnet run --project src/ESP32CubeMX.Cli -- generate project.espmx output-directory
-dotnet run --project src/ESP32CubeMX.Cli -- build project.espmx output-directory
 dotnet run --project src/ESP32CubeMX.Cli -- pinout project.espmx pinout.csv
 ~~~
 
@@ -42,6 +41,8 @@ dotnet run --project tests/ESP32CubeMX.Smoke -- artifacts/idf-smoke --idf
 ## 数据资料
 
 - [ESP-IDF SoC 源码](https://github.com/espressif/esp-idf/tree/v5.5.4/components/soc)
+- [Espressif 官方 KiCad 符号数据](https://github.com/espressif/kicad-libraries/tree/d5b68fd9269c639b3a60681e00b91df33b4db4a3/symbols)
+- [STM32CubeMX 工作流参考](https://dev.st.com/stm32cube-docs/stm32cubemx/6.19.0/en/docs/markup/CubeMX_UserManual/chapters/04_4_stm32cubemx_user_interface.html)
 - [ESP-IDF GPIO 官方手册](https://docs.espressif.com/projects/esp-idf/en/release-v5.5/esp32/api-reference/peripherals/gpio.html)
 - [ESP-IDF 工程构建系统](https://docs.espressif.com/projects/esp-idf/en/release-v5.5/esp32/api-guides/build-system.html)
 

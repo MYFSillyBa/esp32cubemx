@@ -13,7 +13,6 @@
     <PackageReference Include="Avalonia" Version="11.3.24" />
     <PackageReference Include="Avalonia.Desktop" Version="11.3.24" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.24" />
-    <PackageReference Include="System.IO.Ports" Version="10.0.0" />
     <ProjectReference Include="..\ESP32CubeMX.Core\ESP32CubeMX.Core.csproj" />
     <ProjectReference Include="..\ESP32CubeMX.Updater\ESP32CubeMX.Updater.csproj" />
   </ItemGroup>

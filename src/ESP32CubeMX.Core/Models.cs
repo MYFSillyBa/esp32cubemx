@@ -9,6 +9,7 @@ public sealed class ProjectConfig
     public string Name { get; set; } = "MyESP32Project";
     public string Target { get; set; } = "esp32s3";
     public string Board { get; set; } = "通用 SoC";
+    public string PackageId { get; set; } = "";
     public int CpuFrequencyMHz { get; set; } = 240;
     public int FlashSizeMb { get; set; } = 4;
     public bool OctalMemory { get; set; }

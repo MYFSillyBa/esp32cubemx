@@ -13,6 +13,12 @@ public static class ProjectGenerator
         directory = Path.GetFullPath(directory);
         Directory.CreateDirectory(directory);
         string manifestPath = Path.Combine(directory, ".esp32mx-generated.json");
+        string projectPath = Path.Combine(directory, "project.espmx");
+        if (File.Exists(projectPath))
+        {
+            if (!File.Exists(manifestPath)) throw new IOException("目录中存在其他工程的 project.espmx，请选择新的输出目录。");
+            if (ProjectStore.Load(projectPath).Target != project.Target) throw new IOException("目标芯片已更换，请选择新的输出目录，避免旧目标构建缓存冲突。");
+        }
         var previous = File.Exists(manifestPath)
             ? JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(manifestPath)) ?? []
             : new Dictionary<string, string>();
@@ -45,7 +51,7 @@ public static class ProjectGenerator
         if (previous.TryGetValue("sdkconfig.defaults", out string? oldDefaults) && oldDefaults != Hash(files["sdkconfig.defaults"]) && File.Exists(configFile))
             File.Delete(configFile);
         ProjectStore.WriteAtomically(manifestPath, JsonSerializer.Serialize(files.ToDictionary(p => p.Key, p => Hash(p.Value)), ProjectStore.Json));
-        ProjectStore.Save(project, Path.Combine(directory, "project.espmx"));
+        ProjectStore.Save(project, projectPath);
     }
 
     private static string Hash(string contents) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(contents)));
@@ -74,7 +80,7 @@ public static class ProjectGenerator
                 "include($ENV{IDF_PATH}/tools/cmake/project.cmake)\n" +
                 "project(" + project.Name + ")\n",
             ["components/esp32mx_config/CMakeLists.txt"] = "idf_component_register(SRCS \"esp32mx.c\" INCLUDE_DIRS \"include\" REQUIRES " + string.Join(' ', dependencies.Order()) + ")\n",
-            ["components/esp32mx_config/include/esp32mx.h"] = "#pragma once\n#ifdef __cplusplus\nextern \"C\" {\n#endif\nvoid esp32mx_init(void);\nvoid esp32mx_gpio_interrupt(int gpio);\n#ifdef __cplusplus\n}\n#endif\n",
+            ["components/esp32mx_config/include/esp32mx.h"] = RenderHeader(peripherals),
             ["sdkconfig.defaults"] = RenderDefaults(project),
             ["components/esp32mx_config/esp32mx.c"] = RenderC(project, peripherals)
         };
@@ -82,6 +88,26 @@ public static class ProjectGenerator
             files["partitions.csv"] = "# Name, Type, SubType, Offset, Size, Flags\n" + string.Join('\n', ConfigValidator.LayoutPartitions(project).Select(p =>
                 $"{p.Partition.Name},{p.Partition.Type},{p.Partition.Subtype},0x{p.Start:x},0x{p.Size:x},{p.Partition.Flags}")) + "\n";
         return files;
+    }
+
+    private static string RenderHeader(IReadOnlyList<PeripheralConfig> peripherals)
+    {
+        var includes = new SortedSet<string>();
+        var declarations = new List<string>();
+        foreach (var p in peripherals)
+        {
+            string id = p.Instance.ToLowerInvariant();
+            switch (p.Kind)
+            {
+                case "I2C": includes.Add("driver/i2c_master.h"); declarations.Add($"extern i2c_master_bus_handle_t mx_{id};"); declarations.Add($"extern i2c_master_dev_handle_t mx_{id}_device;"); break;
+                case "SPI": includes.Add("driver/spi_master.h"); declarations.Add($"extern spi_device_handle_t mx_{id};"); break;
+                case "ADC": includes.Add("esp_adc/adc_oneshot.h"); declarations.Add($"extern adc_oneshot_unit_handle_t mx_{id};"); break;
+                case "GPTimer": includes.Add("driver/gptimer.h"); declarations.Add($"extern gptimer_handle_t mx_{id};"); break;
+            }
+        }
+        return "#pragma once\n" + string.Join('\n', includes.Select(h => "#include \"" + h + "\"")) +
+            "\n#ifdef __cplusplus\nextern \"C\" {\n#endif\nvoid esp32mx_init(void);\nvoid esp32mx_gpio_interrupt(int gpio);\n" +
+            string.Join('\n', declarations) + "\n#ifdef __cplusplus\n}\n#endif\n";
     }
 
     private static string RenderDefaults(ProjectConfig p)
@@ -141,7 +167,9 @@ public static class ProjectGenerator
             {
                 case "UART":
                     includes.Add("driver/uart.h");
-                    Add($"uart_config_t {id}_cfg = {{ .baud_rate = {Param(p,"BaudRate",115200)}, .data_bits = UART_DATA_8_BITS, .parity = UART_PARITY_DISABLE, .stop_bits = UART_STOP_BITS_1, .flow_ctrl = UART_HW_FLOWCTRL_DISABLE, .source_clk = UART_SCLK_DEFAULT }};");
+                    string parity = Param(p,"Parity",0) switch { 1 => "UART_PARITY_EVEN", 2 => "UART_PARITY_ODD", _ => "UART_PARITY_DISABLE" };
+                    string flow = (Pin(p.Instance,"RTS")>=0,Pin(p.Instance,"CTS")>=0) switch { (true,true)=>"UART_HW_FLOWCTRL_CTS_RTS",(true,false)=>"UART_HW_FLOWCTRL_RTS",(false,true)=>"UART_HW_FLOWCTRL_CTS",_=>"UART_HW_FLOWCTRL_DISABLE" };
+                    Add($"uart_config_t {id}_cfg = {{ .baud_rate = {Param(p,"BaudRate",115200)}, .data_bits = UART_DATA_{Param(p,"DataBits",8)}_BITS, .parity = {parity}, .stop_bits = UART_STOP_BITS_{Param(p,"StopBits",1)}, .flow_ctrl = {flow}, .rx_flow_ctrl_thresh = 64, .source_clk = UART_SCLK_DEFAULT }};");
                     Add($"ESP_ERROR_CHECK(uart_param_config(UART_NUM_{index}, &{id}_cfg));");
                     Add($"ESP_ERROR_CHECK(uart_set_pin(UART_NUM_{index}, {Pin(p.Instance,"TX")}, {Pin(p.Instance,"RX")}, {Pin(p.Instance,"RTS")}, {Pin(p.Instance,"CTS")}));");
                     Add($"ESP_ERROR_CHECK(uart_driver_install(UART_NUM_{index}, 1024, 0, 0, NULL, 0));");
@@ -149,9 +177,11 @@ public static class ProjectGenerator
                 case "I2C":
                     includes.Add("driver/i2c_master.h");
                     declarations.AppendLine($"i2c_master_bus_handle_t mx_{id};");
+                    declarations.AppendLine($"i2c_master_dev_handle_t mx_{id}_device;");
                     Add($"i2c_master_bus_config_t {id}_cfg = {{ .i2c_port = {index}, .sda_io_num = {Pin(p.Instance,"SDA")}, .scl_io_num = {Pin(p.Instance,"SCL")}, .clk_source = I2C_CLK_SRC_DEFAULT, .glitch_ignore_cnt = 7, .flags.enable_internal_pullup = {Bool(project.Pins.Any(a => a.Function.StartsWith(p.Instance + "_") && a.PullUp))} }};");
                     Add($"ESP_ERROR_CHECK(i2c_new_master_bus(&{id}_cfg, &mx_{id}));");
-                    Add($"/* Set scl_speed_hz = {Param(p,"SpeedHz",100000)} in the device configuration. */");
+                    Add($"i2c_device_config_t {id}_device = {{ .dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = {Param(p,"DeviceAddress",80)}, .scl_speed_hz = {Param(p,"SpeedHz",100000)} }};");
+                    Add($"ESP_ERROR_CHECK(i2c_master_bus_add_device(mx_{id}, &{id}_device, &mx_{id}_device));");
                     break;
                 case "SPI":
                     includes.Add("driver/spi_master.h");
@@ -217,7 +247,10 @@ public static class ProjectGenerator
         if (project.EnableBluetooth)
         {
             includes.Add("nimble/nimble_port.h");
+            includes.Add("nimble/nimble_port_freertos.h");
+            declarations.AppendLine("static void mx_ble_host(void *arg) { (void)arg; nimble_port_run(); nimble_port_freertos_deinit(); }");
             Add("ESP_ERROR_CHECK(nimble_port_init());");
+            Add("nimble_port_freertos_init(mx_ble_host);");
         }
         foreach (var task in project.Tasks)
         {

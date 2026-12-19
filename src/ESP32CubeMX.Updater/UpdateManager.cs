@@ -9,7 +9,7 @@ namespace ESP32CubeMX.Updater;
 
 public sealed record ReleaseUpdate(string Tag, Version Version, string Notes, bool ForceUpdate, long Size, string Sha256, bool PreferMirror)
 {
-    public bool HasInstaller => Size > 0 && Regex.IsMatch(Sha256, "^[a-fA-F0-9]{64}$");
+    public bool HasInstaller => Size > 0 && Sha256 is not null && Regex.IsMatch(Sha256, "^[a-fA-F0-9]{64}$");
 }
 
 public sealed class UpdateManager : IDisposable
@@ -75,6 +75,9 @@ public sealed class UpdateManager : IDisposable
         var m=await mirror;var g=await github;
         token.ThrowIfCancellationRequested();
         if(m.Failed&&g.Failed)throw new IOException("GitHub 与 Gitee 更新服务暂时无法访问。");
+        if(m.Release is { HasInstaller:true } mirrored && g.Release is { HasInstaller:true } official &&
+           mirrored.Version == official.Version && (!mirrored.Sha256.Equals(official.Sha256,StringComparison.OrdinalIgnoreCase) || mirrored.Size != official.Size))
+            return official;
         return new[]{m.Release,g.Release}.Where(r=>r is not null).OrderByDescending(r=>r!.Version).ThenByDescending(r=>r!.HasInstaller).ThenByDescending(r=>r!.PreferMirror).FirstOrDefault();
     }
 

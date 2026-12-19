@@ -12,7 +12,7 @@ public static class ChipCatalog
     // ESP-IDF 5.5.4 soc_caps.h, adc_channel.h, Kconfig.cpu; GPIO restrictions from the respective programming guides.
     public static IReadOnlyList<ChipDefinition> All { get; } =
     [
-        Build("esp32", "ESP32", "Xtensa · Wi-Fi / BT Classic / BLE", 40, [24,28,29,30,31], [34,35,36,37,38,39],
+        Build("esp32", "ESP32", "Xtensa · Wi-Fi / BT Classic / BLE", 40, [20,24,28,29,30,31], [34,35,36,37,38,39],
             [6,7,8,9,10,11,16,17], [0,2,5,12,15], [], [36,37,38,39,32,33,34,35], [4,0,2,15,13,12,14,27,25,26], 3,2,2,8,[80,160,240],2,true,true),
         Build("esp32s2", "ESP32-S2", "Xtensa · Wi-Fi / USB OTG",47,[22,23,24,25],[46],Span(26,32),[0,45,46],[19,20],Span(1,10),Span(11,20),2,2,2,8,[80,160,240],1,true,false),
         Build("esp32s3", "ESP32-S3", "Xtensa 双核 · Wi-Fi / BLE / USB",49,[22,23,24,25],[],Span(26,32),[0,3,45,46],[19,20],Span(1,10),Span(11,20),3,2,2,8,[80,160,240],2,true,true),

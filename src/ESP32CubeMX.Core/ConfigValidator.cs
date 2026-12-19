@@ -16,10 +16,12 @@ public static class ConfigValidator
         if (project.FlashSizeMb is not (2 or 4 or 8 or 16 or 32)) Error("Flash 容量必须为 2、4、8、16 或 32 MB。");
         if (project.EnableWifi && !chip.Wifi) Error("当前芯片没有原生 Wi-Fi。");
         if (project.EnableBluetooth && !chip.Bluetooth) Error("当前芯片没有原生蓝牙。");
+        if (project.Peripherals.Select(p => p.Instance).Distinct().Count() != project.Peripherals.Count) Error("外设实例配置重复。");
         foreach (var group in project.Pins.GroupBy(pin => pin.Pin).Where(group => group.Count() > 1)) Error($"GPIO{group.Key} 被重复分配。");
         foreach (var group in project.Pins.Where(pin => !pin.Function.StartsWith("GPIO_")).GroupBy(pin => pin.Function).Where(group => group.Count() > 1)) Error($"信号 {group.Key} 被重复分配。");
         foreach (var pin in project.Pins)
         {
+            if (!PackageCatalog.IsExposed(project, pin.Pin)) { Error($"GPIO{pin.Pin} 在当前封装或模组中未引出。"); continue; }
             var definition = chip.Pins.FirstOrDefault(p => p.Number == pin.Pin);
             if (definition is null) { Error($"GPIO{pin.Pin} 在当前芯片上不存在。"); continue; }
             if (definition.Reserved || IsMemoryReserved(project, pin.Pin)) { Error($"GPIO{pin.Pin} 被 Flash/PSRAM 保留。"); continue; }
@@ -36,6 +38,11 @@ public static class ConfigValidator
 
         foreach (var peripheral in EffectivePeripherals(project))
         {
+            if (!Regex.IsMatch(peripheral.Instance, "^" + Regex.Escape(peripheral.Kind) + @"\d+$"))
+            {
+                Error($"外设实例名 {peripheral.Instance} 与类型 {peripheral.Kind} 不匹配。");
+                continue;
+            }
             var signals = project.Pins.Where(p => p.Function.StartsWith(peripheral.Instance + "_")).Select(p => p.Function[(peripheral.Instance.Length + 1)..]).ToHashSet();
             bool Has(string name) => signals.Contains(name);
             switch (peripheral.Kind)
@@ -44,10 +51,14 @@ public static class ConfigValidator
                     if (!chip.Peripherals.Contains(peripheral.Instance)) Error($"不支持 {peripheral.Instance}。");
                     if (!Has("RX") && !Has("TX")) Error($"{peripheral.Instance} 至少需要 TX 或 RX。");
                     CheckNumber(peripheral, "BaudRate", 115200, 300, 5000000, Error);
+                    CheckNumber(peripheral, "DataBits", 8, 5, 8, Error);
+                    CheckNumber(peripheral, "Parity", 0, 0, 2, Error);
+                    CheckNumber(peripheral, "StopBits", 1, 1, 2, Error);
                     break;
                 case "I2C":
                     if (!chip.Peripherals.Contains(peripheral.Instance) || !Has("SDA") || !Has("SCL")) Error($"{peripheral.Instance} 需要 SDA 和 SCL。");
                     CheckNumber(peripheral, "SpeedHz", 100000, 10000, 400000, Error);
+                    CheckNumber(peripheral, "DeviceAddress", 80, 8, 119, Error);
                     break;
                 case "SPI":
                     if (!chip.Peripherals.Contains(peripheral.Instance) || !Has("SCLK") || (!Has("MOSI") && !Has("MISO"))) Error($"{peripheral.Instance} 需要 SCLK 及 MOSI 或 MISO。");
@@ -72,7 +83,7 @@ public static class ConfigValidator
                 default: Error($"未知外设类型 {peripheral.Kind}。"); break;
             }
         }
-        foreach (var pair in EffectivePeripherals(project).Where(p => p.Kind == "LEDC" && int.TryParse(p.Instance[4..], out _)).GroupBy(p => int.Parse(p.Instance[4..]) / 2))
+        foreach (var pair in EffectivePeripherals(project).Where(p => p.Kind == "LEDC" && p.Instance.StartsWith("LEDC") && int.TryParse(p.Instance[4..], out _)).GroupBy(p => int.Parse(p.Instance[4..]) / 2))
             if (pair.Select(p => (Number(p,"FrequencyHz",1000), Number(p,"ResolutionBits",10))).Distinct().Count() > 1) Error($"LEDC 定时器 {pair.Key} 的两个通道必须有相同频率及分辨率。");
         foreach (var task in project.Tasks)
         {
@@ -80,13 +91,17 @@ public static class ConfigValidator
         }
         if (project.Tasks.Select(t => t.Name).Distinct().Count() != project.Tasks.Count) Error("FreeRTOS 任务名称重复。");
         foreach (var item in project.Kconfig)
+        {
             if (!Regex.IsMatch(item.Key, @"^CONFIG_[A-Z0-9_]+$") || !Regex.IsMatch(item.Value, "^(y|n|-?[0-9]+|0x[0-9a-fA-F]+|\"[^\"\\\\\r\n]*\")$")) Error($"Kconfig 参数 {item.Key} 格式无效。");
+            if (item.Key.StartsWith("CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ") || item.Key.StartsWith("CONFIG_ESPTOOLPY_FLASHSIZE") || item.Key.StartsWith("CONFIG_PARTITION_TABLE_"))
+                Error($"Kconfig 参数 {item.Key} 应使用专用配置页面设置。");
+        }
         ValidatePartitions(project, Error);
         return result;
     }
 
     public static int? SuggestPin(ProjectConfig project, string function) => ChipCatalog.Get(project.Target).Pins
-        .Where(p => !p.Reserved && !IsMemoryReserved(project, p.Number) && p.Functions.Contains(function) && project.Pins.All(a => a.Pin != p.Number))
+        .Where(p => !p.Reserved && PackageCatalog.IsExposed(project,p.Number) && !IsMemoryReserved(project, p.Number) && p.Functions.Contains(function) && project.Pins.All(a => a.Pin != p.Number))
         .OrderBy(p => p.Note.Contains("启动") || p.Note.Contains("USB"))
         .ThenBy(p => p.Number).Select(p => (int?)p.Number).FirstOrDefault();
 

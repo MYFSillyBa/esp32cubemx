@@ -10,52 +10,60 @@ namespace ESP32CubeMX.Desktop;
 
 public sealed class MainWindow : Window
 {
-    private static readonly IBrush Ink = Brush.Parse("#dfe8f1"), Muted = Brush.Parse("#8fa4b6"),
-        Accent = Brush.Parse("#48c9b0"), Panel = Brush.Parse("#16232e"), Edge = Brush.Parse("#2b4050");
+    // Workspace hierarchy: physical device is primary, contextual properties secondary, diagnostics tertiary.
+    // Palette adapted from Lucian UX/UI Prompt light theme, with an engineering-oriented blue accent.
+    private static readonly IBrush Ink = Brush.Parse("#263747"), Muted = Brush.Parse("#607484"),
+        Accent = Brush.Parse("#22758D"), Panel = Brush.Parse("#FFFFFF"), Edge = Brush.Parse("#D5DDE3"),
+        Page = Brush.Parse("#E8EEF1"), Subtle = Brush.Parse("#F0F5F7");
     private ProjectConfig project = new() { SdkPath = SdkRunner.Discover() ?? "" };
     private string? projectFile;
     private string? generatedDirectory;
-    private bool refreshing, busy, dirty;
+    private bool refreshing, dirty;
     private int selectedPin = -1;
+    private PhysicalPin? selectedPhysical;
     private readonly ComboBox chips = new() { Width = 170 };
+    private readonly ComboBox packages = new() { Width = 250 };
     private readonly TextBlock status = new() { Text = "就绪", Foreground = Muted };
     private readonly TextBlock counts = new() { Foreground = Accent };
-    private readonly TextBlock targetTitle = new() { FontSize = 24, FontWeight = FontWeight.Bold };
+    private readonly TextBlock targetTitle = new() { FontSize = 20, FontWeight = FontWeight.SemiBold };
     private readonly TextBlock targetInfo = new() { Foreground = Muted, TextWrapping = TextWrapping.Wrap };
-    private readonly TextBox log = new() { AcceptsReturn = true, IsReadOnly = true, FontFamily = new("Cascadia Mono, Consolas"), FontSize = 12, TextWrapping = TextWrapping.Wrap };
     private readonly TextBox search = new() { Watermark = "搜索引脚 / 功能 / 标签" };
-    private readonly StackPanel pinLeft = new() { Spacing = 4 }, pinRight = new() { Spacing = 4 }, pinEditor = new() { Spacing = 12 };
+    private readonly StackPanel pinEditor = new() { Spacing = 14 }, resourceList = new() { Spacing = 4 }, pinTable = new() { Spacing = 0 };
+    private readonly PackageDiagram diagram = new();
+    private readonly TextBlock zoomLabel = new() { Text = "适应", Foreground = Muted, VerticalAlignment=VerticalAlignment.Center };
+    private readonly TextBlock packageLabel = new(){FontSize=16,FontWeight=FontWeight.SemiBold,Foreground=Ink};
+    private readonly TextBlock packageSpec = new(){FontSize=12,Foreground=Muted};
+    private readonly TextBlock pinUsage = new(){Foreground=Muted,FontSize=12};
+    private readonly TabControl workspaceTabs = new();
+    private readonly TabControl inspectorTabs = new(), managerTabs = new(), toolTabs = new();
+    private string activeResource="GPIO";
+    private string activeInstance="";
+    private readonly TextBox previewCode = new(){AcceptsReturn=true,IsReadOnly=true,FontFamily=new("Cascadia Mono, Consolas"),FontSize=12,TextWrapping=TextWrapping.NoWrap};
+    private readonly ComboBox previewFiles = new(){HorizontalAlignment=HorizontalAlignment.Stretch};
+    private readonly Dictionary<string,string> previewContents=[];
     private readonly StackPanel peripherals = new() { Spacing = 10 }, clocks = new() { Spacing = 12 }, partitions = new() { Spacing = 10 }, system = new() { Spacing = 10 }, diagnostics = new() { Spacing = 6 };
     private readonly StackPanel tasks = new() { Spacing = 10 };
-    private readonly TextBox port = new() { Width = 88, Watermark = "COM3" };
     private readonly Button generateButton = new() { Content = "生成代码" };
-    private readonly Button buildButton = new() { Content = "编译" }, flashButton = new() { Content = "烧录" }, monitorButton = new() { Content = "串口监视" }, cancelButton = new() { Content = "停止", IsEnabled = false };
-    public ProjectConfig CurrentProject => project;
-    public string? GeneratedDirectory => generatedDirectory;
-    public string SelectedPort => port.Text?.Trim() ?? "";
-    public bool IsBusy => busy;
     public bool IsDirty => dirty;
-    public event Action? CancelRequested;
-    public event Func<MainWindow, Task>? BuildRequested, FlashRequested, MonitorRequested, UpdateRequested;
+    public event Func<MainWindow, Task>? UpdateRequested, UpdateSettingsRequested;
 
     public MainWindow()
     {
         Title = "ESP32CubeMX — 配置工作台";
-        Width = 1340; Height = 870; MinWidth = 1024; MinHeight = 680;
-        Background = Brush.Parse("#0d1720"); Foreground = Ink;
+        Width = 1500; Height = 900; MinWidth = 1080; MinHeight = 700;
+        Background = Page; Foreground = Ink;
         FontFamily = new("Segoe UI, Microsoft YaHei UI");
         chips.ItemsSource = ChipCatalog.All.Select(c => c.Name).ToArray();
         chips.SelectionChanged += (_, _) => SwitchChip();
+        packages.SelectionChanged += (_, _) => SwitchPackage();
         search.TextChanged += (_, _) => DrawPins();
+        diagram.PinSelected+=SelectPhysicalPin;
+        diagram.PinMenuRequested+=ShowPinMenu;
+        diagram.ZoomChanged+=ratio=>zoomLabel.Text=$"{ratio*100:F0}%";
         generateButton.Click += async (_, _) => await RunGuarded(Generate);
-        buildButton.Click += async (_, _) => await RunGuarded(() => InvokeAction(BuildRequested));
-        flashButton.Click += async (_, _) => await RunGuarded(() => InvokeAction(FlashRequested));
-        monitorButton.Click += async (_, _) => await RunGuarded(() => InvokeAction(MonitorRequested));
-        cancelButton.Click += (_, _) => CancelRequested?.Invoke();
         Content = BuildLayout();
         Closing += async (_, e) =>
         {
-            if (busy) { e.Cancel = true; SetStatus("请先停止当前任务。"); return; }
             if (dirty) { e.Cancel = true; if (await ConfirmAsync("退出工程", "有未保存的配置，是否直接退出？")) { dirty = false; Close(); } }
         };
         RefreshAll();
@@ -63,57 +71,81 @@ public sealed class MainWindow : Window
 
     private Control BuildLayout()
     {
-        var root = new Grid { RowDefinitions = new("Auto,*,184,32") };
-        var header = new StackPanel { Spacing = 10 };
-        var brand = new Grid { ColumnDefinitions = new("*,Auto") };
-        brand.Children.Add(new StackPanel { Children = { new TextBlock { Text = "ESP32CubeMX", FontSize = 24, FontWeight = FontWeight.Bold, Foreground = Accent }, Sub("ESP-IDF CONFIGURATION WORKBENCH") } });
-        var links = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
-        links.Children.Add(Button("芯片文档", () => { OpenUrl(ChipCatalog.Get(project.Target).Documentation); return Task.CompletedTask; }));
-        links.Children.Add(Button("检查更新", () => InvokeAction(UpdateRequested)));
+        var root = new Grid { RowDefinitions = new("Auto,*,28") };
+        var header = new StackPanel { Spacing = 0 };
+        var brand = new Grid { ColumnDefinitions = new("*,Auto"),ColumnSpacing=16 };
+        var logo = new Border{Width=25,Height=25,CornerRadius=new CornerRadius(4),Background=Brush.Parse("#398FA0"),
+            Child=new TextBlock{Text="MX",FontSize=11,FontWeight=FontWeight.Bold,Foreground=Brushes.White,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center}};
+        var mark=new StackPanel{Orientation=Orientation.Horizontal,Spacing=9,VerticalAlignment=VerticalAlignment.Center,
+            Children={logo,new TextBlock{Text="ESP32CubeMX",FontSize=16,FontWeight=FontWeight.SemiBold,Foreground=Brushes.White,VerticalAlignment=VerticalAlignment.Center},
+                new Border{Width=1,Height=18,Background=Brush.Parse("#658093"),VerticalAlignment=VerticalAlignment.Center},
+                new TextBlock{Text="硬件配置工作台",FontSize=12,Foreground=Brush.Parse("#D9E5EA"),VerticalAlignment=VerticalAlignment.Center}}};
+        brand.Children.Add(mark);
+        var links = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+        Button DarkLink(string label,Func<Task> action){var b=Button(label,action);b.Background=Brushes.Transparent;b.BorderThickness=new Thickness(0);b.Foreground=Brushes.White;b.Padding=new Thickness(8,4);return b;}
+        links.Children.Add(DarkLink("芯片资料", () => { OpenUrl(ChipCatalog.Get(project.Target).Documentation); return Task.CompletedTask; }));
+        links.Children.Add(DarkLink("检查更新", () => InvokeAction(UpdateRequested)));
+        links.Children.Add(DarkLink("设置", () => InvokeAction(UpdateSettingsRequested)));
         Grid.SetColumn(links,1); brand.Children.Add(links);
-        header.Children.Add(brand);
+        header.Children.Add(new Border{Background=Brush.Parse("#254659"),Padding=new Thickness(14,8),Child=brand});
+        var toolbar=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=16};
         var bar = new WrapPanel { Orientation = Orientation.Horizontal };
-        void Tool(Control c) { c.Margin = new Thickness(0,0,8,5); bar.Children.Add(c); }
-        Tool(Button("新建", NewProject)); Tool(Button("打开", Open)); Tool(Button("保存", SaveProjectAsync)); Tool(new TextBlock { Text = "目标", VerticalAlignment = VerticalAlignment.Center, Foreground = Muted }); Tool(chips);
-        Tool(generateButton); Tool(buildButton); Tool(port); Tool(flashButton); Tool(monitorButton); Tool(cancelButton);
-        header.Children.Add(bar);
-        root.Children.Add(new Border { Background = Panel, Padding = new Thickness(20,14,20,8), Child = header });
+        void Tool(Control c) { c.Margin = new Thickness(0,0,6,0); bar.Children.Add(c); }
+        Tool(QuietButton("＋ 新建", NewProject));Tool(QuietButton("打开", Open));Tool(QuietButton("保存", SaveProjectAsync));
+        Tool(new Border{Width=1,Height=26,Background=Edge,VerticalAlignment=VerticalAlignment.Center});
+        Tool(new TextBlock { Text = "目标", VerticalAlignment = VerticalAlignment.Center, Foreground = Muted,FontSize=12 });Tool(chips);Tool(packages);
+        toolbar.Children.Add(bar);
+        generateButton.Background=Accent;generateButton.Foreground=Brushes.White;generateButton.Padding=new Thickness(16,7);generateButton.FontWeight=FontWeight.SemiBold;
+        Grid.SetColumn(generateButton,1);toolbar.Children.Add(generateButton);
+        header.Children.Add(new Border{Background=Panel,Padding=new Thickness(12,8),BorderBrush=Edge,BorderThickness=new Thickness(0,0,0,1),Child=toolbar});
+        root.Children.Add(header);
 
-        var tabs = new TabControl { Margin = new Thickness(16,10,16,6) };
-        tabs.Items.Add(Tab("引脚配置", BuildPinPage()));
-        tabs.Items.Add(Tab("外设参数", Scroll(peripherals)));
-        tabs.Items.Add(Tab("时钟与电源", Scroll(clocks)));
-        tabs.Items.Add(Tab("Flash 分区", Scroll(partitions)));
-        tabs.Items.Add(Tab("FreeRTOS", Scroll(tasks)));
-        tabs.Items.Add(Tab("工程与 SDK", Scroll(system)));
-        tabs.Items.Add(Tab("配置检查", Scroll(diagnostics)));
-        Grid.SetRow(tabs, 1); root.Children.Add(tabs);
-        var console = new Grid { RowDefinitions = new("Auto,*") };
-        var heading = new Grid { ColumnDefinitions = new("*,Auto") };
-        heading.Children.Add(Heading("输出与诊断日志"));
-        var clear = Button("清空", () => { log.Text = ""; return Task.CompletedTask; });
-        Grid.SetColumn(clear, 1); heading.Children.Add(clear);
-        console.Children.Add(heading);
-        Grid.SetRow(log, 1); console.Children.Add(log);
-        var consoleBorder = Card(console); consoleBorder.Margin = new Thickness(16,6); Grid.SetRow(consoleBorder,2); root.Children.Add(consoleBorder);
+        workspaceTabs.Margin=new Thickness(6,2,6,2);
+        workspaceTabs.Items.Add(Tab("引脚与配置", BuildPinPage()));
+        workspaceTabs.Items.Add(Tab("时钟配置", PageCard(clocks)));
+        managerTabs.Items.Add(Tab("工程设置",PageCard(system)));
+        managerTabs.Items.Add(Tab("Flash 分区",PageCard(partitions)));
+        managerTabs.Items.Add(Tab("代码预览",BuildPreviewPage()));
+        managerTabs.SelectionChanged+=(_,_)=>{if(managerTabs.SelectedIndex==2)RefreshPreview();};
+        workspaceTabs.Items.Add(Tab("工程管理",managerTabs));
+        toolTabs.Items.Add(Tab("引脚总览",PageCard(pinTable)));
+        toolTabs.Items.Add(Tab("配置检查",PageCard(diagnostics)));
+        workspaceTabs.Items.Add(Tab("工具",toolTabs));
+        Grid.SetRow(workspaceTabs, 1); root.Children.Add(workspaceTabs);
         var footer = new Grid { ColumnDefinitions = new("*,Auto") };
         footer.Children.Add(status);
         Grid.SetColumn(counts,1); footer.Children.Add(counts);
-        var footerBorder = new Border { Background = Panel, Padding = new Thickness(16,6), Child = footer }; Grid.SetRow(footerBorder,3); root.Children.Add(footerBorder);
+        var footerBorder = new Border { Background = Brush.Parse("#F1F6F8"), BorderBrush=Edge,BorderThickness=new Thickness(0,1,0,0),Padding = new Thickness(10,4), Child = footer }; Grid.SetRow(footerBorder,2); root.Children.Add(footerBorder);
         return root;
     }
 
     private Control BuildPinPage()
     {
-        var grid = new Grid { ColumnDefinitions = new("260,*,305"), ColumnSpacing = 12, Margin = new Thickness(0,10,0,0) };
-        var overview = new StackPanel { Spacing = 12, Children = { Heading("芯片与资源"), targetTitle, targetInfo, Sub("GPIO 视图按 SoC 逻辑编号绘制。模组和开发板实际引出情况请核对资料。"), search, Sub("引脚颜色"), Legend("● 已配置", Accent), Legend("● 保留资源", Brush.Parse("#ce9169")), Legend("● 可用引脚", Muted) } };
-        grid.Children.Add(Card(overview));
-        var chip = new Border { Background = Brush.Parse("#1e303e"), BorderBrush = Accent, BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(10), Padding = new Thickness(17,28), VerticalAlignment = VerticalAlignment.Center, Child = new StackPanel { Spacing = 12, Children = { new TextBlock { Text = "ESP", FontSize = 35, FontWeight = FontWeight.Bold, HorizontalAlignment = HorizontalAlignment.Center, Foreground = Accent }, new TextBlock { Text = "GPIO MATRIX", FontWeight = FontWeight.SemiBold, HorizontalAlignment = HorizontalAlignment.Center }, Sub("点击两侧引脚分配信号") } } };
-        var package = new Grid { ColumnDefinitions = new("*,122,*"), ColumnSpacing = 8 };
-        package.Children.Add(pinLeft); Grid.SetColumn(chip,1); package.Children.Add(chip); Grid.SetColumn(pinRight,2); package.Children.Add(pinRight);
-        var center = new StackPanel { Spacing = 12, Children = { Heading("GPIO 信号路由"), package } };
-        var centerCard = Card(Scroll(center)); Grid.SetColumn(centerCard,1); grid.Children.Add(centerCard);
-        var right = Card(Scroll(pinEditor)); Grid.SetColumn(right,2); grid.Children.Add(right);
+        var grid = new Grid { ColumnDefinitions = new("205,5,330,5,*"), ColumnSpacing = 0, Margin = new Thickness(0,3,0,0) };
+        var overview = new Grid{RowDefinitions=new("Auto,*,Auto"),RowSpacing=14};
+        var details=new StackPanel{Spacing=7,Children={Sub("目标设备"),targetTitle,targetInfo}};
+        overview.Children.Add(details);var list=Scroll(resourceList);Grid.SetRow(list,1);overview.Children.Add(list);
+        var stats=new Border{Background=Subtle,Padding=new Thickness(8),CornerRadius=new CornerRadius(3),Child=pinUsage};
+        Grid.SetRow(stats,2);overview.Children.Add(stats);grid.Children.Add(Card(overview));
+        var splitter1=new GridSplitter{ResizeDirection=GridResizeDirection.Columns,Background=Page,HorizontalAlignment=HorizontalAlignment.Stretch};Grid.SetColumn(splitter1,1);grid.Children.Add(splitter1);
+        inspectorTabs.Items.Add(Tab("引脚属性",Scroll(pinEditor)));
+        inspectorTabs.Items.Add(Tab("外设配置",Scroll(peripherals)));
+        inspectorTabs.Items.Add(Tab("FreeRTOS",Scroll(tasks)));
+        var right=Card(inspectorTabs);right.Padding=new Thickness(8);Grid.SetColumn(right,2);grid.Children.Add(right);
+        var splitter2=new GridSplitter{ResizeDirection=GridResizeDirection.Columns,Background=Page,HorizontalAlignment=HorizontalAlignment.Stretch};Grid.SetColumn(splitter2,3);grid.Children.Add(splitter2);
+        var center=new Grid{RowDefinitions=new("Auto,*,Auto"),RowSpacing=0};
+        var heading=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=15,Margin=new Thickness(14,10,14,10)};
+        heading.Children.Add(new StackPanel{Spacing=3,Children={packageLabel,packageSpec}});search.Width=200;Grid.SetColumn(search,1);heading.Children.Add(search);center.Children.Add(heading);
+        Grid.SetRow(diagram,1);center.Children.Add(diagram);
+        var bottom=new Grid{ColumnDefinitions=new("*,Auto"),Margin=new Thickness(12,8),ColumnSpacing=8};
+        var legend=new WrapPanel();
+        foreach(var (label,color) in new[]{("GPIO","#B9C5D2"),("电源","#E9C574"),("已配置","#55B8A2"),("外设","#7798EC"),("模拟","#9D80D9"),("保留","#B79A70")})
+            legend.Children.Add(LegendSwatch(label,color));
+        bottom.Children.Add(legend);
+        var zoom=new StackPanel{Orientation=Orientation.Horizontal,Spacing=4,Children={QuietButton("−",()=>{diagram.ZoomBy(1/1.2);return Task.CompletedTask;}),zoomLabel,QuietButton("+",()=>{diagram.ZoomBy(1.2);return Task.CompletedTask;}),QuietButton("适应",()=>{diagram.ResetView();return Task.CompletedTask;})}};
+        Grid.SetColumn(zoom,1);bottom.Children.Add(zoom);Grid.SetRow(bottom,2);center.Children.Add(bottom);
+        var centerCard=new Border{Background=Panel,BorderBrush=Edge,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(3),ClipToBounds=true,Child=center};
+        Grid.SetColumn(centerCard,4);grid.Children.Add(centerCard);
         return grid;
     }
 
@@ -127,10 +159,57 @@ public sealed class MainWindow : Window
             RefreshAll(); return;
         }
         project.Target = chip.Target;
+        project.PackageId = "";
         project.CpuFrequencyMHz = chip.CpuFrequenciesMHz.Max();
         project.EnableWifi = project.EnableWifi && chip.Wifi; project.EnableBluetooth = project.EnableBluetooth && chip.Bluetooth;
-        project.Pins.Clear(); project.Peripherals.Clear(); project.Tasks.Clear(); project.OctalMemory = false; selectedPin = -1;
+        project.Pins.Clear(); project.Peripherals.Clear(); project.Tasks.Clear(); project.OctalMemory = false; selectedPin = -1; selectedPhysical=null; generatedDirectory = null;activeResource="GPIO";
         MarkChanged(); RefreshAll();
+    }
+
+    private void SwitchPackage()
+    {
+        if(refreshing||packages.SelectedItem is not DevicePackage selected||selected.Id==project.PackageId)return;
+        project.PackageId=selected.Id;selectedPin=-1;selectedPhysical=null;
+        SelectInitialPin();
+        MarkChanged();DrawPins();EditPin();Validate();
+    }
+
+    private void SelectPhysicalPin(PhysicalPin pin)
+    {
+        selectedPhysical=pin;selectedPin=pin.Gpio??-1;
+        diagram.SetProject(project,selectedPhysical,search.Text??"");
+        inspectorTabs.SelectedIndex=0;EditPin();
+    }
+
+    private void ShowPinMenu(PhysicalPin physical)
+    {
+        if(!physical.IsExposedGpio||physical.Gpio is not int gpio)return;
+        var pin=ChipCatalog.Get(project.Target).Pins.FirstOrDefault(p=>p.Number==gpio);
+        if(pin is null||pin.Reserved||ConfigValidator.IsMemoryReserved(project,gpio))return;
+        var old=project.Pins.FirstOrDefault(p=>p.Pin==gpio);
+        if(old?.Locked==true){SetStatus("该引脚已锁定，请先取消锁定。");return;}
+        var menu=new ContextMenu();
+        void Assign(string? function)
+        {
+            project.Pins.RemoveAll(p=>p.Pin==gpio);
+            if(function is not null)
+            {
+                project.Pins.Add(new(){Pin=gpio,Function=function,Label=old?.Label??"",PullUp=old?.PullUp==true&&!function.StartsWith("ADC"),PullDown=old?.PullDown==true&&!function.StartsWith("ADC")});
+            }
+            MarkChanged();DrawPins();EditPin();DrawPeripherals();Validate();
+        }
+        var clear=new MenuItem{Header="取消分配"};clear.Click+=(_,_)=>Assign(null);menu.Items.Add(clear);
+        foreach(var family in pin.Functions.GroupBy(f=>System.Text.RegularExpressions.Regex.Replace(f.Split('_')[0],@"\d+$","")))
+        {
+            var group=new MenuItem{Header=family.Key};
+            foreach(var signal in family)
+            {
+                var entry=new MenuItem{Header=signal,IsEnabled=signal.StartsWith("GPIO_")||project.Pins.All(p=>p.Pin==gpio||p.Function!=signal)};
+                entry.Click+=(_,_)=>Assign(signal);group.Items.Add(entry);
+            }
+            menu.Items.Add(group);
+        }
+        menu.Open(diagram);
     }
 
     private void RefreshAll()
@@ -138,39 +217,116 @@ public sealed class MainWindow : Window
         refreshing = true;
         var chip = ChipCatalog.Get(project.Target);
         chips.SelectedIndex = ChipCatalog.All.ToList().FindIndex(c => c.Target == project.Target);
-        targetTitle.Text = chip.Name; targetInfo.Text = $"{chip.Description}\n{chip.Pins.Count} 个逻辑 GPIO · {chip.CoreCount} 核心";
+        packages.ItemsSource=PackageCatalog.ForTarget(project.Target);packages.SelectedItem=PackageCatalog.ForProject(project);
+        targetTitle.Text = chip.Name; targetInfo.Text = $"{chip.Description}\n{chip.CoreCount} 核心 · {project.CpuFrequencyMHz} MHz";
         refreshing = false;
+        SelectInitialPin();
         DrawPins(); EditPin(); DrawPeripherals(); DrawClocks(); DrawPartitions(); DrawSystem(); DrawTasks(); Validate();
+    }
+
+    private void SelectInitialPin()
+    {
+        if(selectedPhysical is not null)return;
+        var chip=ChipCatalog.Get(project.Target);
+        selectedPhysical=PackageCatalog.ForProject(project).Pins.FirstOrDefault(p=>p.IsExposedGpio&&project.Pins.Any(a=>a.Pin==p.Gpio))??
+            PackageCatalog.ForProject(project).Pins.FirstOrDefault(p=>p.IsExposedGpio&&chip.Pins.Any(c=>c.Number==p.Gpio&&!c.Reserved&&!c.Note.Contains("启动")));
+        selectedPin=selectedPhysical?.Gpio??-1;
     }
 
     private void DrawPins()
     {
-        pinLeft.Children.Clear(); pinRight.Children.Clear();
         var chip = ChipCatalog.Get(project.Target);
-        int split = (chip.Pins.Count + 1) / 2;
-        string filter = search.Text?.Trim() ?? "";
-        for (int i = 0; i < chip.Pins.Count; i++)
+        var package=PackageCatalog.ForProject(project);
+        packageLabel.Text=package.ToString();
+        var geometry=package.Geometry;
+        packageSpec.Text=$"{geometry.WidthMm:0.##} × {geometry.HeightMm:0.##} mm  ·  间距 {geometry.PitchMm:0.##} mm  ·  顶视图";
+        pinUsage.Text=$"{project.Pins.Count} 已分配 / {package.Pins.Count(p=>p.IsExposedGpio)} 引出 GPIO";
+        if(selectedPhysical?.Gpio!=selectedPin)selectedPhysical=package.Pins.FirstOrDefault(p=>p.Gpio==selectedPin);
+        diagram.SetProject(project,selectedPhysical,search.Text??"");
+        resourceList.Children.Clear();
+        resourceList.Children.Add(Heading("外设资源"));
+        foreach(var family in new[]{("系统",new[]{"GPIO","FreeRTOS"}),("通信",chip.Peripherals.Where(p=>p.StartsWith("UART")||p.StartsWith("I2C")||p.StartsWith("SPI")).ToArray()),("模拟与定时",new[]{"ADC","LEDC","GPTimer"}),("无线",new[]{chip.Wifi?"Wi-Fi":"",chip.Bluetooth?"Bluetooth":""}.Where(p=>p.Length>0).ToArray())})
         {
-            var pin = chip.Pins[i]; var configured = project.Pins.FirstOrDefault(p => p.Pin == pin.Number);
-            bool reserved = pin.Reserved || ConfigValidator.IsMemoryReserved(project,pin.Number);
-            string text = pin.Name + (configured is null ? (reserved ? " · 保留" : "") : " · " + configured.Function + (configured.Locked ? " 🔒" : ""));
-            if (filter.Length > 0 && !text.Contains(filter,StringComparison.OrdinalIgnoreCase) && !(configured?.Label.Contains(filter,StringComparison.OrdinalIgnoreCase) ?? false)) continue;
-            var b = new Button { Content = text, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
-                FontSize = 12, Padding = new Thickness(8,6), Foreground = reserved ? Brush.Parse("#ce9169") : configured is null ? Ink : Accent,
-                Background = pin.Number == selectedPin ? Brush.Parse("#34515c") : Brush.Parse("#1e2e3b"), MinHeight = 30 };
-            ToolTip.SetTip(b, pin.Note.Length > 0 ? pin.Note : "GPIO Matrix");
-            b.Click += (_,_) => { selectedPin = pin.Number; DrawPins(); EditPin(); };
-            (i < split ? pinLeft : pinRight).Children.Add(b);
+            if(family.Item2.Length==0)continue;
+            resourceList.Children.Add(new TextBlock{Text=family.Item1,FontSize=11,Foreground=Muted,Margin=new Thickness(4,11,0,2)});
+            foreach(var resource in family.Item2)
+            {
+                bool enabled=resource switch{"Wi-Fi"=>project.EnableWifi,"Bluetooth"=>project.EnableBluetooth,"FreeRTOS"=>project.Tasks.Count>0,_=>project.Pins.Any(p=>p.Function.StartsWith(resource))||project.Peripherals.Any(p=>p.Instance.StartsWith(resource))};
+                var row=new Grid{ColumnDefinitions=new("*,Auto")};
+                row.Children.Add(new TextBlock{Text=resource,FontSize=13,VerticalAlignment=VerticalAlignment.Center,Foreground=enabled?Accent:Ink,FontWeight=enabled?FontWeight.SemiBold:FontWeight.Normal});
+                var state=new TextBlock{Text=enabled?"●":"○",Foreground=enabled?Brush.Parse("#268D78"):Brush.Parse("#9AA9B9"),VerticalAlignment=VerticalAlignment.Center};Grid.SetColumn(state,1);row.Children.Add(state);
+                var button=new Button{Content=row,HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch,Background=resource==activeResource?Brush.Parse("#DDEEF3"):enabled?Brush.Parse("#E9F5F0"):Brushes.Transparent,BorderThickness=new Thickness(0),Padding=new Thickness(7,3),MinHeight=25,CornerRadius=new CornerRadius(2)};
+                button.Click+=(_,_)=>{if(activeResource!=resource)activeInstance="";activeResource=resource; if(resource is "Wi-Fi" or "Bluetooth"){workspaceTabs.SelectedIndex=2;managerTabs.SelectedIndex=0;}else if(resource=="FreeRTOS")inspectorTabs.SelectedIndex=2;else if(resource=="GPIO")inspectorTabs.SelectedIndex=0;else{inspectorTabs.SelectedIndex=1;DrawPeripherals();}DrawPins();};
+                resourceList.Children.Add(button);
+            }
         }
+        DrawPinTable(package);
+    }
+
+    private void DrawPinTable(DevicePackage package)
+    {
+        pinTable.Children.Clear();
+        var heading=new Grid{ColumnDefinitions=new("*,Auto"),Margin=new Thickness(0,0,0,12)};
+        heading.Children.Add(new StackPanel{Spacing=4,Children={Heading("物理引脚清单"),Sub(package.ToString())}});
+        var export=Button("导出 CSV",ExportPinout);Grid.SetColumn(export,1);heading.Children.Add(export);pinTable.Children.Add(heading);
+        pinTable.Children.Add(TableRow(["焊盘","引脚名称","GPIO","分配信号","类别","中心坐标 mm"],true));
+        foreach(var pin in package.Pins)
+        {
+            var assignment=project.Pins.FirstOrDefault(p=>p.Pin==pin.Gpio);
+            var land=package.GetPadGeometry(pin);
+            var row=TableRow([pin.Number.ToString(),pin.Name,pin.Gpio?.ToString()??"—",assignment?.Function??"—",PhysicalCategory(pin),$"{land.Xmm:0.###}, {land.Ymm:0.###}"],false);
+            row.Background=pin.Number%2==0?Subtle:Panel;
+            row.PointerPressed+=(_,_)=>{SelectPhysicalPin(pin);workspaceTabs.SelectedIndex=0;};
+            pinTable.Children.Add(row);
+        }
+    }
+
+    private static string PhysicalCategory(PhysicalPin pin)=>pin.Category switch
+    {
+        "Power"=>"电源 / 地","NC"=>"未连接","RF"=>"射频","Enable"=>"使能 / 复位","Dedicated"=>"专用信号",_=>"GPIO"
+    };
+
+    private static Border TableRow(string[] columns,bool header)
+    {
+        var grid=new Grid{ColumnDefinitions=new("70,1.25*,80,1.6*,1*,1.2*"),ColumnSpacing=9};
+        for(int index=0;index<columns.Length;index++)
+        {
+            var field=new TextBlock{Text=columns[index],FontSize=12,Foreground=header?Muted:Ink,FontWeight=header?FontWeight.SemiBold:FontWeight.Normal,TextTrimming=TextTrimming.CharacterEllipsis,VerticalAlignment=VerticalAlignment.Center};
+            Grid.SetColumn(field,index);grid.Children.Add(field);
+        }
+        return new Border{Background=header?Brush.Parse("#E8EDF5"):Panel,BorderBrush=Edge,BorderThickness=new Thickness(0,0,0,1),Padding=new Thickness(10,8),Child=grid};
+    }
+
+    private async Task ExportPinout()
+    {
+        var file=await StorageProvider.SaveFilePickerAsync(new(){Title="导出物理引脚清单",SuggestedFileName=project.Name+"-pinout.csv",DefaultExtension="csv",FileTypeChoices=[new("CSV"){Patterns=["*.csv"]}]});
+        if(file?.TryGetLocalPath() is not string path)return;
+        string Csv(string value)=>"\""+value.Replace("\"","\"\"")+"\"";
+        var rows=new List<string>{"Pad,Name,GPIO,Function,Label,Category,X_mm,Y_mm,LandWidth_mm,LandHeight_mm"};
+        var package=PackageCatalog.ForProject(project);
+        foreach(var pin in package.Pins)
+        {
+            var assignment=project.Pins.FirstOrDefault(p=>p.Pin==pin.Gpio);
+            var land=package.GetPadGeometry(pin);
+            rows.Add(FormattableString.Invariant($"{pin.Number},{Csv(pin.Name)},{pin.Gpio},{Csv(assignment?.Function??"")},{Csv(assignment?.Label??"")},{pin.Category},{land.Xmm},{land.Ymm},{land.WidthMm},{land.HeightMm}"));
+        }
+        File.WriteAllLines(path,rows,new System.Text.UTF8Encoding(true));SetStatus("引脚清单已导出");
     }
 
     private void EditPin()
     {
         pinEditor.Children.Clear(); pinEditor.Children.Add(Heading("引脚属性"));
+        if(selectedPhysical is null)
+        {
+            pinEditor.Children.Add(new Border{Background=Subtle,CornerRadius=new CornerRadius(8),Padding=new Thickness(16),Child=new StackPanel{Spacing=9,Children={new TextBlock{Text="选择物理焊盘",FontSize=16,FontWeight=FontWeight.SemiBold,Foreground=Ink},Sub("点击封装图上的引脚，查看物理编号、GPIO 能力及可用外设信号。")}}});
+            return;
+        }
+        pinEditor.Children.Add(new Border{Background=Brush.Parse("#E2EFF2"),CornerRadius=new CornerRadius(3),Padding=new Thickness(12),Child=new StackPanel{Spacing=5,Children={Sub($"PAD {selectedPhysical.Number}  ·  {PhysicalCategory(selectedPhysical)}"),new TextBlock{Text=selectedPhysical.Name,FontSize=22,Foreground=Accent,FontWeight=FontWeight.SemiBold}}}});
+        if(!selectedPhysical.IsExposedGpio){pinEditor.Children.Add(Sub("当前焊盘是固定资源，无法作为通用 GPIO 配置。"));return;}
         var pin = ChipCatalog.Get(project.Target).Pins.FirstOrDefault(p => p.Number == selectedPin);
         if (pin is null) { pinEditor.Children.Add(Sub("选择一个引脚开始配置。")); return; }
-        pinEditor.Children.Add(new TextBlock { Text = pin.Name, FontSize = 26, Foreground = Accent, FontWeight = FontWeight.Bold });
-        pinEditor.Children.Add(Sub(pin.Note.Length == 0 ? "通用 GPIO" : pin.Note));
+        pinEditor.Children.Add(Sub($"{pin.Name}  ·  {(pin.CanOutput?"输入 / 输出":"仅输入")}  ·  {(pin.HasPull?"内部上下拉":"无内部上下拉")}"));
+        if(pin.Note.Length>0)pinEditor.Children.Add(new Border{Background=Brush.Parse("#FFF4D9"),CornerRadius=new CornerRadius(6),Padding=new Thickness(10),Child=new TextBlock{Text=pin.Note,Foreground=Brush.Parse("#865C1E"),TextWrapping=TextWrapping.Wrap}});
         if (pin.Reserved || ConfigValidator.IsMemoryReserved(project,pin.Number)) { pinEditor.Children.Add(Sub("当前配置已将此引脚保留。")); return; }
         var existing = project.Pins.FirstOrDefault(p => p.Pin == pin.Number);
         var choice = new ComboBox { ItemsSource = new[] { "未分配" }.Concat(pin.Functions).ToArray(), SelectedItem = existing?.Function ?? "未分配", HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -179,78 +335,109 @@ public sealed class MainWindow : Window
         var down = new CheckBox { Content = "内部下拉", IsChecked = existing?.PullDown ?? false, IsEnabled = pin.HasPull };
         var locked = new CheckBox { Content = "锁定引脚", IsChecked = existing?.Locked ?? false };
         pinEditor.Children.Add(Labeled("功能",choice)); pinEditor.Children.Add(Labeled("信号标签",label)); pinEditor.Children.Add(up); pinEditor.Children.Add(down); pinEditor.Children.Add(locked);
-        pinEditor.Children.Add(Button("应用引脚配置", () =>
+        var apply=Button("应用引脚配置", () =>
         {
-            if (busy) return Task.CompletedTask;
             if (existing?.Locked == true && locked.IsChecked == true && choice.SelectedItem?.ToString() != existing.Function) { SetStatus("请先取消当前引脚的锁定。"); return Task.CompletedTask; }
             project.Pins.RemoveAll(p => p.Pin == pin.Number);
             if (choice.SelectedItem?.ToString() is string function && function != "未分配")
                 project.Pins.Add(new() { Pin = pin.Number, Function = function, Label = label.Text ?? "", PullUp = up.IsChecked == true, PullDown = down.IsChecked == true, Locked = locked.IsChecked == true });
             MarkChanged(); DrawPins(); EditPin(); DrawPeripherals(); Validate(); return Task.CompletedTask;
-        }));
+        });
+        apply.Background=Accent;apply.Foreground=Brushes.White;apply.HorizontalAlignment=HorizontalAlignment.Stretch;
+        apply.HorizontalContentAlignment=HorizontalAlignment.Center;pinEditor.Children.Add(apply);
     }
 
     private void DrawPeripherals()
     {
-        peripherals.Children.Clear(); peripherals.Children.Add(Heading("外设与信号"));
+        peripherals.Children.Clear();
         var chip = ChipCatalog.Get(project.Target);
-        var categories = new WrapPanel();
-        foreach (var resource in chip.Peripherals) categories.Children.Add(new TextBlock { Text = resource, Margin = new Thickness(0,0,18,8), Foreground = Accent });
-        peripherals.Children.Add(categories);
-        string[] assignable = chip.Pins.SelectMany(p => p.Functions).Where(f => !f.StartsWith("GPIO_")).Distinct().Order().ToArray();
-        var choice = new ComboBox { ItemsSource = assignable, Width = 220, SelectedIndex = assignable.Length > 0 ? 0 : -1 };
-        var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { choice } };
-        line.Children.Add(Button("自动分配信号", () =>
+        string[] instances=activeResource switch
         {
-            if (busy || choice.SelectedItem is not string signal) return Task.CompletedTask;
-            if (project.Pins.Any(p => p.Function == signal)) { SetStatus("该信号已分配。"); return Task.CompletedTask; }
-            int? pin = ConfigValidator.SuggestPin(project,signal);
-            if (pin is null) { SetStatus("找不到可用引脚。"); return Task.CompletedTask; }
-            project.Pins.Add(new() { Pin = pin.Value, Function = signal }); selectedPin = pin.Value; MarkChanged(); RefreshAll(); return Task.CompletedTask;
-        }));
-        line.Children.Add(Button("添加 GPTimer", () =>
+            "ADC" or "LEDC"=>chip.Pins.SelectMany(p=>p.Functions).Where(f=>f.StartsWith(activeResource)).Select(f=>f.Split('_')[0]).Distinct().Order().ToArray(),
+            "GPTimer"=>["GPTimer0","GPTimer1"],
+            _ when chip.Peripherals.Contains(activeResource)&&activeResource!="GPIO"=>[activeResource],
+            _=>[]
+        };
+        peripherals.Children.Add(Heading("模式与参数"));
+        if(instances.Length==0){peripherals.Children.Add(Sub("从左侧资源树选择一个外设。"));return;}
+        if(!instances.Contains(activeInstance))activeInstance=instances[0];
+        string instance=activeInstance;
+        string kind=System.Text.RegularExpressions.Regex.Replace(instance,@"\d+$","");
+        var picker=new ComboBox{ItemsSource=instances,SelectedItem=instance,HorizontalAlignment=HorizontalAlignment.Stretch};
+        picker.SelectionChanged+=(_,_)=>{if(picker.SelectedItem is string name&&name!=activeInstance){activeInstance=name;DrawPeripherals();}};
+        peripherals.Children.Add(Labeled("外设实例",picker));
+        var item=ConfigValidator.EffectivePeripherals(project).FirstOrDefault(p=>p.Instance==instance);
+        bool enabled=item is not null;
+        var mode=new ComboBox{ItemsSource=new[]{"停用",kind switch{"UART"=>"异步 UART","I2C"=>"I²C Master","SPI"=>"SPI Master","ADC"=>"单次采样","LEDC"=>"PWM 输出",_=>"定时器"}},SelectedIndex=enabled?1:0,HorizontalAlignment=HorizontalAlignment.Stretch};
+        mode.SelectionChanged+=async(_,_)=>await RunGuarded(async()=>
         {
-            if (busy) return Task.CompletedTask;
-            var instance = new[] { "GPTimer0","GPTimer1" }.FirstOrDefault(n => project.Peripherals.All(p => p.Instance != n));
-            if (instance is not null) { project.Peripherals.Add(new() { Kind = "GPTimer", Instance = instance }); MarkChanged(); DrawPeripherals(); Validate(); }
-            return Task.CompletedTask;
-        }));
-        peripherals.Children.Add(line);
-        foreach (var item in ConfigValidator.EffectivePeripherals(project))
-        {
-            var parameters = item.Kind switch
+            if(mode.SelectedIndex==(enabled?1:0))return;
+            if(mode.SelectedIndex==0)
             {
-                "UART" => new[] { ("BaudRate","115200") }, "I2C" => new[] { ("SpeedHz","100000") },
-                "SPI" => new[] { ("ClockHz","1000000"),("Mode","0") },
-                "LEDC" => new[] { ("FrequencyHz","1000"),("ResolutionBits","10"),("DutyPercent","50") },
-                "GPTimer" => new[] { ("ResolutionHz","1000000"),("PeriodUs","1000000") },
-                _ => []
-            };
-            var card = new StackPanel { Spacing = 8, Children = { Heading(item.Instance), Sub(string.Join("    ",project.Pins.Where(p => p.Function.StartsWith(item.Instance+"_")).Select(p => $"{p.Function} = GPIO{p.Pin}"))) } };
-            var editors = new List<(string Key,TextBox Box)>();
-            var row = new WrapPanel();
-            foreach (var (key,defaultValue) in parameters)
-            {
-                var box = new TextBox { Text = item.Parameters.GetValueOrDefault(key,defaultValue), Width = 145 };
-                editors.Add((key,box)); var field = Labeled(key,box); field.Margin = new Thickness(0,0,12,6); row.Children.Add(field);
+                if(project.Pins.Any(p=>p.Function.StartsWith(instance+"_")&&p.Locked)){SetStatus("存在锁定引脚。");mode.SelectedIndex=1;return;}
+                if(!await ConfirmAsync("停用外设",$"清除 {instance} 的引脚及参数？")){mode.SelectedIndex=1;return;}
+                project.Pins.RemoveAll(p=>p.Function.StartsWith(instance+"_"));project.Peripherals.RemoveAll(p=>p.Instance==instance);
             }
-            card.Children.Add(row);
-            if (editors.Count > 0) card.Children.Add(Button("应用参数", () =>
+            else
             {
-                if (busy) return Task.CompletedTask;
-                var config = project.Peripherals.FirstOrDefault(p => p.Instance == item.Instance);
-                if (config is null) { config = new() { Kind = item.Kind, Instance = item.Instance }; project.Peripherals.Add(config); }
-                foreach (var editor in editors) config.Parameters[editor.Key] = editor.Box.Text ?? "";
-                MarkChanged(); Validate(); return Task.CompletedTask;
-            }));
-            card.Children.Add(Button("移除此外设", async () =>
+                string[] required=kind switch
+                {
+                    "UART"=>[$"{instance}_TX",$"{instance}_RX"],"I2C"=>[$"{instance}_SDA",$"{instance}_SCL"],
+                    "SPI"=>[$"{instance}_SCLK",$"{instance}_MOSI",$"{instance}_MISO",$"{instance}_CS"],
+                    "LEDC"=>[$"{instance}_PWM"],"ADC"=>chip.Pins.SelectMany(p=>p.Functions).Where(f=>f.StartsWith(instance+"_")&&ConfigValidator.SuggestPin(project,f).HasValue).Distinct().Take(1).ToArray(),_=>[]
+                };
+                var added=new List<PinAssignment>();
+                foreach(string signal in required)
+                {
+                    if(project.Pins.Any(p=>p.Function==signal))continue;
+                    int? gpio=ConfigValidator.SuggestPin(project,signal);
+                    if(gpio is null){foreach(var assignment in added)project.Pins.Remove(assignment);SetStatus($"无法分配 {signal}。");mode.SelectedIndex=0;return;}
+                    var next=new PinAssignment{Pin=gpio.Value,Function=signal};project.Pins.Add(next);added.Add(next);
+                }
+                project.Peripherals.Add(new(){Kind=kind,Instance=instance});
+            }
+            MarkChanged();DrawPins();DrawPeripherals();Validate();
+        });
+        peripherals.Children.Add(Labeled("工作模式",mode));
+        if(!enabled)return;
+        var parameters=kind switch
+        {
+            "UART"=>new[]{("BaudRate","波特率","115200"),("DataBits","数据位","8"),("Parity","校验（0/1/2）","0"),("StopBits","停止位","1")},
+            "I2C"=>new[]{("SpeedHz","总线频率 Hz","100000"),("DeviceAddress","7 位设备地址","80")},
+            "SPI"=>new[]{("ClockHz","时钟频率 Hz","1000000"),("Mode","SPI 模式","0")},
+            "LEDC"=>new[]{("FrequencyHz","PWM 频率 Hz","1000"),("ResolutionBits","分辨率 bit","10"),("DutyPercent","占空比 %","50")},
+            "GPTimer"=>new[]{("ResolutionHz","计数频率 Hz","1000000"),("PeriodUs","周期 μs","1000000")},
+            _=>[]
+        };
+        peripherals.Children.Add(Heading("参数设置"));
+        var editors=new List<(string Key,TextBox Box)>();
+        foreach(var (key,label,defaultValue) in parameters)
+        {
+            var box=new TextBox{Text=item!.Parameters.GetValueOrDefault(key,defaultValue),HorizontalAlignment=HorizontalAlignment.Stretch};
+            editors.Add((key,box));peripherals.Children.Add(Labeled(label,box));
+        }
+        if(editors.Count>0)peripherals.Children.Add(Button("应用参数",()=>
+        {
+            var config=project.Peripherals.FirstOrDefault(p=>p.Instance==instance);
+            if(config is null){config=new(){Kind=kind,Instance=instance};project.Peripherals.Add(config);}
+            foreach(var editor in editors)config.Parameters[editor.Key]=editor.Box.Text??"";
+            MarkChanged();Validate();return Task.CompletedTask;
+        }));
+        var assignedSignals=chip.Pins.SelectMany(p=>p.Functions).Where(f=>f.StartsWith(instance+"_")).Distinct().Order().ToArray();
+        if(assignedSignals.Length>0)peripherals.Children.Add(Heading("引脚信号"));
+        foreach(string signal in assignedSignals)
+        {
+            var old=project.Pins.FirstOrDefault(p=>p.Function==signal);
+            string[] options=new[]{"未分配"}.Concat(chip.Pins.Where(p=>PackageCatalog.IsExposed(project,p.Number)&&!p.Reserved&&!ConfigValidator.IsMemoryReserved(project,p.Number)&&p.Functions.Contains(signal)&&project.Pins.All(a=>a.Pin!=p.Number||a.Function==signal)).Select(p=>$"GPIO{p.Number}")).ToArray();
+            var combo=new ComboBox{ItemsSource=options,SelectedItem=old is null?"未分配":$"GPIO{old.Pin}",IsEnabled=old?.Locked!=true,HorizontalAlignment=HorizontalAlignment.Stretch};
+            combo.SelectionChanged+=async(_,_)=>await RunGuarded(()=>
             {
-                if (busy || !await ConfirmAsync("移除外设", $"删除 {item.Instance} 的引脚及参数？")) return;
-                if (project.Pins.Any(p => p.Function.StartsWith(item.Instance+"_") && p.Locked)) { SetStatus("请先解锁相关引脚。"); return; }
-                project.Pins.RemoveAll(p => p.Function.StartsWith(item.Instance+"_")); project.Peripherals.RemoveAll(p => p.Instance == item.Instance);
-                MarkChanged(); RefreshAll();
-            }));
-            peripherals.Children.Add(Card(card));
+                if(combo.SelectedItem is not string value)return Task.CompletedTask;
+                project.Pins.RemoveAll(p=>p.Function==signal);
+                if(value!="未分配"&&int.TryParse(value[4..],out int gpio))project.Pins.Add(new(){Pin=gpio,Function=signal,PullUp=old?.PullUp??false,PullDown=old?.PullDown??false,Label=old?.Label??""});
+                MarkChanged();DrawPins();DrawPeripherals();Validate();return Task.CompletedTask;
+            });
+            peripherals.Children.Add(Labeled(signal,combo));
         }
     }
 
@@ -259,8 +446,11 @@ public sealed class MainWindow : Window
         clocks.Children.Clear(); var chip = ChipCatalog.Get(project.Target);
         clocks.Children.Add(Heading("系统时钟配置"));
         var freq = new ComboBox { ItemsSource = chip.CpuFrequenciesMHz, SelectedItem = project.CpuFrequencyMHz, Width = 130 };
-        freq.SelectionChanged += (_,_) => { if (!busy && freq.SelectedItem is int mhz) { project.CpuFrequencyMHz=mhz; MarkChanged(); Validate(); } };
-        var tree = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16, Children = { Card(Heading("XTAL / PLL")), Heading("→"), Card(Heading("CPU 时钟")), Heading("→"), Card(Heading("外设时钟")), Heading("→"), Card(Heading("驱动分频")) } };
+        var cpuValue=new TextBlock{Text=$"{project.CpuFrequencyMHz} MHz",FontSize=22,FontWeight=FontWeight.SemiBold,Foreground=Accent};
+        freq.SelectionChanged += (_,_) => { if (freq.SelectedItem is int mhz) { project.CpuFrequencyMHz=mhz;cpuValue.Text=$"{mhz} MHz";MarkChanged();DrawPins();Validate(); } };
+        Control Node(string label,Control value)=>new Border{Background=Subtle,BorderBrush=Edge,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(10),MinWidth=140,Padding=new Thickness(16),Child=new StackPanel{Spacing=9,Children={Sub(label),value}}};
+        var tree = new WrapPanel();
+        foreach(var node in new Control[]{Node("晶振 / 时钟源",Heading("XTAL")),new TextBlock{Text="→",FontSize=22,Foreground=Muted,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(12,0)},Node("CPU 时钟",cpuValue),new TextBlock{Text="→",FontSize=22,Foreground=Muted,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(12,0)},Node("外设时钟",Heading("ESP-IDF 自动")),new TextBlock{Text="→",FontSize=22,Foreground=Muted,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(12,0)},Node("外设分频",Heading("Driver"))})tree.Children.Add(node);
         clocks.Children.Add(tree); clocks.Children.Add(Labeled("CPU 频率 / MHz",freq));
         clocks.Children.Add(Sub("PLL、APB 和外设时钟由 ESP-IDF 按当前目标与驱动管理。此版本提供 CPU 频率及基本 PWM 参数校验。"));
         clocks.Children.Add(new TextBlock { Text = "功耗估算", FontSize=21, FontWeight=FontWeight.SemiBold });
@@ -282,17 +472,40 @@ public sealed class MainWindow : Window
         partitions.Children.Clear(); partitions.Children.Add(Heading($"Flash 分区 · {project.FlashSizeMb} MB"));
         partitions.Children.Add(Sub("空表使用 SDK 默认布局。自定义表会检查偏移、对齐和空间占用。"));
         var bar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-        bar.Children.Add(Button("默认模板", () => { if (!busy) { project.Partitions = [new() {Name="nvs",Subtype="nvs",Offset="0x9000",Size="24K"},new() {Name="phy_init",Subtype="phy",Size="4K"},new() {Name="factory",Type="app",Subtype="factory",Size="1M"}]; MarkChanged(); DrawPartitions(); Validate(); } return Task.CompletedTask; }));
-        bar.Children.Add(Button("添加分区", () => { if (!busy) { project.Partitions.Add(new() { Name=$"data{project.Partitions.Count}",Subtype="nvs",Size="24K" }); MarkChanged(); DrawPartitions(); Validate(); } return Task.CompletedTask; }));
-        bar.Children.Add(Button("使用 SDK 默认", () => { if (!busy) { project.Partitions.Clear(); MarkChanged(); DrawPartitions(); Validate(); } return Task.CompletedTask; }));
+        bar.Children.Add(Button("默认模板", () => { project.Partitions = [new() {Name="nvs",Subtype="nvs",Offset="0x9000",Size="24K"},new() {Name="phy_init",Subtype="phy",Size="4K"},new() {Name="factory",Type="app",Subtype="factory",Size="1M"}]; MarkChanged(); DrawPartitions(); Validate(); return Task.CompletedTask; }));
+        bar.Children.Add(Button("添加分区", () => { project.Partitions.Add(new() { Name=$"data{project.Partitions.Count}",Subtype="nvs",Size="24K" }); MarkChanged(); DrawPartitions(); Validate(); return Task.CompletedTask; }));
+        bar.Children.Add(Button("使用 SDK 默认", () => { project.Partitions.Clear(); MarkChanged(); DrawPartitions(); Validate(); return Task.CompletedTask; }));
         partitions.Children.Add(bar);
+        if(project.Partitions.Count>0)
+        {
+            try
+            {
+                var segments=ConfigValidator.LayoutPartitions(project);double capacity=project.FlashSizeMb*1048576.0;
+                var memory=new Grid{Height=42,ClipToBounds=true};
+                long next=0;
+                void Segment(long bytes,string label,IBrush color)
+                {
+                    if(bytes<=0)return;
+                    int col=memory.ColumnDefinitions.Count;memory.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(bytes,GridUnitType.Star)));
+                    var block=new Border{Background=color,Margin=new Thickness(1,0),CornerRadius=new CornerRadius(4),Child=new TextBlock{Text=bytes>capacity*.14?label:"",FontSize=11,Foreground=Brushes.White,VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis}};
+                    ToolTip.SetTip(block,$"{label} · {bytes/1024.0:F0} KiB");Grid.SetColumn(block,col);memory.Children.Add(block);
+                }
+                foreach(var (p,start,size) in segments)
+                {
+                    Segment(start-next,"保留 / 空闲",Brush.Parse("#A5B2C4"));Segment(size,p.Name,p.Type=="app"?Accent:Brush.Parse("#278C7D"));next=start+size;
+                }
+                Segment((long)capacity-next,"空闲",Brush.Parse("#A5B2C4"));partitions.Children.Add(memory);
+                partitions.Children.Add(Sub($"已布局 {next/1048576.0:F2} MiB / {capacity/1048576.0:F0} MiB"));
+            }
+            catch(Exception ex) when(ex is FormatException or OverflowException){partitions.Children.Add(Sub("请先修正分区参数。"));}
+        }
         foreach (var partition in project.Partitions.ToArray())
         {
             var fields = new[] { ("名称",partition.Name),("类型",partition.Type),("子类型",partition.Subtype),("偏移",partition.Offset),("大小",partition.Size),("标记",partition.Flags) };
             var boxes = fields.Select(f => new TextBox { Text=f.Item2, Width=110 }).ToArray();
             var row = new WrapPanel(); for(int i=0;i<fields.Length;i++){var control=Labeled(fields[i].Item1,boxes[i]);control.Margin=new Thickness(0,0,8,6);row.Children.Add(control);}
-            row.Children.Add(Button("应用", () => { if (!busy) { partition.Name=boxes[0].Text??"";partition.Type=boxes[1].Text??"";partition.Subtype=boxes[2].Text??"";partition.Offset=boxes[3].Text??"";partition.Size=boxes[4].Text??"";partition.Flags=boxes[5].Text??""; MarkChanged(); Validate(); } return Task.CompletedTask; }));
-            row.Children.Add(Button("删除", () => { if (!busy) { project.Partitions.Remove(partition); MarkChanged(); DrawPartitions(); Validate(); } return Task.CompletedTask; }));
+            row.Children.Add(Button("应用", () => { partition.Name=boxes[0].Text??"";partition.Type=boxes[1].Text??"";partition.Subtype=boxes[2].Text??"";partition.Offset=boxes[3].Text??"";partition.Size=boxes[4].Text??"";partition.Flags=boxes[5].Text??""; MarkChanged(); DrawPartitions(); Validate(); return Task.CompletedTask; }));
+            row.Children.Add(Button("删除", () => { project.Partitions.Remove(partition); MarkChanged(); DrawPartitions(); Validate(); return Task.CompletedTask; }));
             partitions.Children.Add(Card(row));
         }
     }
@@ -300,14 +513,14 @@ public sealed class MainWindow : Window
     private void DrawTasks()
     {
         tasks.Children.Clear(); tasks.Children.Add(Heading("FreeRTOS 任务"));
-        tasks.Children.Add(Button("新增任务", () => { if (!busy) { project.Tasks.Add(new() { Name=$"worker{project.Tasks.Count}" }); MarkChanged(); DrawTasks(); Validate(); } return Task.CompletedTask; }));
+        tasks.Children.Add(Button("新增任务", () => { project.Tasks.Add(new() { Name=$"worker{project.Tasks.Count}" }); MarkChanged(); DrawTasks(); Validate(); return Task.CompletedTask; }));
         foreach (var task in project.Tasks.ToArray())
         {
             var name=new TextBox { Text=task.Name,Width=140 };var prio=new TextBox {Text=task.Priority.ToString(),Width=75};var stack=new TextBox {Text=task.StackSize.ToString(),Width=100};
             var core=new ComboBox { ItemsSource=Enumerable.Range(-1,ChipCatalog.Get(project.Target).CoreCount+1).ToArray(),SelectedItem=task.Core,Width=80 };
             var row=new WrapPanel {Children={Labeled("名称",name),Labeled("优先级",prio),Labeled("栈字节",stack),Labeled("核 (-1 自动)",core)}};
-            row.Children.Add(Button("应用",()=>{if(!busy&&int.TryParse(prio.Text,out int p)&&int.TryParse(stack.Text,out int s)&&core.SelectedItem is int c){task.Name=name.Text??"";task.Priority=p;task.StackSize=s;task.Core=c;MarkChanged();Validate();}return Task.CompletedTask;}));
-            row.Children.Add(Button("删除",()=>{if(!busy){project.Tasks.Remove(task);MarkChanged();DrawTasks();Validate();}return Task.CompletedTask;}));
+            row.Children.Add(Button("应用",()=>{if(int.TryParse(prio.Text,out int p)&&int.TryParse(stack.Text,out int s)&&core.SelectedItem is int c){task.Name=name.Text??"";task.Priority=p;task.StackSize=s;task.Core=c;MarkChanged();Validate();}return Task.CompletedTask;}));
+            row.Children.Add(Button("删除",()=>{project.Tasks.Remove(task);MarkChanged();DrawTasks();Validate();return Task.CompletedTask;}));
             tasks.Children.Add(Card(row));
         }
     }
@@ -327,7 +540,6 @@ public sealed class MainWindow : Window
         system.Children.Add(Labeled("附加 Kconfig 参数（一行一项）",kconfig));
         system.Children.Add(Button("应用工程配置",()=>
         {
-            if(busy)return Task.CompletedTask;
             var items=new Dictionary<string,string>();
             foreach(var row in (kconfig.Text??"").Split('\n',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries))
             {var pair=row.Split('=',2);if(pair.Length!=2||!items.TryAdd(pair[0].Trim(),pair[1].Trim())){SetStatus("Kconfig 格式无效或出现重复参数。");return Task.CompletedTask;}}
@@ -340,14 +552,13 @@ public sealed class MainWindow : Window
     private void Validate()
     {
         var messages = ConfigValidator.Validate(project); diagnostics.Children.Clear(); diagnostics.Children.Add(Heading("实时配置检查"));
-        foreach (var diagnostic in messages) diagnostics.Children.Add(new TextBlock { Text=$"{diagnostic.Severity} · {diagnostic.Message}", Foreground=diagnostic.Severity=="错误"?Brush.Parse("#ff8787"):Brush.Parse("#f1c47b"),TextWrapping=TextWrapping.Wrap });
+        foreach (var diagnostic in messages) diagnostics.Children.Add(new Border{Background=Brush.Parse(diagnostic.Severity=="错误"?"#FDECEC":"#FFF5DF"),CornerRadius=new CornerRadius(7),Padding=new Thickness(10),Child=new TextBlock { Text=$"{diagnostic.Severity} · {diagnostic.Message}", Foreground=diagnostic.Severity=="错误"?Brush.Parse("#A32B3C"):Brush.Parse("#825919"),TextWrapping=TextWrapping.Wrap }});
         if(messages.Count==0)diagnostics.Children.Add(Sub("当前配置通过已实现的校验规则。"));
         counts.Text=$"{project.Pins.Count} 引脚  ·  {messages.Count(d=>d.Severity=="错误")} 错误  ·  {messages.Count(d=>d.Severity=="警告")} 警告";
     }
 
     public async Task SaveProjectAsync()
     {
-        if (busy) return;
         if (projectFile is null)
         {
             var file=await StorageProvider.SaveFilePickerAsync(new() { Title="保存工程配置", SuggestedFileName=project.Name+".espmx", DefaultExtension="espmx",FileTypeChoices=[new("ESP32CubeMX 工程"){Patterns=["*.espmx"]}] });
@@ -359,27 +570,26 @@ public sealed class MainWindow : Window
     public void OpenProject(string path)
     {
         project=ProjectStore.Load(path);projectFile=path;generatedDirectory=Path.GetFileName(path)=="project.espmx"&&File.Exists(Path.Combine(Path.GetDirectoryName(path)!,"CMakeLists.txt"))?Path.GetDirectoryName(path):null;
-        dirty=false;selectedPin=-1;Title=$"ESP32CubeMX — {project.Name}";RefreshAll();SetStatus("工程已打开");
+        dirty=false;selectedPin=-1;selectedPhysical=null;Title=$"ESP32CubeMX — {project.Name}";RefreshAll();SetStatus("工程已打开");
     }
 
     private async Task Open()
     {
-        if(busy||dirty&&!await ConfirmAsync("打开工程","当前工程修改尚未保存，继续打开其他工程？"))return;
+        if(dirty&&!await ConfirmAsync("打开工程","当前工程修改尚未保存，继续打开其他工程？"))return;
         var files=await StorageProvider.OpenFilePickerAsync(new(){Title="打开工程配置",FileTypeFilter=[new("ESP32CubeMX 工程"){Patterns=["*.espmx"]}]});
         if(files.FirstOrDefault()?.TryGetLocalPath() is string path)OpenProject(path);
     }
 
     private async Task NewProject()
     {
-        if(busy||dirty&&!await ConfirmAsync("新建工程","当前工程修改尚未保存，继续新建？"))return;
-        project=new(){SdkPath=project.SdkPath};projectFile=null;generatedDirectory=null;selectedPin=-1;dirty=false;RefreshAll();SetStatus("已新建工程");
+        if(dirty&&!await ConfirmAsync("新建工程","当前工程修改尚未保存，继续新建？"))return;
+        project=new(){SdkPath=project.SdkPath};projectFile=null;generatedDirectory=null;selectedPin=-1;selectedPhysical=null;dirty=false;RefreshAll();SetStatus("已新建工程");
     }
 
     public async Task Generate()
     {
-        if(busy)return;
         var errors=ConfigValidator.Validate(project).Where(d=>d.Severity=="错误").ToArray();
-        if(errors.Length!=0){SetStatus("请先解决配置检查中的错误。");foreach(var e in errors) AppendLog(e.Message);return;}
+        if(errors.Length!=0){SetStatus("请先解决配置检查中的错误。");workspaceTabs.SelectedIndex=3;toolTabs.SelectedIndex=1;return;}
         if(generatedDirectory is null)
         {
             var dirs=await StorageProvider.OpenFolderPickerAsync(new(){Title="选择生成工程的目录"});
@@ -387,7 +597,7 @@ public sealed class MainWindow : Window
             generatedDirectory=path;
         }
         ProjectGenerator.Generate(project,generatedDirectory);projectFile=Path.Combine(generatedDirectory,"project.espmx");dirty=false;
-        SetStatus("工程生成完成");AppendLog("生成工程 "+generatedDirectory);
+        SetStatus("工程生成完成 · "+generatedDirectory);
     }
 
     public async Task<bool> ConfirmAsync(string title,string message)
@@ -399,19 +609,47 @@ public sealed class MainWindow : Window
         return await dialog.ShowDialog<bool>(this);
     }
 
-    public void SetBusy(bool value){busy=value;cancelButton.IsEnabled=value;generateButton.IsEnabled=!value;buildButton.IsEnabled=!value;flashButton.IsEnabled=!value;monitorButton.IsEnabled=!value;chips.IsEnabled=!value;}
-    public void AppendLog(string text) => Dispatcher.UIThread.Post(()=>{log.Text=(log.Text??"")+text+Environment.NewLine;if(log.Text.Length>120000)log.Text=log.Text[^90000..];log.CaretIndex=log.Text.Length;});
     public void SetStatus(string text)=>Dispatcher.UIThread.Post(()=>status.Text=text);
     private void MarkChanged(){dirty=true;Title=$"ESP32CubeMX — {project.Name} *";}
-    private async Task RunGuarded(Func<Task> action){try{await action();}catch(Exception ex){SetStatus(ex.Message);AppendLog(ex.Message);}}
+    private async Task RunGuarded(Func<Task> action){try{await action();}catch(Exception ex){SetStatus(ex.Message);}}
     private Task InvokeAction(Func<MainWindow,Task>? action)=>action?.Invoke(this)??Task.CompletedTask;
-    private Button Button(string label,Func<Task> action){var button=new Button{Content=label,Padding=new Thickness(12,7)};button.Click+=async(_,_)=>await RunGuarded(action);return button;}
-    private static TextBlock Heading(string text)=>new(){Text=text,FontSize=17,FontWeight=FontWeight.SemiBold};
+    // Lucian UX/UI Prompt #416 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#416
+    private Control BuildPreviewPage()
+    {
+        var head=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=12};
+        head.Children.Add(previewFiles);var reload=QuietButton("刷新预览",()=>{RefreshPreview();return Task.CompletedTask;});
+        Grid.SetColumn(reload,1);head.Children.Add(reload);
+        previewFiles.SelectionChanged+=(_,_)=>{if(previewFiles.SelectedItem is string name&&previewContents.TryGetValue(name,out var code))previewCode.Text=code;};
+        var page=new Grid{RowDefinitions=new("Auto,*"),RowSpacing=12};
+        page.Children.Add(head);Grid.SetRow(previewCode,1);page.Children.Add(previewCode);return Card(page);
+    }
+    private void RefreshPreview()
+    {
+        previewContents.Clear();
+        if(ConfigValidator.Validate(project).Any(d=>d.Severity=="错误"))
+        {
+            previewFiles.ItemsSource=Array.Empty<string>();previewCode.Text="请先在配置检查页面解决错误。";return;
+        }
+        try{foreach(var pair in ProjectGenerator.Render(project))previewContents[pair.Key]=pair.Value;}
+        catch(Exception ex){previewCode.Text=ex.Message;return;}
+        previewFiles.ItemsSource=previewContents.Keys.ToArray();previewFiles.SelectedIndex=previewContents.Count>0?0:-1;
+    }
+    private Button Button(string label,Func<Task> action)
+    {
+        var button=new Button{Content=label,Padding=new Thickness(12,7),CornerRadius=new CornerRadius(7),Background=Panel,BorderBrush=Edge,BorderThickness=new Thickness(1),Foreground=Ink,FontSize=13};
+        button.Click+=async(_,_)=>await RunGuarded(action);return button;
+    }
+    private Button QuietButton(string label,Func<Task> action)
+    {
+        var button=Button(label,action);button.Background=Subtle;button.BorderThickness=new Thickness(0);return button;
+    }
+    private static TextBlock Heading(string text)=>new(){Text=text,FontSize=15,FontWeight=FontWeight.SemiBold,Foreground=Ink};
     private static TextBlock Sub(string text)=>new(){Text=text,Foreground=Muted,TextWrapping=TextWrapping.Wrap,FontSize=12};
-    private static TextBlock Legend(string text,IBrush brush)=>new(){Text=text,Foreground=brush};
+    private static Control LegendSwatch(string text,string color)=>new StackPanel{Orientation=Orientation.Horizontal,Spacing=5,Margin=new Thickness(0,0,9,4),Children={new Border{Background=Brush.Parse(color),Width=9,Height=9,CornerRadius=new CornerRadius(2),VerticalAlignment=VerticalAlignment.Center},new TextBlock{Text=text,FontSize=11,Foreground=Muted,VerticalAlignment=VerticalAlignment.Center}}};
     private static StackPanel Labeled(string label,Control field)=>new(){Spacing=5,Children={Sub(label),field}};
-    private static Border Card(Control child)=>new(){Background=Panel,BorderBrush=Edge,BorderThickness=new Thickness(1),Padding=new Thickness(14),CornerRadius=new CornerRadius(8),Child=child};
-    private static ScrollViewer Scroll(Control control)=>new(){Content=control,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Auto};
-    private static TabItem Tab(string header,Control content)=>new(){Header=header,Content=content};
+    private static Border Card(Control child)=>new(){Background=Panel,BorderBrush=Edge,BorderThickness=new Thickness(1),Padding=new Thickness(10),CornerRadius=new CornerRadius(3),Child=child};
+    private static Border PageCard(Control child){var card=Card(Scroll(child));card.Margin=new Thickness(0,10,0,0);return card;}
+    private static ScrollViewer Scroll(Control control)=>new(){Content=control,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled};
+    private static TabItem Tab(string header,Control content)=>new(){Header=header,Content=content,FontSize=13,FontWeight=FontWeight.SemiBold,Padding=new Thickness(12,7)};
     private static void OpenUrl(string url)=>System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url){UseShellExecute=true});
 }

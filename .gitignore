@@ -1,0 +1,10 @@
+**/bin/
+**/obj/
+.vs/
+dist/
+artifacts/
+**/.esp32mx/
+**/build/
+*.user
+*.suo
+*.tmp

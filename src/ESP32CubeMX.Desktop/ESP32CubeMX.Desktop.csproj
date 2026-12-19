@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>ESP32CubeMX</AssemblyName>
+    <RootNamespace>ESP32CubeMX.Desktop</RootNamespace>
+    <Version>0.1.0</Version>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="11.3.24" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.3.24" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.24" />
+    <PackageReference Include="System.IO.Ports" Version="10.0.0" />
+    <ProjectReference Include="..\ESP32CubeMX.Core\ESP32CubeMX.Core.csproj" />
+    <ProjectReference Include="..\ESP32CubeMX.Updater\ESP32CubeMX.Updater.csproj" />
+  </ItemGroup>
+</Project>

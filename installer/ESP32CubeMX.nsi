@@ -21,11 +21,12 @@ Var UpdatePid
 Var CreateDesktopLink
 Var DesktopLinkCheckbox
 !ifndef PRODUCT_VERSION
-!define PRODUCT_VERSION "0.4.1"
+!define PRODUCT_VERSION "0.4.2"
 !endif
 !ifndef PRODUCT_VERSION_FULL
-!define PRODUCT_VERSION_FULL "0.4.1.0"
+!define PRODUCT_VERSION_FULL "0.4.2.0"
 !endif
+!define SHORTCUT_ICON "ESP32CubeMX-${PRODUCT_VERSION}.ico"
 VIProductVersion "${PRODUCT_VERSION_FULL}"
 VIAddVersionKey "ProductName" "ESP32CubeMX"
 VIAddVersionKey "CompanyName" "MYFSillyBa"
@@ -62,7 +63,11 @@ Function .onInit
   ${GetOptions} $0 "/UPDATEPID=" $UpdatePid
   IfErrors no_update
   StrCmp $UpdatePid "" no_update
-  IfFileExists "$INSTDIR\ESP32CubeMX.exe" end_init bad_update
+  IfFileExists "$INSTDIR\ESP32CubeMX.exe" refresh_existing_shortcut bad_update
+  refresh_existing_shortcut:
+    IfFileExists "$DESKTOP\ESP32CubeMX.lnk" 0 end_init
+    StrCpy $CreateDesktopLink ${BST_CHECKED}
+    Goto end_init
   bad_update:
     MessageBox MB_OK|MB_ICONSTOP "现有安装目录无效。" /SD IDOK
     Abort
@@ -99,18 +104,22 @@ Section "ESP32CubeMX"
   install_files:
   SetOutPath "$INSTDIR"
   File /r "${PUBLISH}\*.*"
+  ; A version-specific icon path bypasses stale Explorer image cache entries on upgrades.
+  File /oname=${SHORTCUT_ICON} "${APP_ICON}"
   WriteRegStr HKCU "Software\ESP32CubeMX" "InstallDir" "$INSTDIR"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ESP32CubeMX" "DisplayName" "ESP32CubeMX"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ESP32CubeMX" "DisplayVersion" "${PRODUCT_VERSION}"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ESP32CubeMX" "DisplayIcon" "$INSTDIR\ESP32CubeMX.exe"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ESP32CubeMX" "DisplayIcon" "$INSTDIR\${SHORTCUT_ICON}"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ESP32CubeMX" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ESP32CubeMX" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   CreateDirectory "$SMPROGRAMS\ESP32CubeMX"
-  CreateShortcut "$SMPROGRAMS\ESP32CubeMX\ESP32CubeMX.lnk" "$INSTDIR\ESP32CubeMX.exe"
+  CreateShortcut "$SMPROGRAMS\ESP32CubeMX\ESP32CubeMX.lnk" "$INSTDIR\ESP32CubeMX.exe" "" "$INSTDIR\${SHORTCUT_ICON}" 0
+  System::Call 'shell32::SHChangeNotify(i 0x00002000, i 5, w "$SMPROGRAMS\ESP32CubeMX\ESP32CubeMX.lnk", p 0)'
   StrCmp $CreateDesktopLink ${BST_CHECKED} create_desktop skip_desktop
   create_desktop:
-    CreateShortcut "$DESKTOP\ESP32CubeMX.lnk" "$INSTDIR\ESP32CubeMX.exe" "" "$INSTDIR\ESP32CubeMX.exe" 0
+    CreateShortcut "$DESKTOP\ESP32CubeMX.lnk" "$INSTDIR\ESP32CubeMX.exe" "" "$INSTDIR\${SHORTCUT_ICON}" 0
+    System::Call 'shell32::SHChangeNotify(i 0x00002000, i 5, w "$DESKTOP\ESP32CubeMX.lnk", p 0)'
     WriteRegDWORD HKCU "Software\ESP32CubeMX" "DesktopShortcut" 1
     Goto desktop_done
   skip_desktop:

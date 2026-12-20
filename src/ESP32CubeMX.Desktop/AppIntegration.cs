@@ -9,27 +9,68 @@ internal static class AppIntegration
     public static void Attach(MainWindow window)
     {
         var lifetime = new CancellationTokenSource();
-        bool checking=false;
+        var lifetimeToken=lifetime.Token;
+        var updateGate=new SemaphoreSlim(1,1);
+        bool settingsOpen=false;
         string? notifiedTag=null;
         var version=Assembly.GetExecutingAssembly().GetName().Version??new Version(0,1,0);
         var updater=new UpdateManager(version);
         var timer=new DispatcherTimer{Interval=TimeSpan.FromMinutes(1)};
-        timer.Tick+=async (_,_)=>await CheckUpdate(window,false,true);
+        timer.Tick+=async (_,_)=>await CheckAutomaticUpdate(window,false);
         window.SettingsRequested+=w=>OpenSettings(w);
-        window.Opened+=async (_,_)=>{timer.Start();await CheckUpdate(window,true);};
+        window.Opened+=async (_,_)=>{timer.Start();await CheckAutomaticUpdate(window,true);};
         window.Closed+=(_,_)=>{timer.Stop();lifetime.Cancel();updater.Dispose();lifetime.Dispose();};
 
         async Task OpenSettings(MainWindow w)
         {
-            var dialog=new SettingsDialog(updater,version,w);
-            if(await dialog.ShowForResultAsync(w)==SettingsResult.CheckUpdate)await CheckUpdate(w,false);
+            if(settingsOpen||lifetimeToken.IsCancellationRequested)return;
+            settingsOpen=true;
+            try
+            {
+                var dialog=new SettingsDialog(updater,version,w,CheckManualUpdate,lifetimeToken);
+                var request=await dialog.ShowForResultAsync(w);
+                if(request is not null)await InstallDownloadedUpdate(w,request.Release,request.InstallerPath);
+            }
+            catch(Exception error)
+            {
+                if(!lifetimeToken.IsCancellationRequested)await w.ConfirmAsync("更新失败",error.Message);
+            }
+            finally{settingsOpen=false;}
         }
 
-        async Task CheckUpdate(MainWindow w,bool startup,bool periodic=false)
+        async Task<ReleaseUpdate?> CheckManualUpdate(IProgress<UpdateCheckProgress> progress,CancellationToken token)
         {
-            if(checking||lifetime.IsCancellationRequested)return;
-            if(periodic&&(!updater.StartupCheckEnabled||updater.Scheduled is not null||!w.IsEnabled))return;
-            checking=true;
+            await updateGate.WaitAsync(token);
+            try
+            {
+                var release=await updater.CheckAsync(token,progress);
+                if(release is not null)notifiedTag=release.Tag;
+                return release;
+            }
+            finally{updateGate.Release();}
+        }
+
+        async Task InstallDownloadedUpdate(MainWindow w,ReleaseUpdate release,string installerPath)
+        {
+            if(w.IsDirty)
+            {
+                await w.SaveProjectAsync();
+                if(w.IsDirty)
+                {
+                    updater.Schedule(release);
+                    await w.ConfirmAsync("更新已安排","工程尚未保存，已安排下次启动安装。");
+                    return;
+                }
+            }
+            updater.Install(release,installerPath);w.Close();
+        }
+
+        async Task CheckAutomaticUpdate(MainWindow w,bool startup)
+        {
+            if(lifetimeToken.IsCancellationRequested||settingsOpen||!w.IsEnabled)return;
+            if(!startup&&(!updater.StartupCheckEnabled||updater.Scheduled is not null))return;
+            if(!updateGate.Wait(0))return;
+            bool presented=false;
             try
             {
                 if(startup&&updater.HasCompletedUpdate)
@@ -38,37 +79,25 @@ internal static class AppIntegration
                     updater.AcknowledgeCompletedUpdate();
                 }
                 bool scheduled=startup&&updater.Scheduled is not null;
-                if(!startup&&!periodic)w.SetStatus("正在检查更新…");
-                var release=startup?await updater.CheckStartupAsync(lifetime.Token):await updater.CheckAsync(lifetime.Token);
-                if(release is null){if(!startup&&!periodic)w.SetStatus("当前已是最新版本。");return;}
-                if(lifetime.IsCancellationRequested)return;
-                if(periodic&&(!release.ForceUpdate&&notifiedTag==release.Tag||!w.IsEnabled))return;
-                if(startup||periodic)notifiedTag=release.Tag;
-                var dialog=new UpdateDialog(updater,release,version,lifetime.Token,scheduled);
+                var release=startup?await updater.CheckStartupAsync(lifetimeToken):await updater.CheckAsync(lifetimeToken);
+                if(release is null||lifetimeToken.IsCancellationRequested||settingsOpen||!w.IsEnabled)return;
+                if(!startup&&!release.ForceUpdate&&notifiedTag==release.Tag)return;
+                notifiedTag=release.Tag;
+                presented=true;
+                var dialog=new UpdateDialog(updater,release,version,lifetimeToken,scheduled);
                 var result=await dialog.ShowForResultAsync(w);
-                if(result.Choice==UpdateChoice.Cancel)
-                {
-                    if(result.Error is not null)w.SetStatus("更新失败："+result.Error);
-                    else if(result.DownloadStarted)w.SetStatus("已取消更新下载。");
-                    return;
-                }
-                if(result.InstallerPath is null){w.SetStatus("更新失败：安装包未下载完成。");return;}
+                if(result.Choice==UpdateChoice.Cancel)return;
+                if(result.InstallerPath is null){await w.ConfirmAsync("更新失败","安装包未下载完成。");return;}
                 if(result.Choice==UpdateChoice.InstallLater)
                 {
                     updater.Schedule(release);
-                    w.SetStatus("更新包已准备，下次启动安装。");
                     return;
                 }
-                if(w.IsDirty)
-                {
-                    await w.SaveProjectAsync();
-                    if(w.IsDirty){updater.Schedule(release);w.SetStatus("工程尚未保存，已安排下次启动安装。");return;}
-                }
-                updater.Install(release,result.InstallerPath);w.Close();
+                await InstallDownloadedUpdate(w,release,result.InstallerPath);
             }
-            catch(OperationCanceledException) when(lifetime.IsCancellationRequested){}
-            catch(Exception e){if(!lifetime.IsCancellationRequested&&!periodic&&(!startup||updater.Scheduled is not null))w.SetStatus("更新失败："+e.Message);}
-            finally{checking=false;}
+            catch(OperationCanceledException) when(lifetimeToken.IsCancellationRequested){}
+            catch(Exception e){if(!lifetimeToken.IsCancellationRequested&&!settingsOpen&&(presented||startup&&updater.Scheduled is not null))await w.ConfirmAsync("更新失败",e.Message);}
+            finally{updateGate.Release();}
         }
     }
 }

@@ -6,36 +6,46 @@ using ESP32CubeMX.Updater;
 
 namespace ESP32CubeMX.Desktop;
 
-internal enum SettingsResult
-{
-    Close,
-    CheckUpdate
-}
+internal sealed record SettingsInstallRequest(ReleaseUpdate Release,string InstallerPath);
 
 internal sealed class SettingsDialog : Window
 {
     private static readonly IBrush Ink = Ui.Ink, Muted = Ui.Muted, Accent = Ui.Accent, Panel = Ui.Panel, Edge = Ui.Edge, Subtle = Ui.Subtle;
     private readonly UpdateManager updater;
     private readonly MainWindow mainWindow;
+    private readonly Version version;
+    private readonly Func<IProgress<UpdateCheckProgress>,CancellationToken,Task<ReleaseUpdate?>> checkUpdate;
+    private readonly CancellationTokenSource dialogLifetime;
+    private readonly Button checkButton=PrimaryButton("检查更新"),viewUpdateButton=SecondaryButton("查看更新");
+    private readonly ProgressBar checkProgress=new(){Minimum=0,Maximum=2,Height=8,MinHeight=8,Foreground=Accent,Background=Brush.Parse("#DFEAF0")};
+    private readonly TextBlock checkTitle=new(){FontWeight=FontWeight.SemiBold,FontSize=12,Foreground=Ink},checkMessage=new(){FontSize=12,Foreground=Muted,TextWrapping=TextWrapping.Wrap},checkCount=new(){FontSize=11.5,Foreground=Muted,HorizontalAlignment=HorizontalAlignment.Right};
+    private readonly StackPanel checkFeedback=new(){Spacing=8,IsVisible=false};
+    private ReleaseUpdate? availableRelease;
+    private bool checking,closed;
 
-    public SettingsDialog(UpdateManager updater, Version version, MainWindow mainWindow)
+    public SettingsDialog(UpdateManager updater, Version version, MainWindow mainWindow,Func<IProgress<UpdateCheckProgress>,CancellationToken,Task<ReleaseUpdate?>> checkUpdate,CancellationToken lifetime)
     {
         this.updater = updater;
         this.mainWindow = mainWindow;
+        this.version=version;
+        this.checkUpdate=checkUpdate;
+        dialogLifetime=CancellationTokenSource.CreateLinkedTokenSource(lifetime);
         Title = "设置";
         Icon = Ui.AppIcon;
         Width = 620;
         SizeToContent = SizeToContent.Height;
+        MaxHeight=Math.Max(360,mainWindow.Bounds.Height-20);
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         CanResize = false;
         ShowInTaskbar = false;
         Background = Panel;
         Foreground = Ink;
         FontFamily = new("Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI");
-        Content = BuildContent(version);
+        Content = new ScrollViewer{Content=BuildContent(version),HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled};
+        Closed+=(_,_)=>{closed=true;dialogLifetime.Cancel();dialogLifetime.Dispose();};
     }
 
-    public Task<SettingsResult> ShowForResultAsync(Window owner) => ShowDialog<SettingsResult>(owner);
+    public Task<SettingsInstallRequest?> ShowForResultAsync(Window owner) => ShowDialog<SettingsInstallRequest?>(owner);
 
     private Control BuildContent(Version version)
     {
@@ -54,11 +64,21 @@ internal sealed class SettingsDialog : Window
         update.Children.Add(SectionTitle("软件更新"));
         var versionRow = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 12 };
         versionRow.Children.Add(new TextBlock { Text = $"当前版本 {version.ToString(3)}", FontSize = 13, Foreground = Ink, VerticalAlignment = VerticalAlignment.Center });
-        var check = PrimaryButton("检查更新");
-        check.Click += (_, _) => Close(SettingsResult.CheckUpdate);
-        Grid.SetColumn(check, 1);
-        versionRow.Children.Add(check);
+        checkButton.Click += async (_, _) => await CheckUpdateAsync();
+        Grid.SetColumn(checkButton, 1);
+        versionRow.Children.Add(checkButton);
         update.Children.Add(versionRow);
+        // UI Moments Tide Progress: show real completed service checks in a compact inline block.
+        var checkLabels=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=12,Children={checkTitle,checkCount}};
+        Grid.SetColumn(checkCount,1);
+        checkFeedback.Children.Add(checkLabels);
+        checkFeedback.Children.Add(checkProgress);
+        checkFeedback.Children.Add(checkMessage);
+        viewUpdateButton.HorizontalAlignment=HorizontalAlignment.Right;
+        viewUpdateButton.IsVisible=false;
+        viewUpdateButton.Click+=async(_,_)=>await ShowAvailableUpdateAsync();
+        checkFeedback.Children.Add(viewUpdateButton);
+        update.Children.Add(checkFeedback);
         var auto = new CheckBox { Content = "每 1 分钟自动检测更新", IsChecked = updater.StartupCheckEnabled, FontSize = 12.5, Foreground = Ink };
         auto.IsCheckedChanged += (_, _) => updater.StartupCheckEnabled = auto.IsChecked == true;
         update.Children.Add(auto);
@@ -107,10 +127,83 @@ internal sealed class SettingsDialog : Window
         var footer = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
         var close = SecondaryButton("关闭");
         close.IsCancel = true;
-        close.Click += (_, _) => Close(SettingsResult.Close);
+        close.Click += (_, _) => Close();
         footer.Children.Add(close);
         root.Children.Add(footer);
         return root;
+    }
+
+    private async Task CheckUpdateAsync()
+    {
+        if(checking||closed)return;
+        checking=true;availableRelease=null;viewUpdateButton.IsVisible=false;
+        checkButton.IsEnabled=false;checkButton.Content="检查中…";
+        checkFeedback.IsVisible=true;checkProgress.Value=0;checkProgress.IsIndeterminate=true;checkProgress.Foreground=Accent;
+        checkTitle.Text="正在检查更新";checkTitle.Foreground=Ink;checkCount.Text="0% · 0 / 2";
+        checkMessage.Text="正在连接 GitHub 和 Gitee 更新服务…";
+        var progress=new Progress<UpdateCheckProgress>(item=>
+        {
+            if(closed||!checking)return;
+            checkProgress.IsIndeterminate=false;checkProgress.Value=item.Completed;
+            checkCount.Text=$"{item.Completed*50}% · {item.Completed} / 2";
+            checkMessage.Text=item.Completed<2?$"{item.Source} {(item.Reachable?"已响应":"暂时无法访问")}，正在等待另一平台…":"正在核对最新版本…";
+        });
+        try
+        {
+            availableRelease=await checkUpdate(progress,dialogLifetime.Token);
+            if(closed)return;
+            checkProgress.IsIndeterminate=false;checkProgress.Value=2;checkCount.Text="100% · 2 / 2";
+            checkTitle.Foreground=Brush.Parse("#176D55");
+            checkTitle.Text=availableRelease is null?"当前已是最新版本":$"发现新版本 {availableRelease.Tag}";
+            checkProgress.Foreground=Brush.Parse("#218467");
+            checkMessage.Text=availableRelease is null?$"ESP32CubeMX {version.ToString(3)} · 检查完成":"已获取发布信息，可以查看更新内容并下载安装包。";
+            viewUpdateButton.IsVisible=availableRelease is not null;
+        }
+        catch(OperationCanceledException) when(closed||dialogLifetime.IsCancellationRequested){}
+        catch(Exception error)
+        {
+            if(!closed){checkCount.Text="检查结束";ShowCheckFailure("检查更新失败",error.Message);}
+        }
+        finally
+        {
+            checking=false;
+            if(!closed){checkButton.IsEnabled=true;checkButton.Content="检查更新";}
+        }
+    }
+
+    private async Task ShowAvailableUpdateAsync()
+    {
+        var release=availableRelease;
+        if(release is null||checking||closed)return;
+        checkButton.IsEnabled=false;viewUpdateButton.IsEnabled=false;
+        try
+        {
+            var dialog=new UpdateDialog(updater,release,version,dialogLifetime.Token,false);
+            var result=await dialog.ShowForResultAsync(this);
+            if(closed)return;
+            if(result.Choice==UpdateChoice.Cancel)
+            {
+                if(result.Error is not null)ShowCheckFailure("下载更新失败",result.Error);
+                else if(result.DownloadStarted)checkMessage.Text="已取消下载，可以重新查看更新。";
+                return;
+            }
+            if(result.InstallerPath is null){ShowCheckFailure("更新失败","安装包未下载完成。");return;}
+            if(result.Choice==UpdateChoice.InstallLater)
+            {
+                updater.Schedule(release);checkTitle.Text="更新已准备完成";checkTitle.Foreground=Brush.Parse("#176D55");
+                checkProgress.Foreground=Brush.Parse("#218467");checkMessage.Text=$"{release.Tag} 将在下次启动时安装。";
+                return;
+            }
+            Close(new SettingsInstallRequest(release,result.InstallerPath));
+        }
+        catch(Exception error){if(!closed)ShowCheckFailure("更新失败",error.Message);}
+        finally{if(!closed){checkButton.IsEnabled=true;viewUpdateButton.IsEnabled=true;}}
+    }
+
+    private void ShowCheckFailure(string title,string message)
+    {
+        checkProgress.IsIndeterminate=false;checkProgress.Foreground=Brush.Parse("#BA3C35");
+        checkTitle.Text=title;checkTitle.Foreground=Brush.Parse("#B4402F");checkMessage.Text=message;
     }
 
     private static Control LinkRow(string service, string account, string repositoryUrl, string profileUrl)

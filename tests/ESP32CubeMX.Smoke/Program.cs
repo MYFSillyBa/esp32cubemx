@@ -149,7 +149,9 @@ Check(!Errors(zigbeeProject)&&ProjectGenerator.Render(zigbeeProject)["partitions
 byte[] payload=Encoding.UTF8.GetBytes("mock installer");string hash=Convert.ToHexString(SHA256.HashData(payload));
 using(var manager=new UpdateManager(new(0,1,0),Path.Combine(output,"update"),new FakeHttp(payload,hash)))
 {
-    var release=await manager.CheckAsync();Check(release is { HasInstaller:true }&&release.Version==new Version(0,2,0),"dual-source release check");
+    var checkProgress=new RecordingProgress<UpdateCheckProgress>();
+    var release=await manager.CheckAsync(progress:checkProgress);Check(release is { HasInstaller:true }&&release.Version==new Version(0,2,0),"dual-source release check");
+    Check(checkProgress.Items.Select(p=>p.Completed).SequenceEqual([1,2])&&checkProgress.Items.Any(p=>p.Source=="GitHub"&&p.Reachable)&&checkProgress.Items.Any(p=>p.Source=="Gitee"&&!p.Reachable),"real update source progress and fallback");
     string path=await manager.DownloadAsync(release!);Check(UpdateManager.Verify(release!,path),"verified download");
     manager.Schedule(release!);
     Check(manager.Scheduled?.Tag=="v0.2.0","schedule pending update");
@@ -176,6 +178,12 @@ if(args.Contains("--idf-next"))
     ProjectGenerator.Generate(lowPower,directory);
     int exit=await SdkRunner.RunAsync(actualSdk,directory,["build"],Console.WriteLine);
     Check(exit==0,"ESP-IDF C6 LP Core, SDIO, Thread and RTC firmware compile");
+}
+
+sealed class RecordingProgress<T>:IProgress<T>
+{
+    public List<T> Items { get; }=[];
+    public void Report(T value)=>Items.Add(value);
 }
 
 sealed class FakeHttp(byte[] payload,string hash):HttpMessageHandler

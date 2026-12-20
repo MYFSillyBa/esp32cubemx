@@ -12,6 +12,8 @@ public sealed record ReleaseUpdate(string Tag, Version Version, string Notes, bo
     public bool HasInstaller => Size > 0 && Sha256 is not null && Regex.IsMatch(Sha256, "^[a-fA-F0-9]{64}$");
 }
 
+public sealed record UpdateCheckProgress(int Completed,string Source,bool Reachable);
+
 public sealed class UpdateManager : IDisposable
 {
     public const string GitHub = "https://github.com/MYFSillyBa/esp32cubemx";
@@ -67,13 +69,18 @@ public sealed class UpdateManager : IDisposable
         return StartupCheckEnabled||release?.ForceUpdate==true?release:null;
     }
 
-    public async Task<ReleaseUpdate?> CheckAsync(CancellationToken token=default)
+    public async Task<ReleaseUpdate?> CheckAsync(CancellationToken token=default,IProgress<UpdateCheckProgress>? progress=null)
     {
         var mirror=CheckMirror(token);
         var github=CheckGitHub(token);
+        var first=await Task.WhenAny(mirror,github);
+        bool mirrorFirst=ReferenceEquals(first,mirror);
+        if(first.IsCompletedSuccessfully&&!token.IsCancellationRequested)
+            progress?.Report(new(1,mirrorFirst?"Gitee":"GitHub",!first.Result.Failed));
         await Task.WhenAll(mirror,github);
         var m=await mirror;var g=await github;
         token.ThrowIfCancellationRequested();
+        progress?.Report(new(2,mirrorFirst?"GitHub":"Gitee",!(mirrorFirst?g:m).Failed));
         if(m.Failed&&g.Failed)throw new IOException("GitHub 与 Gitee 更新服务暂时无法访问。");
         if(m.Release is { HasInstaller:true } mirrored && g.Release is { HasInstaller:true } official &&
            mirrored.Version == official.Version && (!mirrored.Sha256.Equals(official.Sha256,StringComparison.OrdinalIgnoreCase) || mirrored.Size != official.Size))

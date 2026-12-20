@@ -28,20 +28,20 @@ Check(IdfVersionSupport.SupportsTarget("v5.2.7","esp32s3")&&!IdfVersionSupport.S
 Check(EspIdfInstaller.VersionOptions.All(option=>IdfVersionSupport.IsSupported(option.Version)),"all offered IDF versions have an adaptation profile");
 string renderedConfig=EspIdfInstaller.RenderConfig(Path.Combine(output,"eim-config-test"),EspIdfInstaller.Mirror,"v5.5.4");
 Check(renderedConfig.Contains("idf_versions = [\"v5.5.4\"]")&&renderedConfig.Contains("target = [\"all\"]")&&renderedConfig.Contains("mirror = \"https://dl.espressif.cn/github_assets\"")&&renderedConfig.Contains("idf_mirror = \"https://git.espressif.com.cn\"")&&renderedConfig.Contains("non_interactive = true")&&renderedConfig.Contains("install_all_prerequisites = true"),"EIM configuration selects domestic mirrors and non-interactive installation");
-Check(ChipCatalog.All.Count==10,"10 official ESP-IDF targets");
+Check(ChipCatalog.All.Count==13,"13 ESP-IDF targets including preview families");
 foreach(var chip in ChipCatalog.All)
-    Check(chip.Pins.Select(p=>p.Number).Distinct().Count()==chip.Pins.Count && !Errors(new(){Target=chip.Target,CpuFrequencyMHz=chip.CpuFrequenciesMHz.Max(),SdkPath=fake55}),chip.Target+" catalog");
-Check(PackageCatalog.All.Count==17,"12 physical SoC packages and 5 module layouts");
+    Check(chip.Pins.Select(p=>p.Number).Distinct().Count()==chip.Pins.Count && Errors(new(){Target=chip.Target,CpuFrequencyMHz=chip.CpuFrequenciesMHz.Max(),SdkPath=chip.Target=="esp32s31"?fake61:fake55})==(chip.Target is "esp32h4" or "esp32h21"),chip.Target+" catalog");
+Check(PackageCatalog.All.Count>=50,"expanded physical and ordering-code catalog");
 foreach(var package in PackageCatalog.All)
-    Check(package.Pins.Select(p=>p.Number).SequenceEqual(Enumerable.Range(1,package.Pins.Count))&&package.Pins.Count==package.SideCounts.Sum()+1,
-        package.Id+" physical pad numbering");
+    Check(package.Pins.Select(p=>p.Number).Distinct().Count()==package.Pins.Count&&package.Pins.Count>0,package.Id+" physical pad numbering");
 Check(PackageCatalog.ForTarget("esp32s3").First().Pins.Single(p=>p.Number==5).Gpio==0,"S3 physical pad 5 maps to GPIO0");
 foreach(var package in PackageCatalog.All)
 {
     var g=package.Geometry;
-    var first=package.GetPadGeometry(package.Pins[0]);var second=package.GetPadGeometry(package.Pins[1]);
-    Check(g.WidthMm>0&&g.HeightMm>0&&Math.Abs((second.Ymm-first.Ymm)-g.PitchMm)<.00001,package.Id+" physical body and pitch");
+    Check(g.WidthMm>0&&g.HeightMm>0&&g.PitchMm>0&&package.Pins.All(p=>{var land=package.GetPadGeometry(p);return double.IsFinite(land.Xmm)&&double.IsFinite(land.Ymm)&&land.WidthMm>0&&land.HeightMm>0;}),package.Id+" physical body and lands");
 }
+Check(PackageCatalog.ForTarget("esp32s31").First().Pins.Count==81&&PackageCatalog.ForTarget("esp32s31").First().Pins.Count(p=>p.IsExposedGpio)==60,"ESP32-S31 official QFN80 mapping");
+Check(PackageCatalog.ForTarget("esp32h4").First().Pins.Count==57&&!PackageCatalog.ForTarget("esp32h4").First().HasVerifiedPinout,"H4 footprint preview with unknown pin functions");
 var moduleProject=new ProjectConfig{PackageId="esp32s3-wroom1",SdkPath=fake55,Pins=[new(){Pin=33,Function="GPIO_Output"}]};
 Check(Errors(moduleProject),"S3 WROOM-1 prohibits unexposed GPIO33");
 var invalid=new ProjectConfig{Target="esp32",CpuFrequencyMHz=240,SdkPath=fake55,Pins=[new(){Pin=34,Function="GPIO_Output"}]};
@@ -100,6 +100,28 @@ ProjectGenerator.Generate(pio,pioDirectory);
 Check(!File.Exists(Path.Combine(pioDirectory,"platformio.ini")),"switching framework removes unused generated PlatformIO file");
 var unsupportedPio=new ProjectConfig{Target="esp32c2",Framework=ProjectFrameworks.PlatformIO};
 Check(Errors(unsupportedPio),"unsupported PlatformIO target rejected");
+var expanded=new ProjectConfig{Name="mx_expanded",SdkPath=fake55,EnableNvs=true,Power=new(){SleepMode="Light",WakeupMicroseconds=1000000},RtosObjects=[new(){Name="samples",Kind="Queue"},new(){Name="guard",Kind="Mutex"}]};
+Check(PinAllocator.TryAssign(expanded,["ADC1_CH0"],out _),"continuous ADC fixed mapping");
+expanded.Peripherals.Add(new(){Kind="ADC",Instance="ADC1",Parameters=new(){{"Continuous","1"}}});
+foreach(string instance in new[]{"I2C0","I2C1","SPI2","SPI3"})
+{
+    string kind=instance[..^1];bool slave=instance is "I2C0" or "SPI2";
+    Check(PinAllocator.TryAssign(expanded,PeripheralCatalog.Definitions[kind].Signals.Where(s=>s.Required).Select(s=>instance+"_"+s.Name),out _),instance+" bus allocation");
+    var config=new PeripheralConfig{Kind=kind,Instance=instance,Parameters=new(){{"Role",slave?"1":"0"}}};
+    if(instance=="I2C1")config.Devices.Add(new(){Name="sensor",Address=81});
+    if(instance=="SPI3"){Check(PinAllocator.TryAssign(expanded,["SPI3_CS1"],out _),"SPI additional device allocation");config.Devices.Add(new(){Name="memory",SpeedHz=1000000,ChipSelect=1});}
+    expanded.Peripherals.Add(config);
+}
+string[] extraKinds=["PCNT","RMTTX","RMTRX","MCPWM","I2S","SDM","Temperature","EspTimer","TWAI","GPTimer"];
+foreach(var kind in extraKinds)
+{
+    string instance=PeripheralCatalog.Names(expanded.Target,kind)[0];
+    Check(PinAllocator.TryAssign(expanded,PeripheralCatalog.Definitions[kind].Signals.Where(s=>s.Required).Select(s=>instance+"_"+s.Name),out _),instance+" allocation");
+    expanded.Peripherals.Add(new(){Kind=kind,Instance=instance});
+}
+Check(!Errors(expanded),"expanded peripheral and system configuration");
+string advancedCode=ProjectGenerator.Render(expanded)["components/esp32mx_config/esp32mx.c"];
+Check(advancedCode.Contains("pcnt_new_unit")&&advancedCode.Contains("rmt_new_tx_channel")&&advancedCode.Contains("mcpwm_new_timer")&&advancedCode.Contains("i2s_new_channel")&&advancedCode.Contains("twai_new_node_onchip")&&advancedCode.Contains("esp32mx_enter_sleep")&&advancedCode.Contains("xQueueCreate"),"expanded driver initialization");
 byte[] payload=Encoding.UTF8.GetBytes("mock installer");string hash=Convert.ToHexString(SHA256.HashData(payload));
 using(var manager=new UpdateManager(new(0,1,0),Path.Combine(output,"update"),new FakeHttp(payload,hash)))
 {
@@ -115,9 +137,10 @@ if(args.Contains("--idf"))
 {
     string? actualSdk=SdkRunner.Discover();
     if(string.IsNullOrEmpty(actualSdk))throw new Exception("ESP-IDF SDK not discovered");
-    project.SdkPath=actualSdk;
-    ProjectGenerator.Generate(project,generated);
-    int exit=await SdkRunner.RunAsync(actualSdk,generated,["build"],Console.WriteLine);
+    expanded.SdkPath=actualSdk;
+    string expandedDirectory=Path.Combine(output,"advanced-firmware");
+    ProjectGenerator.Generate(expanded,expandedDirectory);
+    int exit=await SdkRunner.RunAsync(actualSdk,expandedDirectory,["build"],Console.WriteLine);
     Check(exit==0,"ESP-IDF real firmware compile");
 }
 

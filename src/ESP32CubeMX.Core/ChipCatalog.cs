@@ -10,7 +10,7 @@ public sealed record ChipDefinition(string Target, string Name, string Descripti
 public static class ChipCatalog
 {
     // ESP-IDF 5.5.4 soc_caps.h, adc_channel.h, Kconfig.cpu; GPIO restrictions from the respective programming guides.
-    public static IReadOnlyList<ChipDefinition> All { get; } =
+    private static IReadOnlyList<ChipDefinition> Series { get; } =
     [
         Build("esp32", "ESP32", "Xtensa · Wi-Fi / BT Classic / BLE", 40, [20,24,28,29,30,31], [34,35,36,37,38,39],
             [6,7,8,9,10,11,16,17], [0,2,5,12,15], [], [36,37,38,39,32,33,34,35], [4,0,2,15,13,12,14,27,25,26], 3,2,2,8,[80,160,240],2,true,true),
@@ -22,8 +22,59 @@ public static class ChipCatalog
         Build("esp32c6", "ESP32-C6", "RISC-V · Wi-Fi 6 / BLE / 802.15.4",31,[],[],Span(24,30),[4,5,8,9,15],[12,13],Span(0,6),[],2,1,1,6,[80,120,160],1,true,true),
         Build("esp32c61", "ESP32-C61", "RISC-V · Wi-Fi 6 / BLE",30,[],[],[14,15,16,17,19,20,21],[7,8,9],[12,13],[1,3,4,5],[],3,1,1,6,[80,160],1,true,true),
         Build("esp32h2", "ESP32-H2", "RISC-V · BLE / 802.15.4",28,[],[],Span(15,21),[2,3,8,9,25],[26,27],Span(1,5),[],2,2,1,6,[48,64,96],1,false,true),
-        Build("esp32p4", "ESP32-P4", "RISC-V 双核 · 高性能多媒体",55,[],[],[],Span(34,38),[],Span(16,23),Span(49,54),5,2,2,8,[400],2,false,false)
+        Build("esp32p4", "ESP32-P4", "RISC-V 双核 · 高性能多媒体",55,[],[],[],Span(34,38),[],Span(16,23),Span(49,54),5,2,2,8,[400],2,false,false),
+        Build("esp32s31", "ESP32-S31", "RISC-V 双核 · Wi-Fi 6 / BT / 802.15.4",62,[29,41],[],[26,27,28,30,31,32],[36,37,60,61],[],[],[],0,0,0,0,[320],2,true,true),
+        Build("esp32h4", "ESP32-H4", "RISC-V 双核 · BLE / 802.15.4 · SDK 预览",40,[],[],[],[13,14],[],[],[],0,0,0,0,[96],2,false,true),
+        Build("esp32h21", "ESP32-H21", "RISC-V · BLE / 802.15.4 · SDK 预览",26,[],[],[],[],[],[],[],0,0,0,0,[96],1,false,true)
     ];
+
+    public static IReadOnlyList<ChipDefinition> All { get; } = Series.Select(Enrich).ToArray();
+
+    private static ChipDefinition Enrich(ChipDefinition seed)
+    {
+        var hardware = HardwareDatabase.Get(seed.Target);
+        var instances = PeripheralCatalog.Instances(seed.Target);
+        var peripherals = new List<string> { "GPIO", "FreeRTOS" };
+        foreach (var kind in instances.Keys) peripherals.AddRange(PeripheralCatalog.Names(seed.Target,kind));
+        var pins = new List<PinDefinition>();
+        foreach (int number in hardware.Pins)
+        {
+            var original = seed.Pins.FirstOrDefault(p=>p.Number==number);
+            bool output = !hardware.InputOnly.Contains(number);
+            bool pull = original?.HasPull ?? true;
+            bool reserved = original?.Reserved == true;
+            if(seed.Target=="esp32" && number is 16 or 17) reserved=false;
+            var functions = new List<string>{"GPIO_Input","GPIO_Interrupt"};
+            if(output)functions.AddRange(["GPIO_Output","GPIO_OpenDrain","GPIO_InputOutput"]);
+            foreach(var kind in instances.Keys)
+            {
+                var definition=PeripheralCatalog.Definitions[kind];
+                if(!definition.CanGenerate || kind is "ADC" or "DAC" or "Touch")continue;
+                if(kind=="LCD"&&!hardware.Supports("LCD_RGB"))continue;
+                if(kind=="SDMMC"&&seed.Target!="esp32"&&hardware.Count("SDMMC_USE_GPIO_MATRIX")==0)continue;
+                foreach(var instance in PeripheralCatalog.Names(seed.Target,kind))
+                    foreach(var signal in definition.Signals.Where(s=>!s.Output||output))
+                    {
+                        if(kind=="SDMMC"&&seed.Target=="esp32"&&signal.Name is not ("CD" or "WP"))
+                        {
+                            int fixedGpio=signal.Name switch {"CLK"=>14,"CMD"=>15,"D0"=>2,"D1"=>4,"D2"=>12,"D3"=>13,_=>-1};
+                            if(number!=fixedGpio)continue;
+                        }
+                        if(kind=="PARLIO"&&signal.Name.StartsWith("D")&&int.TryParse(signal.Name[1..],out int busIndex)&&busIndex>=hardware.Count("PARLIO_TX_UNIT_MAX_DATA_WIDTH"))continue;
+                        functions.Add(instance+"_"+signal.Name);
+                    }
+            }
+            foreach(var adc in hardware.Adc.Where(a=>a.Gpio==number))functions.Add($"ADC{adc.Unit}_CH{adc.Channel}");
+            foreach(var touch in hardware.Touch.Where(a=>a.Gpio==number))functions.Add($"Touch0_CH{touch.Channel}");
+            if(seed.Target=="esp32" && number is 25 or 26)functions.Add($"DAC{number-24}_OUT");
+            if(seed.Target=="esp32s2" && number is 17 or 18)functions.Add($"DAC{number-16}_OUT");
+            string note=original?.Note??"";
+            if(seed.Target=="esp32" && number is 16 or 17)note="部分 PSRAM 型号占用";
+            pins.Add(new(number,$"GPIO{number}",true,output,pull,reserved,note,reserved?[]:functions.Distinct().ToArray()));
+        }
+        return seed with {Pins=pins,Peripherals=peripherals,CoreCount=Math.Max(1,hardware.Count("CPU_CORES_NUM")),
+            Documentation=$"https://docs.espressif.com/projects/esp-idf/en/{(hardware.Source=="v6.1.1"?"v6.1.1":"v5.5.4")}/{seed.Target}/api-reference/peripherals/index.html"};
+    }
 
     public static ChipDefinition Get(string target) => All.FirstOrDefault(chip => chip.Target == target)
         ?? throw new ArgumentException($"暂不支持芯片 {target}。");

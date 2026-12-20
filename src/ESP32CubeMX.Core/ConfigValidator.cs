@@ -11,6 +11,8 @@ public static class ConfigValidator
         void Error(string message) => result.Add(new("错误", message));
         void Warn(string message) => result.Add(new("警告", message));
         var chip = ChipCatalog.Get(project.Target);
+        if(!string.IsNullOrWhiteSpace(project.PackageId)&&!PackageCatalog.ForTarget(project.Target).Any(p=>p.Id==project.PackageId))Error("指定封装不属于当前芯片。");
+        if(!PackageCatalog.ForProject(project).HasVerifiedPinout) Error("所选芯片尚缺经过核实的物理引脚功能资料。");
         if (!Regex.IsMatch(project.Name, @"^[A-Za-z][A-Za-z0-9_\-]{0,63}$")) Error("工程名应以英文字母开头，只含字母、数字、_ 或 -。");
         if (!ProjectFrameworks.IsKnown(project.Framework)) Error("开发框架必须是 ESP-IDF 或 PlatformIO。");
         else if (project.Framework == ProjectFrameworks.PlatformIO && !ProjectFrameworks.SupportsPlatformIO(project.Target))
@@ -18,6 +20,8 @@ public static class ConfigValidator
         else if (!IdfVersionSupport.TryResolve(project, out _, out string versionError)) Error(versionError);
         if (!chip.CpuFrequenciesMHz.Contains(project.CpuFrequencyMHz)) Error("CPU 频率不受该目标支持。");
         if (project.FlashSizeMb is not (2 or 4 or 8 or 16 or 32)) Error("Flash 容量必须为 2、4、8、16 或 32 MB。");
+        var package=PackageCatalog.ForProject(project);
+        if(package.IntegratedFlashMb>0&&project.FlashSizeMb!=package.IntegratedFlashMb)Error($"{package.Name} 内置 {package.IntegratedFlashMb} MB Flash。");
         if (project.EnableWifi && !chip.Wifi) Error("当前芯片没有原生 Wi-Fi。");
         if (project.EnableBluetooth && !chip.Bluetooth) Error("当前芯片没有原生蓝牙。");
         if (project.Peripherals.Select(p => p.Instance).Distinct().Count() != project.Peripherals.Count) Error("外设实例配置重复。");
@@ -31,8 +35,10 @@ public static class ConfigValidator
             if (definition.Reserved || IsMemoryReserved(project, pin.Pin)) { Error($"GPIO{pin.Pin} 被 Flash/PSRAM 保留。"); continue; }
             if (!definition.Functions.Contains(pin.Function)) Error($"GPIO{pin.Pin} 不支持 {pin.Function}。");
             if (pin.PullUp && pin.PullDown) Error($"GPIO{pin.Pin} 不能同时启用上下拉。");
+            if(pin.DriveStrength is < -1 or > 3)Error($"GPIO{pin.Pin} 驱动强度无效。");
+            if(pin.InterruptMode is not ("Both" or "Rising" or "Falling" or "Low" or "High"))Error($"GPIO{pin.Pin} 中断触发类型无效。");
             if (!definition.HasPull && (pin.PullUp || pin.PullDown)) Error($"GPIO{pin.Pin} 没有内部上下拉。");
-            if (pin.Function.StartsWith("ADC") && (pin.PullUp || pin.PullDown)) Error($"GPIO{pin.Pin} 的模拟采样不应启用内部上下拉。");
+            if ((pin.Function.StartsWith("ADC")||pin.Function.StartsWith("DAC")||pin.Function.StartsWith("Touch")) && (pin.PullUp || pin.PullDown)) Error($"GPIO{pin.Pin} 的模拟功能不应启用内部上下拉。");
             if (definition.Note.Contains("启动")) Warn($"GPIO{pin.Pin} 是启动采样引脚，请检查外部上电电平。");
             if (definition.Note.Contains("USB")) Warn($"GPIO{pin.Pin} 复用会影响 USB 功能。");
             if (pin.Function.StartsWith("UART0_")) Warn("UART0 可能与默认日志串口共用，请核对控制台设置。");
@@ -47,6 +53,13 @@ public static class ConfigValidator
                 Error($"外设实例名 {peripheral.Instance} 与类型 {peripheral.Kind} 不匹配。");
                 continue;
             }
+            if(!PeripheralCatalog.Definitions.TryGetValue(peripheral.Kind,out var schema) || !PeripheralCatalog.IsAvailable(project.Target,peripheral.Kind,peripheral.Instance))
+            {
+                Error($"当前芯片不支持 {peripheral.Instance}。");
+                continue;
+            }
+            if(IdfVersionSupport.TryResolve(project,out var sdk,out _) && !PeripheralCatalog.CanGenerate(project.Target,peripheral.Kind,sdk)) Error($"{peripheral.Instance} 的当前 SDK 生成适配尚未开放。");
+            foreach(var parameter in schema.Parameters) CheckNumber(peripheral,parameter.Key,parameter.Default,parameter.Minimum,parameter.Maximum,Error);
             var signals = project.Pins.Where(p => p.Function.StartsWith(peripheral.Instance + "_")).Select(p => p.Function[(peripheral.Instance.Length + 1)..]).ToHashSet();
             bool Has(string name) => signals.Contains(name);
             switch (peripheral.Kind)
@@ -63,32 +76,91 @@ public static class ConfigValidator
                     if (!chip.Peripherals.Contains(peripheral.Instance) || !Has("SDA") || !Has("SCL")) Error($"{peripheral.Instance} 需要 SDA 和 SCL。");
                     CheckNumber(peripheral, "SpeedHz", 100000, 10000, 400000, Error);
                     CheckNumber(peripheral, "DeviceAddress", 80, 8, 119, Error);
+                    if(Number(peripheral,"Role",0)==1 && (!HardwareDatabase.Get(project.Target).Supports("I2C")||HardwareDatabase.Get(project.Target).Count("I2C_SUPPORT_SLAVE")==0||!IdfVersionSupport.TryResolve(project,out var i2cProfile,out _)||i2cProfile.Numeric<new Version(5,5)))Error($"{peripheral.Instance} 的从机模式需要支持该模式的芯片和 ESP-IDF 5.5 或更高版本。");
                     break;
                 case "SPI":
                     if (!chip.Peripherals.Contains(peripheral.Instance) || !Has("SCLK") || (!Has("MOSI") && !Has("MISO"))) Error($"{peripheral.Instance} 需要 SCLK 及 MOSI 或 MISO。");
                     CheckNumber(peripheral, "ClockHz", 1000000, 1000, 40000000, Error);
                     CheckNumber(peripheral, "Mode", 0, 0, 3, Error);
+                    if(Number(peripheral,"Role",0)==1)
+                    {
+                        var miso=project.Pins.FirstOrDefault(p=>p.Function==peripheral.Instance+"_MISO");
+                        if(miso is not null&&!chip.Pins.Any(p=>p.Number==miso.Pin&&p.CanOutput))Error($"{peripheral.Instance} 从机 MISO 需要可输出 GPIO。");
+                        if(!Has("CS"))Error($"{peripheral.Instance} 从机需要片选引脚。");
+                    }
                     break;
                 case "ADC":
                     if (!Regex.IsMatch(peripheral.Instance, @"^ADC[12]$") || !signals.Any(s => Regex.IsMatch(s, @"^CH\d+$"))) Error($"{peripheral.Instance} 需要 ADC 通道。");
+                    if(Number(peripheral,"Continuous",0)==1)
+                    {
+                        var hardware=HardwareDatabase.Get(project.Target);
+                        if(!hardware.Supports("ADC_DMA")||peripheral.Instance!="ADC1")Error("当前连续采样适配需要支持 ADC DMA 的 ADC1。");
+                        int rate=Number(peripheral,"SampleRate",20000), minimum=hardware.Count("ADC_SAMPLE_FREQ_THRES_LOW"),maximum=hardware.Count("ADC_SAMPLE_FREQ_THRES_HIGH");
+                        if((minimum>0&&rate<minimum)||(maximum>0&&rate>maximum))Error($"{peripheral.Instance} 连续采样频率超出硬件范围。");
+                    }
                     break;
                 case "LEDC":
                     if (!Has("PWM")) Error($"{peripheral.Instance} 需要 PWM 输出引脚。");
                     CheckNumber(peripheral, "FrequencyHz", 1000, 1, 20000000, Error);
-                    CheckNumber(peripheral, "ResolutionBits", 10, 1, 14, Error);
+                    CheckNumber(peripheral, "ResolutionBits", 10, 1, Math.Max(1,HardwareDatabase.Get(project.Target).Count("LEDC_TIMER_BIT_WIDTH")), Error);
                     CheckNumber(peripheral, "DutyPercent", 50, 0, 100, Error);
-                    if (Number(peripheral, "FrequencyHz", 1000) * Math.Pow(2, Number(peripheral, "ResolutionBits", 10)) > 40000000) Error($"{peripheral.Instance} 的频率与分辨率组合过高。");
+                    if (Number(peripheral, "FrequencyHz", 1000) * Math.Pow(2, Number(peripheral, "ResolutionBits", 10)) > 80000000) Error($"{peripheral.Instance} 的频率与分辨率组合过高。");
                     break;
                 case "GPTimer":
-                    if (!Regex.IsMatch(peripheral.Instance, @"^GPTimer[01]$")) Error("首版支持 GPTimer0 和 GPTimer1。");
                     CheckNumber(peripheral, "ResolutionHz", 1000000, 1000, 40000000, Error);
                     CheckNumber(peripheral, "PeriodUs", 1000000, 100, 1000000000, Error);
                     break;
-                default: Error($"未知外设类型 {peripheral.Kind}。"); break;
+                case "I2S":
+                    if(Number(peripheral,"Bits",16) is not (16 or 24 or 32)) Error("I2S 位宽应为 16、24 或 32。");
+                    if(!Has("BCLK")||!Has("WS"))Error("I2S 需要 BCLK 与 WS。");
+                    int direction=Number(peripheral,"Direction",0);
+                    if(direction!=1&&!Has("DOUT"))Error("I2S 发送模式需要 DOUT。");
+                    if(direction!=0&&!Has("DIN"))Error("I2S 接收模式需要 DIN。");
+                    break;
+                default:
+                    foreach(var signal in schema.Signals.Where(s=>s.Required))if(!Has(signal.Name))Error($"{peripheral.Instance} 缺少 {signal.Name} 引脚。");
+                    if(!schema.CanGenerate) Error($"{peripheral.Instance} 尚无代码生成适配。");
+                    break;
+            }
+            if(peripheral.Kind=="Temperature" && Number(peripheral,"Minimum",-10)>=Number(peripheral,"Maximum",80))Error("温度范围下限必须小于上限。");
+            if(peripheral.Kind=="UART" && Number(peripheral,"Rs485",0)==1 && !Has("RTS"))Error($"{peripheral.Instance} RS485 需要 RTS。");
+            if(peripheral.Kind=="TWAI" && Number(peripheral,"BitRate",500) is not (25 or 50 or 100 or 125 or 250 or 500 or 800 or 1000))Error("TWAI 比特率不在可用列表中。");
+            if(peripheral.Kind=="TWAI"&&Number(peripheral,"DataRate",0)>0&&(!HardwareDatabase.Get(project.Target).Supports("TWAI_FD")||Number(peripheral,"DataRate",0)<Number(peripheral,"BitRate",500)))Error("当前芯片不支持此 CAN FD 数据速率。");
+            if(peripheral.Kind=="USBSerialJTAG"&&project.Pins.Any(p=>chip.Pins.Any(pin=>pin.Number==p.Pin&&pin.Note.Contains("USB"))))Error("USB Serial/JTAG 与当前 GPIO 配置冲突。");
+            if(peripheral.Kind=="USB"&&project.Pins.Any(p=>chip.Pins.Any(pin=>pin.Number==p.Pin&&pin.Note.Contains("USB"))))Error("USB Host 与当前 GPIO 配置冲突。");
+            if(peripheral.Kind=="USB"&&project.Target=="esp32s3"&&EffectivePeripherals(project).Any(p=>p.Kind=="USBSerialJTAG"))Error("ESP32-S3 USB Host 和 USB Serial/JTAG 共用内部 PHY。");
+            if(peripheral.Kind=="Touch"&&!signals.Any(s=>s.StartsWith("CH")))Error("触摸传感器至少需要一个有效通道。");
+            if(peripheral.Kind=="LCD"&&Number(peripheral,"Psram",0)==1&&!project.EnablePsram)Error("RGB LCD 使用 PSRAM 帧缓冲需要启用 PSRAM。");
+            if(peripheral.Kind=="MCPWM"&&Number(peripheral,"Complementary",0)==1)
+            {
+                if(!Has("PWM_B"))Error("互补 PWM 需要 PWM_B 引脚。");
+                double period=1000000.0/Math.Max(1,Number(peripheral,"FrequencyHz",1000)),duty=Number(peripheral,"DutyPercent",50)/100.0;
+                if(Number(peripheral,"DeadTimeTicks",1)>=period*Math.Min(duty,1-duty))Error("MCPWM 死区时间超过有效脉宽。");
+            }
+            if(peripheral.Kind is "PARLIO" or "SDMMC")
+            {
+                int width=Number(peripheral,"Width",1),max=peripheral.Kind=="SDMMC"?4:HardwareDatabase.Get(project.Target).Count("PARLIO_TX_UNIT_MAX_DATA_WIDTH");
+                if(width>max||width is not (1 or 2 or 4 or 8 or 16)||peripheral.Kind=="SDMMC"&&width==2)Error($"{peripheral.Instance} 数据总线宽度不支持。");
+                else for(int bit=0;bit<width;bit++)if(!Has("D"+bit))Error($"{peripheral.Instance} 缺少 D{bit} 信号。");
+            }
+            if(peripheral.Devices.Count>0)
+            {
+                if(peripheral.Kind is not ("I2C" or "SPI")||Number(peripheral,"Role",0)!=0)Error("总线设备列表仅适用于 I2C/SPI 主机模式。");
+                if(peripheral.Devices.Select(d=>d.Name).Distinct().Count()!=peripheral.Devices.Count)Error($"{peripheral.Instance} 设备名称重复。");
+                foreach(var device in peripheral.Devices)
+                {
+                    if(!Regex.IsMatch(device.Name,@"^[A-Za-z_][A-Za-z0-9_]{0,30}$")||device.SpeedHz<1000)Error($"{peripheral.Instance} 总线设备参数无效。");
+                    if(peripheral.Kind=="I2C" && (device.Address<(device.TenBitAddress?0:8)||device.Address>(device.TenBitAddress?1023:119)||device.SpeedHz>400000||device.TenBitAddress&&HardwareDatabase.Get(project.Target).Count("I2C_SUPPORT_10BIT_ADDR")==0))Error($"{device.Name} I2C 地址或速度无效。");
+                    if(peripheral.Kind=="SPI" && (device.SpeedHz>40000000||device.Mode is <0 or >3||device.ChipSelect<1||device.ChipSelect>3||device.ChipSelect>=HardwareDatabase.Get(project.Target).Count("SPI_MAX_CS_NUM")||!Has("CS"+device.ChipSelect)))Error($"{device.Name} SPI 参数或片选信号无效。");
+                }
+                if(peripheral.Kind=="I2C"&&(peripheral.Devices.Any(d=>!d.TenBitAddress&&d.Address==Number(peripheral,"DeviceAddress",80))||peripheral.Devices.Select(d=>(d.Address,d.TenBitAddress)).Distinct().Count()!=peripheral.Devices.Count))Error($"{peripheral.Instance} I2C 地址冲突。");
+                if(peripheral.Kind=="SPI"&&peripheral.Devices.Select(d=>d.ChipSelect).Distinct().Count()!=peripheral.Devices.Count)Error($"{peripheral.Instance} SPI 片选冲突。");
             }
         }
-        foreach (var pair in EffectivePeripherals(project).Where(p => p.Kind == "LEDC" && p.Instance.StartsWith("LEDC") && int.TryParse(p.Instance[4..], out _)).GroupBy(p => int.Parse(p.Instance[4..]) / 2))
-            if (pair.Select(p => (Number(p,"FrequencyHz",1000), Number(p,"ResolutionBits",10))).Distinct().Count() > 1) Error($"LEDC 定时器 {pair.Key} 的两个通道必须有相同频率及分辨率。");
+        foreach (var pair in EffectivePeripherals(project).Where(p => p.Kind == "LEDC" && p.Instance.StartsWith("LEDC") && int.TryParse(p.Instance[4..], out _)).GroupBy(LedcTimer))
+            if (pair.Select(p => (Number(p,"FrequencyHz",1000), Number(p,"ResolutionBits",10))).Distinct().Count() > 1) Error($"LEDC 定时器 {pair.Key} 的通道必须有相同频率及分辨率。");
+        int rmtChannels=HardwareDatabase.Get(project.Target).Count("RMT_CHANNELS_PER_GROUP")*HardwareDatabase.Get(project.Target).Count("RMT_GROUPS");
+        if(rmtChannels>0&&EffectivePeripherals(project).Count(p=>p.Kind is "RMTTX" or "RMTRX")>rmtChannels)Error("RMT 发送与接收通道共享硬件资源，当前配置超出总通道数。");
         foreach (var task in project.Tasks)
         {
             if (!Regex.IsMatch(task.Name, @"^[A-Za-z_][A-Za-z0-9_]{0,30}$") || task.Priority is < 0 or > 24 || task.StackSize < 1024 || task.Core < -1 || task.Core >= chip.CoreCount) Error($"FreeRTOS 任务参数无效: {task.Name}。");
@@ -101,15 +173,16 @@ public static class ConfigValidator
                 Error($"Kconfig 参数 {item.Key} 应使用专用配置页面设置。");
         }
         ValidatePartitions(project, Error);
+        SystemConfiguration.Validate(project,Error);
         return result;
     }
 
-    public static int? SuggestPin(ProjectConfig project, string function) => ChipCatalog.Get(project.Target).Pins
-        .Where(p => !p.Reserved && PackageCatalog.IsExposed(project,p.Number) && !IsMemoryReserved(project, p.Number) && p.Functions.Contains(function) && project.Pins.All(a => a.Pin != p.Number))
-        .OrderBy(p => p.Note.Contains("启动") || p.Note.Contains("USB"))
-        .ThenBy(p => p.Number).Select(p => (int?)p.Number).FirstOrDefault();
+    public static int? SuggestPin(ProjectConfig project, string function) => PinAllocator.Candidates(project,function)
+        .Where(pin=>project.Pins.All(a=>a.Pin!=pin)).Select(pin=>(int?)pin).FirstOrDefault();
 
-    public static bool IsMemoryReserved(ProjectConfig project, int pin) => project.Target == "esp32s3" && project.OctalMemory && pin is >= 33 and <= 37;
+    public static bool IsMemoryReserved(ProjectConfig project, int pin) =>
+        (project.Target == "esp32s3" && (project.OctalMemory||PackageCatalog.ForProject(project).OctalMemoryRequired) && pin is >= 33 and <= 37) ||
+        (project.Target=="esp32" && pin is 16 or 17 && PackageCatalog.ForProject(project).Name.Contains("WROVER",StringComparison.OrdinalIgnoreCase));
 
     public static IReadOnlyList<PeripheralConfig> EffectivePeripherals(ProjectConfig project)
     {
@@ -124,6 +197,7 @@ public static class ConfigValidator
     }
 
     public static int Number(PeripheralConfig config, string key, int fallback) => config.Parameters.TryGetValue(key, out string? value) && int.TryParse(value, out int parsed) ? parsed : fallback;
+    public static int LedcTimer(PeripheralConfig p)=>Number(p,"TimerIndex",-1) is int selected&&selected>=0?selected:int.Parse(p.Instance[4..])/2;
 
     private static void CheckNumber(PeripheralConfig config, string key, int fallback, int min, int max, Action<string> error)
     {

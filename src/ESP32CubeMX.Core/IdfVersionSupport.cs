@@ -46,6 +46,7 @@ public static class IdfVersionSupport
     public static IReadOnlyList<string> SupportedTargets(string? version)
     {
         if (!TryParse(version, out Version numeric)) return [];
+        if (numeric >= new Version(6, 1, 1)) return [.. Targets55, "esp32s31"];
         if (numeric.Major == 6 || (numeric.Major == 5 && numeric.Minor >= 5)) return Targets55;
         if (numeric.Major == 5 && numeric.Minor is 3 or 4) return Targets53;
         if (numeric.Major == 5 && numeric.Minor == 2) return Targets52;

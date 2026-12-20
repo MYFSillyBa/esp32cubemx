@@ -2,21 +2,25 @@ using System.Text.RegularExpressions;
 
 namespace ESP32CubeMX.Core;
 
-public sealed record PhysicalPin(int Number, string Name, int? Gpio, string Category, int Side, int Order)
+public sealed record PhysicalPin(int Number, string Name, int? Gpio, string Category, int Side, int Order, PadGeometry? Land = null, IReadOnlyList<PadGeometry>? Lands = null)
 {
     public bool IsExposedGpio => Gpio.HasValue && Category == "GPIO";
 }
 
 public sealed record DevicePackage(string Id, string Target, string Name, string PackageType, int[] SideCounts,
-    IReadOnlyList<PhysicalPin> Pins)
+    IReadOnlyList<PhysicalPin> Pins, PackageGeometry? ImportedGeometry = null, string Documentation = "", string Source = "",
+    int IntegratedFlashMb = 0, int IntegratedPsramMb = 0, bool OctalMemoryRequired = false)
 {
     public bool IsModule => PackageType == "Module";
-    public PackageGeometry Geometry => PackageCatalog.Geometry(Id);
+    public bool HasVerifiedGeometry => PackageType != "未核实";
+    public bool HasVerifiedPinout => Pins.Any(p=>p.IsExposedGpio);
+    public PackageGeometry Geometry => ImportedGeometry ?? PackageCatalog.Geometry(Id);
     public override string ToString() => $"{Name}  ·  {PackageType}";
 
     // The origin is the upper-left of the nominal package body, in millimetres.
     public PadGeometry GetPadGeometry(PhysicalPin pin)
     {
+        if (pin.Land is not null) return pin.Land;
         var g=Geometry;
         if(pin.Side==4)return new(g.WidthMm/2,g.HeightMm/2,g.ExposedPadMm,g.ExposedPadMm);
         double firstX=(g.WidthMm-(SideCounts[pin.Side]-1)*g.PitchMm)/2;
@@ -40,7 +44,7 @@ public static class PackageCatalog
     // Pin names and numbering from Espressif KiCad library d5b68fd and official datasheets.
     // Side order: left top-to-bottom, bottom left-to-right, right bottom-to-top, top right-to-left.
     // A colon identifies a multiplexed GPIO when the dedicated pad name differs.
-    public static IReadOnlyList<DevicePackage> All { get; } =
+    private static IReadOnlyList<DevicePackage> BuiltIn { get; } =
     [
         Q("esp32-qfn48","esp32","ESP32-D0WD-V3",48,
             "VDDA LNA_IN VDD3P3 VDD3P3 SENSOR_VP:36 SENSOR_CAPP:37 SENSOR_CAPN:38 SENSOR_VN:39 CHIP_PU VDET_1:34 VDET_2:35 32K_XP:32 " +
@@ -111,6 +115,46 @@ public static class PackageCatalog
             "GND 3V3 EN GPIO4 GPIO5 GPIO6 GPIO7 GPIO0 GPIO1 GPIO8 GPIO10 GPIO11 GPIO12 GPIO13 " +
             "GPIO9 GPIO18 GPIO19 GPIO20 GPIO21 GPIO22 GPIO23 NC GPIO15 RXD0:17 TXD0:16 GPIO3 GPIO2 GND GND")
     ];
+
+    private static IReadOnlyList<DevicePackage> PackageLayouts { get; } = BuiltIn.Select(ApplyOfficialLands).Concat(HardwareDatabase.Packages
+        .Where(p => !BuiltIn.Any(b => b.Name == p.Name))
+        .Select(p => p with {PackageType = p.Name.Contains("DevKit") ? "Board" : p.PackageType}))
+        .Concat(new[] { Preview("esp32h4","ESP32-H4",56,new(6,6,.35,.65,.18,.075,4.7)),Preview("esp32h21","ESP32-H21",36,new(4,4,.35,.55,.18,.025,2.8)) })
+        .ToArray();
+
+    private static DevicePackage ApplyOfficialLands(DevicePackage package)
+    {
+        string sourceName=package.Name=="ESP32-WROOM-32E"?"ESP32-WROOM-E":package.Name;
+        var imported=HardwareDatabase.Packages.FirstOrDefault(p=>p.Name==sourceName);
+        if(imported is null||imported.Pins.Count!=package.Pins.Count||Math.Abs(imported.Geometry.WidthMm-package.Geometry.WidthMm)>.1||Math.Abs(imported.Geometry.HeightMm-package.Geometry.HeightMm)>.1)return package;
+        return package with {Pins=package.Pins.Select(pin=>
+        {
+            var actual=imported.Pins.FirstOrDefault(p=>p.Number==pin.Number);
+            return actual is null?pin:pin with {Land=actual.Land,Lands=actual.Lands,Side=actual.Side,Order=actual.Order};
+        }).ToArray(),Source=imported.Source};
+    }
+
+    public static IReadOnlyList<DevicePackage> All { get; } = PackageLayouts.Concat(Variants()).ToArray();
+
+    private static IEnumerable<DevicePackage> Variants()
+    {
+        foreach(var variant in HardwareDatabase.Variants)
+        {
+            var package=PackageLayouts.Single(p=>p.Id==variant.Template);
+            yield return package with {Id="part-"+variant.Name.ToLowerInvariant(),Name=variant.Name,ImportedGeometry=package.Geometry,
+                IntegratedFlashMb=variant.IntegratedFlashMb,IntegratedPsramMb=variant.IntegratedPsramMb,
+                OctalMemoryRequired=variant.OctalMemoryRequired,Documentation="https://www.espressif.com/en/products/socs/"};
+        }
+    }
+
+    // Official Espressif PADS ASC land patterns establish dimensions and pad numbering. Pin functions are pending a public datasheet.
+    private static DevicePackage Preview(string target,string model,int count,PackageGeometry geometry)
+    {
+        var pins=Enumerable.Range(1,count).Select(n=>new PhysicalPin(n,"待核实",null,"Unknown",(n-1)/(count/4),(n-1)%(count/4))).ToList();
+        pins.Add(new(count+1,"EP",null,"Unknown",4,0));
+        return new(target+"-pending",target,model,$"QFN{count}",[count/4,count/4,count/4,count/4],pins,geometry,
+            $"https://www.espressif.com/sites/default/files/chips-dxf/{model}_Footprint_0.asc","Espressif PADS ASC");
+    }
 
     public static IReadOnlyList<DevicePackage> ForTarget(string target) => All.Where(p => p.Target == target).ToArray();
     public static DevicePackage ForProject(ProjectConfig project) => ForTarget(project.Target).FirstOrDefault(p=>p.Id==project.PackageId)

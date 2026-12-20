@@ -1,0 +1,27 @@
+using System.Text;
+
+namespace ESP32CubeMX.Core;
+
+public static class ConfigurationReport
+{
+    public static string Render(ProjectConfig project)
+    {
+        var chip=ChipCatalog.Get(project.Target);
+        var package=PackageCatalog.ForProject(project);
+        var soc=HardwareDatabase.Get(project.Target);
+        var text=new StringBuilder($"# {project.Name}\n\n- 芯片：{chip.Name}\n- 封装：{package.Name}\n- CPU：{project.CpuFrequencyMHz} MHz\n- Flash：{project.FlashSizeMb} MB\n- 硬件数据库来源：ESP-IDF {soc.Source}\n- 开发框架：{ProjectFrameworks.DisplayName(project.Framework)}\n\n");
+        text.AppendLine("## 引脚分配\n\n| 焊盘 | 引脚 | 信号 | 标签 |\n|---|---|---|---|");
+        static string Cell(string s)=>s.Replace("|","\\|").Replace("\r"," ").Replace("\n"," ");
+        foreach(var pin in package.Pins)
+        {
+            var assignment=project.Pins.FirstOrDefault(a=>a.Pin==pin.Gpio);
+            text.AppendLine($"| {pin.Number} | {Cell(pin.Name)} | {Cell(assignment?.Function??"—")} | {Cell(assignment?.Label??"")} |");
+        }
+        text.AppendLine("\n## 外设参数\n\n| 外设 | 工作模式 | 参数 |\n|---|---|---|");
+        foreach(var p in ConfigValidator.EffectivePeripherals(project))
+            text.AppendLine($"| {p.Instance} | {PeripheralCatalog.Definitions.GetValueOrDefault(p.Kind)?.Mode??p.Kind} | {Cell(string.Join(", ",p.Parameters.Select(k=>$"{k.Key}={k.Value}")))} |");
+        text.AppendLine("\n## 配置检查\n");
+        foreach(var d in ConfigValidator.Validate(project))text.AppendLine($"- {d.Severity}：{d.Message}");
+        return text.ToString();
+    }
+}

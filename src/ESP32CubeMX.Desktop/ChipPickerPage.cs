@@ -211,7 +211,8 @@ internal sealed class ChipPickerPage : UserControl
         var matches = ChipCatalog.All.Where(chip => query.Length == 0
             || chip.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
             || chip.Target.Contains(query, StringComparison.OrdinalIgnoreCase)
-            || chip.Description.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+            || chip.Description.Contains(query, StringComparison.OrdinalIgnoreCase)
+            || PackageCatalog.ForTarget(chip.Target).Any(p=>p.Name.Contains(query,StringComparison.OrdinalIgnoreCase))).ToArray();
         resultCount.Text = $"{matches.Length} 个芯片";
         if (matches.Length == 0)
         {
@@ -288,7 +289,8 @@ internal sealed class ChipPickerPage : UserControl
     {
         packageList.Children.Clear();
         if (selectedChip is null) return;
-        foreach (DevicePackage package in PackageCatalog.ForTarget(selectedChip.Target))
+        string query=searchBox.Text?.Trim()??"";
+        foreach (DevicePackage package in PackageCatalog.ForTarget(selectedChip.Target).OrderByDescending(p=>query.Length>0&&p.Name.Contains(query,StringComparison.OrdinalIgnoreCase)))
         {
             bool selected = package.Id == selectedPackage;
             var geometry = package.Geometry;
@@ -300,7 +302,7 @@ internal sealed class ChipPickerPage : UserControl
                     new TextBlock { Text = package.Name, FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = Ink },
                     new TextBlock
                     {
-                        Text = $"{package.PackageType} · {package.Pins.Count} 引脚 · {geometry.WidthMm:0.##} × {geometry.HeightMm:0.##} mm",
+                        Text = $"{package.PackageType} · {package.Pins.Count} 引脚 · {geometry.WidthMm:0.##} × {geometry.HeightMm:0.##} mm"+(package.IntegratedFlashMb>0?$" · {package.IntegratedFlashMb} MB Flash":"")+(package.IntegratedPsramMb>0?$" · {package.IntegratedPsramMb} MB PSRAM":""),
                         FontSize = 11.5, Foreground = Muted
                     }
                 }
@@ -383,7 +385,8 @@ internal sealed class ChipPickerPage : UserControl
     private void UpdateStartState()
     {
         bool sdkReady = framework != ProjectFrameworks.EspIdf || SdkIssue() is null;
-        bool ready = selectedChip is not null && selectedPackage is not null && sdkReady;
+        bool preview=selectedChip?.Target is "esp32h4" or "esp32h21";
+        bool ready = selectedChip is not null && selectedPackage is not null && (sdkReady||preview);
         startButton.IsEnabled = ready;
         if (selectedChip is null)
         {
@@ -393,7 +396,8 @@ internal sealed class ChipPickerPage : UserControl
         DevicePackage? package = selectedPackage is null ? null : PackageCatalog.ForTarget(selectedChip.Target).FirstOrDefault(item => item.Id == selectedPackage);
         summary.Text = package is null
             ? $"{selectedChip.Name} · 请选择封装"
-            : !sdkReady
+              : preview ? $"{selectedChip.Name} · 封装预览（引脚功能及 SDK 正式支持待确认）"
+              : !sdkReady
                 ? $"{selectedChip.Name} · {package.Name} · 请先选择兼容的 ESP-IDF 版本"
                 : $"{selectedChip.Name} · {package.Name} · {ProjectFrameworks.DisplayName(framework)}";
     }

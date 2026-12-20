@@ -21,6 +21,7 @@ public sealed class PackageDiagram : Control
     private string search="";
     private double zoom=1, scale=1;
     private double unitsPerMm=1;
+    private double labelSide=186,labelTop=150,labelBottom=158;
     private Point origin;
     private Vector pan;
     private Point? dragStart;
@@ -62,6 +63,11 @@ public sealed class PackageDiagram : Control
                 context.DrawEllipse(GridDot,null,new Point(x,y),.6,.6);
         hits.Clear();
         if(project is null||package is null||Bounds.Width<1||Bounds.Height<1)return;
+        if(!package.HasVerifiedGeometry)
+        {
+            Text(context,"物理封装资料待核实",Bounds.Width/2,Bounds.Height/2-16,16,Muted,true,Align.Center);
+            return;
+        }
 
         int[] sides=package.SideCounts;
         PackageGeometry geometry=package.Geometry;
@@ -69,7 +75,11 @@ public sealed class PackageDiagram : Control
         double bodyWidth=geometry.WidthMm*unitsPerMm;
         double bodyHeight=geometry.HeightMm*unitsPerMm;
         double antennaHeight=geometry.AntennaMm*unitsPerMm;
-        double sideMargin=186,topMargin=package.IsModule?32:150,bottomMargin=sides[1]>0?158:34;
+        int LabelLength(PhysicalPin pin)=>pin.Number.ToString().Length+2+(project.Pins.FirstOrDefault(a=>a.Pin==pin.Gpio) is { } configured?$"IO{pin.Gpio} {configured.Function}".Length:pin.Name.Length);
+        labelSide=Math.Max(186,package.Pins.Where(p=>p.Side is 0 or 2).Select(LabelLength).DefaultIfEmpty(0).Max()*7.2+28);
+        labelTop=sides[3]>0?Math.Max(150,package.Pins.Where(p=>p.Side==3).Select(LabelLength).DefaultIfEmpty(0).Max()*7.2+27):32;
+        labelBottom=sides[1]>0?Math.Max(158,package.Pins.Where(p=>p.Side==1).Select(LabelLength).DefaultIfEmpty(0).Max()*7.2+27):34;
+        double sideMargin=labelSide,topMargin=labelTop,bottomMargin=labelBottom;
         double totalWidth=bodyWidth+sideMargin*2,totalHeight=bodyHeight+topMargin+bottomMargin;
         scale=Math.Min((Bounds.Width-20)/totalWidth,(Bounds.Height-16)/totalHeight)*zoom;
         scale=Math.Max(.1,scale);
@@ -79,12 +89,23 @@ public sealed class PackageDiagram : Control
         DrawBody(context,body,antennaHeight);
         foreach(var pin in package.Pins.Where(p=>p.Side<4))
             DrawPin(context,body,pin);
+        foreach(var pin in package.Pins.Where(p=>p.Side==5))
+        {
+            var assignment=project.Pins.FirstOrDefault(a=>a.Pin==pin.Gpio);
+            foreach(var land in pin.Lands??[package.GetPadGeometry(pin)])
+            {
+                var pad=new Rect(body.X+(land.Xmm-land.WidthMm/2)*unitsPerMm,body.Y+(land.Ymm-land.HeightMm/2)*unitsPerMm,land.WidthMm*unitsPerMm,land.HeightMm*unitsPerMm);
+                context.DrawRectangle(PinColor(pin,assignment,false,false),new Pen(selected?.Number==pin.Number?Selected:Graphite,selected?.Number==pin.Number?2:0.7),pad,1,1);
+                if(pad.Width>14&&pad.Height>12)Text(context,pin.Number.ToString(),pad.Center.X,pad.Center.Y-6,9,Ink,true,Align.Center);
+                hits.Add((pad,pin));
+            }
+        }
         var center=package.Pins.FirstOrDefault(p=>p.Side==4);
         if(center is not null)
         {
             var pad=new Rect(body.Center.X-53,body.Bottom-39,106,24);
             context.DrawRectangle(Brush.Parse("#455D69"),new Pen(Brush.Parse("#81909C"),1),pad,3,3);
-            Text(context,$"EP {center.Number} · GND",pad.Center.X,pad.Top+5,11,Brushes.White,true,Align.Center);
+            Text(context,$"EP {center.Number} · {center.Name}",pad.Center.X,pad.Top+5,11,Brushes.White,true,Align.Center);
             hits.Add((pad,center));
         }
     }
@@ -94,7 +115,7 @@ public sealed class PackageDiagram : Control
         bool module=package!.IsModule;
         ctx.DrawRectangle(Brush.Parse("#D8E0EA"),null,new Rect(body.X+7,body.Y+9,body.Width,body.Height),13,13);
         ctx.DrawRectangle(module?Brush.Parse("#185D56"):Graphite,new Pen(module?Brush.Parse("#0D4942"):Brush.Parse("#152132"),2),body,10,10);
-        if(module)
+        if(module&&antennaHeight>0)
         {
             var antenna=new Rect(body.X+5,body.Y+5,body.Width-10,Math.Max(12,antennaHeight-5));
             ctx.DrawRectangle(Brush.Parse("#246F64"),new Pen(Brush.Parse("#6DACA0"),1),antenna,3,3);
@@ -148,22 +169,22 @@ public sealed class PackageDiagram : Control
         switch(pin.Side)
         {
             case 0:
-                hit=new Rect(body.Left-182,y-10,182+Math.Max(5,pad.Right-body.Left),20);
+                hit=new Rect(body.Left-labelSide+4,y-10,labelSide-4+Math.Max(5,pad.Right-body.Left),20);
                 if(active||hot)ctx.DrawRectangle(Brush.Parse("#DDEFF2"),null,hit,3,3);
                 ctx.DrawRectangle(color,pen,pad,1.5,1.5);Text(ctx,label,pad.Left-6,y-7,labelSize,textColor,active,Align.Right);break;
             case 2:
-                hit=new Rect(pad.Left,y-10,body.Right+182-pad.Left,20);
+                hit=new Rect(pad.Left,y-10,body.Right+labelSide-4-pad.Left,20);
                 if(active||hot)ctx.DrawRectangle(Brush.Parse("#DDEFF2"),null,hit,3,3);
                 ctx.DrawRectangle(color,pen,pad,1.5,1.5);Text(ctx,label,pad.Right+6,y-7,labelSize,textColor,active,Align.Left);break;
             case 1:
-                hit=new Rect(x-10,pad.Top,20,body.Bottom+156-pad.Top);
+                hit=new Rect(x-10,pad.Top,20,body.Bottom+labelBottom-2-pad.Top);
                 if(active||hot)ctx.DrawRectangle(Brush.Parse("#DDEFF2"),null,hit,3,3);
                 ctx.DrawRectangle(color,pen,pad,1.5,1.5);
                 var anchor=new Point(x+6,pad.Bottom+6);
                 using(ctx.PushTransform(Matrix.CreateRotation(Math.PI/2,anchor)))Text(ctx,label,anchor.X,anchor.Y,labelSize,textColor,active,Align.Left);
                 break;
             default:
-                hit=new Rect(x-10,body.Top-148,20,pad.Bottom-body.Top+148);
+                hit=new Rect(x-10,body.Top-labelTop+2,20,pad.Bottom-body.Top+labelTop-2);
                 if(active||hot)ctx.DrawRectangle(Brush.Parse("#DDEFF2"),null,hit,3,3);
                 ctx.DrawRectangle(color,pen,pad,1.5,1.5);
                 var top=new Point(x-6,pad.Top-6);
@@ -179,7 +200,7 @@ public sealed class PackageDiagram : Control
         if(reserved)return Brush.Parse("#B79A70");
         if(pin.Category=="Power")return Brush.Parse("#E9C574");
         if(pin.Category=="RF")return Brush.Parse("#CB8FCA");
-        if(pin.Category is "Enable" or "Dedicated")return Brush.Parse("#8D9AB0");
+        if(pin.Category is "Enable" or "Dedicated" or "Unknown")return Brush.Parse("#8D9AB0");
         if(pin.Category=="NC")return Brush.Parse("#D2D7DD");
         if(assignment is null)return Available;
         if(assignment.Function.StartsWith("ADC"))return Brush.Parse("#9D80D9");

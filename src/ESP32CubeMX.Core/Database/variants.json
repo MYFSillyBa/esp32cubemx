@@ -1,0 +1,247 @@
+[
+  {
+    "template": "esp32-qfn48",
+    "name": "ESP32-D0WD",
+    "integratedFlashMb": 0,
+    "integratedPsramMb": 0,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "esp32-qfn48-6mm",
+    "name": "ESP32-D0WDQ6-V3",
+    "integratedFlashMb": 0,
+    "integratedPsramMb": 0,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "esp32s2-qfn56",
+    "name": "ESP32-S2R2",
+    "integratedFlashMb": 0,
+    "integratedPsramMb": 2,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "esp32s2-qfn56",
+    "name": "ESP32-S2FH4",
+    "integratedFlashMb": 4,
+    "integratedPsramMb": 0,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "esp32s2-qfn56",
+    "name": "ESP32-S2FN4R2",
+    "integratedFlashMb": 4,
+    "integratedPsramMb": 2,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "esp32s3-qfn56",
+    "name": "ESP32-S3R8",
+    "integratedFlashMb": 0,
+    "integratedPsramMb": 8,
+    "octalMemoryRequired": true
+  },
+  {
+    "template": "esp32s3-qfn56",
+    "name": "ESP32-S3FN8",
+    "integratedFlashMb": 8,
+    "integratedPsramMb": 0,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "esp32s3-qfn56",
+    "name": "ESP32-S3FH4R2",
+    "integratedFlashMb": 4,
+    "integratedPsramMb": 2,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "esp32s3-qfn56",
+    "name": "ESP32-S3R16V",
+    "integratedFlashMb": 0,
+    "integratedPsramMb": 16,
+    "octalMemoryRequired": true
+  },
+  {
+    "template": "esp32s3-qfn56",
+    "name": "ESP32-S3RH2",
+    "integratedFlashMb": 0,
+    "integratedPsramMb": 2,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "ki-esp32-s3-pico-1",
+    "name": "ESP32-S3-PICO-1-N8R2",
+    "integratedFlashMb": 8,
+    "integratedPsramMb": 2,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "ki-esp32-s3-pico-1",
+    "name": "ESP32-S3-PICO-1-N8R8",
+    "integratedFlashMb": 8,
+    "integratedPsramMb": 8,
+    "octalMemoryRequired": true
+  },
+  {
+    "template": "esp32c2-qfn24",
+    "name": "ESP8684H2X",
+    "integratedFlashMb": 2,
+    "integratedPsramMb": 0,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "esp32c2-qfn24",
+    "name": "ESP8684H4X",
+    "integratedFlashMb": 4,
+    "integratedPsramMb": 0,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "esp32c3-qfn32",
+    "name": "ESP32-C3FH4",
+    "integratedFlashMb": 4,
+    "integratedPsramMb": 0,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "esp32c3-qfn32",
+    "name": "ESP32-C3FN4",
+    "integratedFlashMb": 4,
+    "integratedPsramMb": 0,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "esp32c3-qfn32",
+    "name": "ESP32-C3FH8X",
+    "integratedFlashMb": 8,
+    "integratedPsramMb": 0,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "esp32c5-qfn48",
+    "name": "ESP32-C5HR2",
+    "integratedFlashMb": 0,
+    "integratedPsramMb": 2,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "esp32c5-qfn48",
+    "name": "ESP32-C5HR8",
+    "integratedFlashMb": 0,
+    "integratedPsramMb": 8,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "esp32c5-qfn48",
+    "name": "ESP32-C5HF4",
+    "integratedFlashMb": 4,
+    "integratedPsramMb": 0,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "esp32c6fh4-qfn32",
+    "name": "ESP32-C6FH8",
+    "integratedFlashMb": 8,
+    "integratedPsramMb": 0,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "esp32c61-qfn40",
+    "name": "ESP32-C61HR2",
+    "integratedFlashMb": 0,
+    "integratedPsramMb": 2,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "esp32c61-qfn40",
+    "name": "ESP32-C61HR8",
+    "integratedFlashMb": 0,
+    "integratedPsramMb": 8,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "esp32c61-qfn40",
+    "name": "ESP32-C61HF4",
+    "integratedFlashMb": 4,
+    "integratedPsramMb": 0,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "esp32h2-qfn32",
+    "name": "ESP32-H2FH2S",
+    "integratedFlashMb": 2,
+    "integratedPsramMb": 0,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "esp32h2-qfn32",
+    "name": "ESP32-H2FH4S",
+    "integratedFlashMb": 4,
+    "integratedPsramMb": 0,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "esp32h4-pending",
+    "name": "ESP32-H4HR2",
+    "integratedFlashMb": 0,
+    "integratedPsramMb": 2,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "esp32h4-pending",
+    "name": "ESP32-H4HF4",
+    "integratedFlashMb": 4,
+    "integratedPsramMb": 0,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "esp32h21-pending",
+    "name": "ESP32-H21HF4",
+    "integratedFlashMb": 4,
+    "integratedPsramMb": 0,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "esp32p4-qfn104",
+    "name": "ESP32-P4NRW16X",
+    "integratedFlashMb": 0,
+    "integratedPsramMb": 16,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "esp32p4-qfn104",
+    "name": "ESP32-P4NRW32X",
+    "integratedFlashMb": 0,
+    "integratedPsramMb": 32,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "ki-esp32-p4",
+    "name": "ESP32-P4NRW16",
+    "integratedFlashMb": 0,
+    "integratedPsramMb": 16,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "ki-esp32-p4",
+    "name": "ESP32-P4NRW32",
+    "integratedFlashMb": 0,
+    "integratedPsramMb": 32,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "ki-esp32-s31",
+    "name": "ESP32-S31NRV16",
+    "integratedFlashMb": 0,
+    "integratedPsramMb": 16,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "ki-esp32-s31",
+    "name": "ESP32-S31NRV32",
+    "integratedFlashMb": 0,
+    "integratedPsramMb": 32,
+    "octalMemoryRequired": false
+  }
+]

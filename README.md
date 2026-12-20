@@ -2,7 +2,16 @@
 
 面向 ESP32 的独立可视化配置工具。C# / .NET 10 + Avalonia 构建桌面界面，生成 ESP-IDF C 工程，也可生成 PlatformIO 工程。
 
-## 当前版本 v0.2.0
+## 当前版本 v0.3.0
+
+- 硬件数据库覆盖 13 个 ESP-IDF SoC 系列，包含 ESP32-S31，以及 ESP32-H4 / H21 预览系列。集成官方 SoC 能力、ADC / Touch 通道、GPIO Matrix、IOMUX 和时钟源定义。
+- 新增 36 套可导入的官方 KiCad 符号与封装配对、35 个具体芯片订货型号及 H4 / H21 官方 QFN 封装预览。型号选择可自动设置已知内置 Flash / PSRAM 容量及 Octal 引脚保护。
+- 新增统一外设配置、引脚匹配算法、全局重新分配、撤销和重做。外设树按芯片硬件和 SDK 支持情况展示。
+- 已开放更多驱动初始化，包括 UART / RS485、I2C / SPI 主从机及多设备、ADC 连续采样和校准、DAC、温度、LEDC、GPTimer、PCNT、RMT、MCPWM、I2S、TWAI、SDMMC、Touch、SDM、PARLIO、GPIO ETM、部分 USB、RGB LCD、PPA、JPEG 及 IEEE 802.15.4。
+- 新增时钟源及资源浏览、电源配置、功耗计算、FreeRTOS 对象、Wi-Fi STA/AP/APSTA、BLE 广播/GATT 和经典蓝牙 SPP 初始配置、组件依赖、OTA 双分区模板、SDK 参数浏览器及工程报告。
+- H4 / H21 的物理引脚功能表尚需官方资料核对，软件开放封装预览。菜单中标记为资料或 SDK 适配待完善的外设仅供查看硬件能力。高级外设和各 SDK 版本仍需进一步实机及固件兼容性验证。
+
+## v0.2.0 功能
 
 - **全新新建流程**：启动先显示欢迎页，可新建工程或打开已有 `.espmx`；新建后依次搜索芯片、选择对应封装、选择本次配置使用的开发框架和 ESP-IDF 版本，再进入配置工作台。工程管理中的“新建”也会回到这个流程。
 - **开发框架可选**：ESP-IDF 与 PlatformIO 二选一；PlatformIO 生成 `platformio.ini`，固定 `platformio/espressif32@6.12.0`（内置 ESP-IDF 5.5.0）。官方平台暂无开发板映射的芯片会禁用 PlatformIO 并说明原因。

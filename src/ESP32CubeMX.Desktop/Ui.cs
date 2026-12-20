@@ -6,13 +6,13 @@ namespace ESP32CubeMX.Desktop;
 
 internal static class Ui
 {
-    public static readonly IBrush Ink = Brush.Parse("#263747");
-    public static readonly IBrush Muted = Brush.Parse("#607484");
-    public static readonly IBrush Accent = Brush.Parse("#22758D");
+    public static readonly IBrush Ink = Brush.Parse("#233442");
+    public static readonly IBrush Muted = Brush.Parse("#526575");
+    public static readonly IBrush Accent = Brush.Parse("#166B85");
     public static readonly IBrush Panel = Brushes.White;
     public static readonly IBrush Edge = Brush.Parse("#D5DDE3");
-    public static readonly IBrush Page = Brush.Parse("#E8EEF1");
-    public static readonly IBrush Subtle = Brush.Parse("#F0F5F7");
+    public static readonly IBrush Page = Brush.Parse("#EAF0F3");
+    public static readonly IBrush Subtle = Brush.Parse("#F3F6F8");
     public static readonly IBrush BrandYellow = Brush.Parse("#F5C542");
     public static readonly IBrush BrandYellowSoft = Brush.Parse("#FFF6DD");
     public static readonly IBrush BrandYellowInk = Brush.Parse("#8A6416");

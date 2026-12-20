@@ -1,0 +1,11 @@
+{
+  "idf": "https://github.com/espressif/esp-idf",
+  "kicad": "https://github.com/espressif/kicad-libraries",
+  "revision": "d5b68fd9269c639b3a60681e00b91df33b4db4a3",
+  "variants": "https://www.espressif.com/en/products/socs/",
+  "previewFootprints": [
+    "https://www.espressif.com/sites/default/files/chips-dxf/ESP32-H4_Footprint_0.asc",
+    "https://www.espressif.com/sites/default/files/chips-dxf/ESP32-H21_Footprint_0.asc"
+  ],
+  "license": "KiCad library data: CC-BY-SA-4.0 with KiCad electronic design exception; ESP-IDF: Apache-2.0 or MIT (see source headers)."
+}

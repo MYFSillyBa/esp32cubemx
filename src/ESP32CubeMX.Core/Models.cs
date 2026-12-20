@@ -14,6 +14,7 @@ public sealed class ProjectConfig
     public int CpuFrequencyMHz { get; set; } = 240;
     public int FlashSizeMb { get; set; } = 4;
     public bool OctalMemory { get; set; }
+    public bool EnablePsram { get; set; }
     public bool EnableWifi { get; set; }
     public bool EnableBluetooth { get; set; }
     public string SdkPath { get; set; } = "";
@@ -21,6 +22,11 @@ public sealed class ProjectConfig
     public List<PeripheralConfig> Peripherals { get; set; } = [];
     public List<PartitionConfig> Partitions { get; set; } = [];
     public List<TaskConfig> Tasks { get; set; } = [];
+    public List<RtosObjectConfig> RtosObjects { get; set; } = [];
+    public List<ComponentDependency> Components { get; set; } = [];
+    public PowerConfig Power { get; set; } = new();
+    public WirelessConfig Wireless { get; set; } = new();
+    public bool EnableNvs { get; set; }
     public Dictionary<string, string> Kconfig { get; set; } = [];
 }
 
@@ -32,6 +38,10 @@ public sealed class PinAssignment
     public bool Locked { get; set; }
     public bool PullUp { get; set; }
     public bool PullDown { get; set; }
+    public bool InitialHigh { get; set; }
+    public int DriveStrength { get; set; } = -1;
+    public string InterruptMode { get; set; } = "Both";
+    public bool Hold { get; set; }
 }
 
 public sealed class PeripheralConfig
@@ -39,6 +49,17 @@ public sealed class PeripheralConfig
     public string Kind { get; set; } = "";
     public string Instance { get; set; } = "";
     public Dictionary<string, string> Parameters { get; set; } = [];
+    public List<BusDeviceConfig> Devices { get; set; } = [];
+}
+
+public sealed class BusDeviceConfig
+{
+    public string Name { get; set; } = "device1";
+    public int Address { get; set; } = 81;
+    public int SpeedHz { get; set; } = 100000;
+    public int Mode { get; set; }
+    public int ChipSelect { get; set; } = 1;
+    public bool TenBitAddress { get; set; }
 }
 
 public sealed class PartitionConfig
@@ -57,6 +78,53 @@ public sealed class TaskConfig
     public int Priority { get; set; } = 5;
     public int StackSize { get; set; } = 4096;
     public int Core { get; set; } = -1;
+}
+
+public sealed class RtosObjectConfig
+{
+    public string Name { get; set; } = "queue0";
+    public string Kind { get; set; } = "Queue";
+    public int Length { get; set; } = 8;
+    public int ItemSize { get; set; } = 4;
+    public int InitialCount { get; set; }
+}
+
+public sealed class ComponentDependency
+{
+    public string Name { get; set; } = "espressif/";
+    public string Version { get; set; } = "*";
+}
+
+public sealed class PowerConfig
+{
+    public bool DynamicFrequency { get; set; }
+    public int MinimumMHz { get; set; } = 80;
+    public bool AutomaticLightSleep { get; set; }
+    public string SleepMode { get; set; } = "None";
+    public long WakeupMicroseconds { get; set; } = 1000000;
+    public int WakeupGpio { get; set; } = -1;
+    public bool WakeOnHigh { get; set; }
+    public double ActiveMa { get; set; } = 100;
+    public double SleepMa { get; set; } = 0.01;
+    public double DutyPercent { get; set; } = 10;
+    public double BatteryMah { get; set; } = 1000;
+}
+
+public sealed class WirelessConfig
+{
+    public string WifiMode { get; set; } = "STA";
+    public string StaSsid { get; set; } = "";
+    public string StaPassword { get; set; } = "";
+    public string ApSsid { get; set; } = "ESP32";
+    public string ApPassword { get; set; } = "";
+    public int ApChannel { get; set; } = 1;
+    public int ApConnections { get; set; } = 4;
+    public string BluetoothMode { get; set; } = "BLE";
+    public string BluetoothName { get; set; } = "ESP32CubeMX";
+    public bool BleAdvertise { get; set; }
+    public bool BleGattService { get; set; }
+    public string BleServiceUuid { get; set; } = "91bcbe00-4a22-4f49-bb30-eaac1091ac01";
+    public string BleCharacteristicUuid { get; set; } = "91bcbe00-4a22-4f49-bb30-eaac1091ac02";
 }
 
 public sealed record Diagnostic(string Severity, string Message);

@@ -109,6 +109,12 @@ public static class SchematicSnapshotReader
                     if (property.Value.ValueKind is JsonValueKind.String or JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False)
                         attributes[property.Name] = property.Value.ValueKind == JsonValueKind.String ? property.Value.GetString() ?? "" : property.Value.GetRawText();
                 }
+            foreach(var (jsonName,attribute) in new[]{("deviceName","DeviceName"),("value","Value"),("description","Description")})
+            {
+                string value=Text(item,jsonName);
+                if(!string.IsNullOrWhiteSpace(value)&&(!attributes.TryGetValue(attribute,out var existing)||string.IsNullOrWhiteSpace(existing)))
+                    attributes[attribute]=value;
+            }
             }
             pins.Sort((left, right) => ComparePinNumbers(left.Number, right.Number));
             components.Add(new(reference, Text(item, "name"), NullIfEmpty(Text(item, "footprint")), pins, attributes));

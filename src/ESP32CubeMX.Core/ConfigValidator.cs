@@ -44,11 +44,24 @@ public static class ConfigValidator
             if (!definition.HasPull && (pin.PullUp || pin.PullDown)) Error($"GPIO{pin.Pin} 没有内部上下拉。");
             if ((pin.Function.StartsWith("ADC")||pin.Function.StartsWith("DAC")||pin.Function.StartsWith("Touch")) && (pin.PullUp || pin.PullDown)) Error($"GPIO{pin.Pin} 的模拟功能不应启用内部上下拉。");
             if (definition.Note.Contains("启动")) Warn($"GPIO{pin.Pin} 是启动采样引脚，请检查外部上电电平。");
-            if (definition.Note.Contains("USB")) Warn($"GPIO{pin.Pin} 复用会影响 USB 功能。");
+            if (definition.Note.Contains("USB")&&!DedicatedPinFunctions.IsUsb(pin.Function)) Warn($"GPIO{pin.Pin} 复用会影响 USB 功能。");
+            if(DedicatedPinFunctions.IsDedicated(pin.Function)&&(pin.PullUp||pin.PullDown))Error($"GPIO{pin.Pin} 的专用硬件功能不支持内部上下拉。");
             if (pin.Function.StartsWith("UART0_")) Warn("UART0 可能与默认日志串口共用，请核对控制台设置。");
             if (project.EnableWifi && pin.Function.StartsWith("ADC2_") && project.Target == "esp32") Warn("ESP32 ADC2 与 Wi-Fi 共用，采样可能被无线通信影响。");
             if (project.Target == "esp32c3" && pin.Function.StartsWith("ADC2_")) Error("ESP32-C3 ADC2 存在硬件限制，首版仅生成 ADC1。");
         }
+
+        bool hasCrystal=project.Pins.Any(p=>DedicatedPinFunctions.IsCrystal(p.Function));
+        if(hasCrystal)
+        {
+            if(!project.Pins.Any(p=>p.Function==DedicatedPinFunctions.CrystalPlus)||!project.Pins.Any(p=>p.Function==DedicatedPinFunctions.CrystalMinus))
+                Error("外部 32.768 kHz 晶振需要同时配置正、负两个引脚。");
+            if(project.Kconfig.Any(p=>p.Key.StartsWith("CONFIG_RTC_CLK_SRC_")&&p.Key!="CONFIG_RTC_CLK_SRC_EXT_CRYS"&&p.Value=="y"))
+                Error("外部 32.768 kHz 晶振与附加 Kconfig 中的 RTC 时钟源冲突。");
+        }
+        if(project.Pins.Any(p=>DedicatedPinFunctions.IsUsb(p.Function))&&
+           (!project.Pins.Any(p=>p.Function==DedicatedPinFunctions.UsbPlus)||!project.Pins.Any(p=>p.Function==DedicatedPinFunctions.UsbMinus)))
+            Error("USB 数据线需要同时配置 D+ 和 D- 两个引脚。");
 
         foreach (var peripheral in EffectivePeripherals(project))
         {
@@ -145,9 +158,9 @@ public static class ConfigValidator
             if(peripheral.Kind=="UART" && Number(peripheral,"Rs485",0)==1 && !Has("RTS"))Error($"{peripheral.Instance} RS485 需要 RTS。");
             if(peripheral.Kind=="TWAI" && Number(peripheral,"BitRate",500) is not (25 or 50 or 100 or 125 or 250 or 500 or 800 or 1000))Error("TWAI 比特率不在可用列表中。");
             if(peripheral.Kind=="TWAI"&&Number(peripheral,"DataRate",0)>0&&(!HardwareDatabase.Get(project.Target).Supports("TWAI_FD")||Number(peripheral,"DataRate",0)<Number(peripheral,"BitRate",500)))Error("当前芯片不支持此 CAN FD 数据速率。");
-            if(peripheral.Kind=="USBSerialJTAG"&&project.Pins.Any(p=>chip.Pins.Any(pin=>pin.Number==p.Pin&&pin.Note.Contains("USB"))))Error("USB Serial/JTAG 与当前 GPIO 配置冲突。");
+            if(peripheral.Kind=="USBSerialJTAG"&&project.Pins.Any(p=>!DedicatedPinFunctions.IsUsb(p.Function)&&chip.Pins.Any(pin=>pin.Number==p.Pin&&pin.Note.Contains("USB"))))Error("USB Serial/JTAG 与当前 GPIO 配置冲突。");
             if(peripheral.Kind=="USB"&&project.Pins.Any(p=>chip.Pins.Any(pin=>pin.Number==p.Pin&&pin.Note.Contains("USB"))))Error("USB Host 与当前 GPIO 配置冲突。");
-            if(peripheral.Kind=="USBDevice"&&project.Pins.Any(p=>chip.Pins.Any(pin=>pin.Number==p.Pin&&pin.Note.Contains("USB"))))Error("USB Device 与当前 GPIO 配置冲突。");
+            if(peripheral.Kind=="USBDevice"&&project.Pins.Any(p=>!DedicatedPinFunctions.IsUsb(p.Function)&&chip.Pins.Any(pin=>pin.Number==p.Pin&&pin.Note.Contains("USB"))))Error("USB Device 与当前 GPIO 配置冲突。");
             if(peripheral.Kind=="H264"&&(Number(peripheral,"QpMin",26)>Number(peripheral,"QpMax",30)||Number(peripheral,"Width",640)%16!=0||Number(peripheral,"Height",480)%16!=0))Error("H.264 硬件编码需要 16 像素对齐的尺寸及有效 QP 范围。");
             if(peripheral.Kind is "LP_UART" or "LP_I2C" && !EffectivePeripherals(project).Any(p=>p.Kind=="ULP"))Error("LP 外设需要启用 ULP / LP Core。");
             if(peripheral.Kind=="ULP"&&Number(peripheral,"ReserveBytes",4096)%4!=0)Error("ULP 内存大小必须为 4 字节倍数。");
@@ -219,8 +232,7 @@ public static class ConfigValidator
         }
         ValidatePartitions(project, Error);
         SystemConfiguration.Validate(project,Error);
-        var dma=ResourceAllocation.GdmaDemand(project);
-        if(dma.MaximumPairs>0&&(dma.Tx>dma.MaximumPairs||dma.Rx>dma.MaximumPairs))Warn($"当前外设预计请求 GDMA TX {dma.Tx} / RX {dma.Rx} 通道，超过硬件最大通道对数量 {dma.MaximumPairs}，请检查驱动资源配置。");
+        result.AddRange(HardwareRuleChecker.Validate(project));
         return result;
     }
 
@@ -234,12 +246,17 @@ public static class ConfigValidator
     public static IReadOnlyList<PeripheralConfig> EffectivePeripherals(ProjectConfig project)
     {
         var result = project.Peripherals.GroupBy(p => p.Instance).Select(g => g.First()).ToDictionary(p => p.Instance);
-        foreach (var assignment in project.Pins.Where(p => !p.Function.StartsWith("GPIO_") && p.Function.Contains('_')))
+        foreach (var assignment in project.Pins.Where(p => !p.Function.StartsWith("GPIO_") && p.Function.Contains('_')&&!DedicatedPinFunctions.IsDedicated(p.Function)))
         {
             var match = Regex.Match(assignment.Function,@"^(.+?\d+)_(.+)$");
             var instance = match.Success?match.Groups[1].Value:assignment.Function.Split('_')[0];
             var kind = Regex.Replace(instance, @"\d+$", "");
             if (!result.ContainsKey(instance)) result.Add(instance, new() { Kind = kind, Instance = instance });
+        }
+        if(project.Pins.Any(p=>DedicatedPinFunctions.IsUsb(p.Function))&&!result.Values.Any(p=>p.Kind is "USB" or "USBDevice" or "USBSerialJTAG"))
+        {
+            string kind=PeripheralCatalog.Names(project.Target,"USBSerialJTAG").Length>0?"USBSerialJTAG":"USBDevice";
+            if(PeripheralCatalog.Names(project.Target,kind).FirstOrDefault() is string instance)result.Add(instance,new(){Kind=kind,Instance=instance});
         }
         return result.Values.OrderBy(p => p.Instance).ToArray();
     }

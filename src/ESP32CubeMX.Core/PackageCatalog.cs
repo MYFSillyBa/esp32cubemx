@@ -9,7 +9,7 @@ public sealed record PhysicalPin(int Number, string Name, int? Gpio, string Cate
 
 public sealed record DevicePackage(string Id, string Target, string Name, string PackageType, int[] SideCounts,
     IReadOnlyList<PhysicalPin> Pins, PackageGeometry? ImportedGeometry = null, string Documentation = "", string Source = "",
-    int IntegratedFlashMb = 0, int IntegratedPsramMb = 0, bool OctalMemoryRequired = false)
+    int IntegratedFlashMb = 0, int IntegratedPsramMb = 0, bool OctalMemoryRequired = false, bool OctalFlashRequired = false)
 {
     public bool IsModule => PackageType == "Module";
     public bool HasVerifiedGeometry => PackageType != "未核实";
@@ -116,11 +116,40 @@ public static class PackageCatalog
             "GPIO9 GPIO18 GPIO19 GPIO20 GPIO21 GPIO22 GPIO23 NC GPIO15 RXD0:17 TXD0:16 GPIO3 GPIO2 GND GND")
     ];
 
-    private static IReadOnlyList<DevicePackage> PackageLayouts { get; } = BuiltIn.Select(ApplyOfficialLands).Concat(HardwareDatabase.Packages
+    private static IReadOnlyList<DevicePackage> PackageLayouts { get; } = BuildPackageLayouts();
+
+    private static IReadOnlyList<DevicePackage> BuildPackageLayouts()
+    {
+        var layouts=BuiltIn.Select(ApplyOfficialLands).Concat(HardwareDatabase.Packages
         .Where(p => !BuiltIn.Any(b => b.Name == p.Name))
         .Select(p => p with {PackageType = p.Name.Contains("DevKit") ? "Board" : p.PackageType}))
         .Concat(new[] { Preview("esp32h4","ESP32-H4",56,new(6,6,.35,.65,.18,.075,4.7)),Preview("esp32h21","ESP32-H21",36,new(4,4,.35,.55,.18,.025,2.8)) })
-        .ToArray();
+        .ToList();
+        // Datasheet v1.8, figures 11-1/11-2: the 1U body is 6.3 mm shorter above the same pad pattern.
+        const string wroomDatasheet="https://www.espressif.com/sites/default/files/documentation/esp32-s3-wroom-1_wroom-1u_datasheet_en.pdf";
+        int index=layouts.FindIndex(p=>p.Id=="esp32s3-wroom1");
+        var wroom=layouts[index] with {Documentation=wroomDatasheet,Source="Espressif ESP32-S3-WROOM-1/1U datasheet v1.8, Fig. 11-1 and ordering tables"};
+        layouts[index]=wroom;
+        PadGeometry Shift(PadGeometry pad)=>pad with {Ymm=pad.Ymm-6.3};
+        layouts.Add(wroom with
+        {
+            Id="esp32s3-wroom1u",Name="ESP32-S3-WROOM-1U",
+            ImportedGeometry=wroom.Geometry with {HeightMm=19.2,AntennaMm=0,FirstSidePinMm=1.19},
+            Pins=wroom.Pins.Select(pin=>pin with
+            {
+                Land=Shift(wroom.GetPadGeometry(pin)),
+                Lands=pin.Lands?.Select(Shift).ToArray()
+            }).ToArray(),
+            Source="Espressif ESP32-S3-WROOM-1/1U datasheet v1.8, Fig. 11-2"
+        });
+        int wroom2Index=layouts.FindIndex(p=>p.Name=="ESP32-S3-WROOM-2");
+        if(wroom2Index>=0)layouts[wroom2Index]=layouts[wroom2Index] with
+        {
+            OctalMemoryRequired=true,OctalFlashRequired=true,
+            Documentation="https://www.espressif.com/sites/default/files/documentation/esp32-s3-wroom-2_datasheet_en.pdf",Source="Espressif ESP32-S3-WROOM-2 datasheet, pinout and ordering tables"
+        };
+        return layouts;
+    }
 
     private static DevicePackage ApplyOfficialLands(DevicePackage package)
     {
@@ -143,7 +172,8 @@ public static class PackageCatalog
             var package=PackageLayouts.Single(p=>p.Id==variant.Template);
             yield return package with {Id="part-"+variant.Name.ToLowerInvariant(),Name=variant.Name,ImportedGeometry=package.Geometry,
                 IntegratedFlashMb=variant.IntegratedFlashMb,IntegratedPsramMb=variant.IntegratedPsramMb,
-                OctalMemoryRequired=variant.OctalMemoryRequired,Documentation="https://www.espressif.com/en/products/socs/"};
+                OctalMemoryRequired=variant.OctalMemoryRequired,OctalFlashRequired=variant.OctalFlashRequired,
+                Documentation=package.IsModule?package.Documentation:"https://www.espressif.com/en/products/socs/"};
         }
     }
 

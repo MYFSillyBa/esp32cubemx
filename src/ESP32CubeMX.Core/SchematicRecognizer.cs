@@ -3,13 +3,12 @@ using System.Text.RegularExpressions;
 namespace ESP32CubeMX.Core;
 
 /// <summary>Local, deterministic recognition of an ESP32 schematic. Does not use AI or any network service.</summary>
-public static class SchematicRecognizer
+public static partial class SchematicRecognizer
 {
     private static readonly Regex UartLabel = new(@"(?:^|[^A-Z0-9])U(?:ART)?[ _-]?(\d*)[ _-]?(TXD?|RXD?)(?:$|[^A-Z0-9])", RegexOptions.Compiled);
     private static readonly Regex I2cLabel = new(@"(?:^|[^A-Z0-9])I2C[ _-]?(\d*)[ _-]?(SDA|SCL)(?:$|[^A-Z0-9])", RegexOptions.Compiled);
     private static readonly Regex I2cPlain = new(@"(?:^|[^A-Z0-9])(SDA|SCL)(?:$|[^A-Z0-9])", RegexOptions.Compiled);
-    private static readonly Regex SpiLabel = new(@"(?:^|[^A-Z0-9])SPI[ _-]?(\d*)[ _-]?(SCLK|SCK|MOSI|MISO|CS|SS|NSS)(?:$|[^A-Z0-9])", RegexOptions.Compiled);
-    private static readonly Regex ReferenceNumber = new(@"\d+$", RegexOptions.Compiled);
+    private static readonly Regex SpiLabel = new(@"(?:^|[^A-Z0-9])SPI[ _-]?(\d*)[ _-]?(SCLK|SCK|MOSI|MISO|CS[0-3]?|SS|NSS)(?:$|[^A-Z0-9])", RegexOptions.Compiled);
 
     public static SchematicRecognitionResult Recognize(SchematicSnapshot snapshot, SchematicControllerCandidate? selected = null)
     {
@@ -35,6 +34,7 @@ public static class SchematicRecognizer
         foreach (SchematicComponent component in snapshot.Components)
         {
             string[] tokens = MatchTokens(component).ToArray();
+            string[] partTokens=new[]{component.Name,component.DeviceName,component.Attributes.GetValueOrDefault("Manufacturer Part",""),component.Attributes.GetValueOrDefault("Part Number","")}.Where(s=>!string.IsNullOrWhiteSpace(s)&&!s.Contains('{')).Select(Normalize).ToArray();
             if (tokens.Length == 0) continue;
             Dictionary<(string Target, string PackageId), (DevicePackage Package, int Score, string Token)> local = [];
             foreach (DevicePackage package in PackageCatalog.All)
@@ -49,7 +49,7 @@ public static class SchematicRecognizer
                     if (score > best) { best = score; matchedToken = token; }
                 }
                 if (best == 0) continue;
-                int scoreWithPins = best + (component.Pins.Count == package.Pins.Count ? 15 : Math.Abs(component.Pins.Count - package.Pins.Count) <= 2 ? 4 : 0);
+                int scoreWithPins = best + (partTokens.Contains(packageName)?40:0) + (component.Pins.Count == package.Pins.Count ? 15 : Math.Abs(component.Pins.Count - package.Pins.Count) <= 2 ? 4 : 0);
                 var key = (package.Target, package.Id);
                 if (!local.TryGetValue(key, out var existing) || scoreWithPins > existing.Score)
                     local[key] = (package, scoreWithPins, matchedToken);
@@ -143,8 +143,6 @@ public static class SchematicRecognizer
                 if (!pinsByNet.TryGetValue(pin.Net, out var list)) pinsByNet[pin.Net] = list = [];
                 list.Add((component, pin));
             }
-        Dictionary<string, List<ConnectedPin>> connectedByNet = connected.Values.GroupBy(c => c.Net, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
         Dictionary<int, SchematicProposal> pins = [];
         HashSet<string> usedInstances = new(StringComparer.OrdinalIgnoreCase);
 
@@ -154,7 +152,7 @@ public static class SchematicRecognizer
             proposals.Add(new()
             {
                 Id = $"peripheral:{instance}", Category = "peripheral", Kind = kind, Instance = instance,
-                Title = title, Detail = detail, Evidence = evidence, Confidence = confidence
+                Title = title, Detail = detail, Evidence = evidence, Confidence = confidence,GroupId=GroupingFor(instance)
             });
         }
 
@@ -176,7 +174,7 @@ public static class SchematicRecognizer
                 return existing.Function == function;
             }
             SchematicConfidence actual = confidence;
-            if (actual == SchematicConfidence.Confirmed && (cp.Definition.Note.Contains("启动") || cp.Definition.Note.Contains("USB")))
+            if (actual == SchematicConfidence.Confirmed && !DedicatedPinFunctions.IsDedicated(function) && (cp.Definition.Note.Contains("启动") || cp.Definition.Note.Contains("USB")))
             {
                 actual = SchematicConfidence.Probable;
                 warnings.Add($"GPIO{cp.Gpio} 是启动采样或 USB 复用引脚，自动建议已降为“推测”，请确认后再应用。");
@@ -185,102 +183,81 @@ public static class SchematicRecognizer
             SchematicProposal proposal = new()
             {
                 Id = $"pin:{cp.Gpio}", Category = "pin", Pin = cp.Gpio, Function = function, Title = $"GPIO{cp.Gpio} → {function}",
-                Detail = detail, Evidence = evidence, Confidence = actual, PullUp = pullUp, PullDown = pullDown, Label = label, Net = cp.Net
+                Detail = detail, Evidence = evidence, Confidence = actual, PullUp = pullUp, PullDown = pullDown, Label = label, Net = cp.Net,
+                GroupId=GroupingFor(function)
             };
             pins[cp.Gpio] = proposal;
             proposals.Add(proposal);
             return true;
         }
 
-        // USB-UART bridge topology has priority over guessed roles from net names.
-        Dictionary<string, (ConnectedPin Pin, string Evidence)> bridgeRoles = new(StringComparer.OrdinalIgnoreCase);
-        foreach (SchematicComponent component in snapshot.Components.Where(IsUartBridge))
-        {
-            if (component.Reference.Equals(controller.Reference, StringComparison.OrdinalIgnoreCase)) continue;
-            foreach (SchematicPin pin in component.Pins)
-            {
-                if (string.IsNullOrWhiteSpace(pin.Net) || !TryBridgePinRole(pin.Name, out bool bridgeTransmits)) continue;
-                if (!connectedByNet.TryGetValue(pin.Net, out var targets)) continue;
-                string mcuRole = bridgeTransmits ? "RX" : "TX";
-                foreach (ConnectedPin target in targets)
-                {
-                    string evidence = $"{component.Reference}（{component.Name}）的 {pin.Name} 经网络 {pin.Net} 接到 {controller.Reference}.{target.Pin.Number}（GPIO{target.Gpio}）";
-                    bridgeRoles.TryAdd(mcuRole, (target, evidence));
-                }
-            }
-        }
-        if (bridgeRoles.TryGetValue("TX", out var bridgeTx) && bridgeRoles.TryGetValue("RX", out var bridgeRx) && bridgeTx.Pin.Gpio != bridgeRx.Pin.Gpio)
-        {
-            TryAddUart(bridgeTx.Pin, bridgeRx.Pin, null, SchematicConfidence.Confirmed, $"{bridgeTx.Evidence}；{bridgeRx.Evidence}", warnings, pins, chip, candidate.Target, usedInstances, AddPeripheral, AddPin);
-        }
-        else
-        {
-            Dictionary<int, Dictionary<string, ConnectedPin>> uartGroups = [];
-            foreach (ConnectedPin cp in connected.Values)
-            {
-                if (!TryParseUartLabel(cp.Net, out string role, out int? instance)) continue;
-                int key = instance ?? -1;
-                if (!uartGroups.TryGetValue(key, out var group)) uartGroups[key] = group = [];
-                group.TryAdd(role, cp);
-            }
-            foreach (var group in uartGroups.OrderBy(pair => pair.Key < 0 ? 1 : 0).ThenBy(pair => pair.Key))
-            {
-                if (!group.Value.TryGetValue("TX", out var tx) || !group.Value.TryGetValue("RX", out var rx)) continue;
-                if (rx.Gpio == tx.Gpio) continue;
-                int? instance = group.Key >= 0 ? group.Key : null;
-                string evidence = $"网络标签 {tx.Net} / {rx.Net} 明确表明一组 UART 信号";
-                if (TryAddUart(tx, rx, instance, instance.HasValue ? SchematicConfidence.Confirmed : SchematicConfidence.Probable, evidence, warnings, pins, chip, candidate.Target, usedInstances, AddPeripheral, AddPin)) break;
-            }
-        }
+        RecognizeFixedHardware(snapshot,candidate.Target,connected,pinsByNet,pins,proposals,AddPeripheral,AddPin);
+        RecognizeMuxControls(candidate.Target,connected,pinsByNet,pins,proposals,AddPeripheral,AddPin);
+        RecognizeUarts(snapshot,controller,connected,pinsByNet,pins,chip,candidate.Target,usedInstances,warnings,AddPeripheral,AddPin);
 
         // I2C buses.
-        Dictionary<int, Dictionary<string, ConnectedPin>> i2cGroups = [];
-        foreach (ConnectedPin cp in connected.Values)
+        var i2cGroups=new Dictionary<string,List<(string Role,int? Instance,ConnectedPin Pin)>>(StringComparer.OrdinalIgnoreCase);
+        foreach (ConnectedPin cp in connected.Values.Where(p=>!pins.ContainsKey(p.Gpio)))
         {
             if (!TryParseI2cLabel(cp.Net, out string role, out int? instance)) continue;
-            int key = instance ?? -1;
-            if (!i2cGroups.TryGetValue(key, out var group)) i2cGroups[key] = group = [];
-            group.TryAdd(role, cp);
+            string key=instance is int n?$"I2C{n}":BusLabelGroup(cp.Net,role);
+            if(!i2cGroups.TryGetValue(key,out var group))i2cGroups[key]=group=[];
+            group.Add((role,instance,cp));
         }
-        foreach (var group in i2cGroups.OrderBy(pair => pair.Key < 0 ? 1 : 0).ThenBy(pair => pair.Key))
+        foreach (var group in i2cGroups.Values.OrderByDescending(g=>g.Any(x=>x.Instance.HasValue)))
         {
-            if (!group.Value.TryGetValue("SDA", out var sda) || !group.Value.TryGetValue("SCL", out var scl) || sda.Gpio == scl.Gpio) continue;
-            int? instance = group.Key >= 0 ? group.Key : null;
+            var data=group.Where(x=>x.Role=="SDA").ToArray();var clock=group.Where(x=>x.Role=="SCL").ToArray();
+            if(data.Length!=1||clock.Length!=1||data[0].Pin.Gpio==clock[0].Pin.Gpio)continue;
+            var sda=data[0].Pin;var scl=clock[0].Pin;int? instance=data[0].Instance??clock[0].Instance;
             bool named = IsI2cNamedNet(sda.Net) && IsI2cNamedNet(scl.Net);
             string evidence = $"网络标签 {sda.Net} 与 {scl.Net} 对应 I²C 的 SDA/SCL";
             TryAddI2c(sda, scl, instance, named ? SchematicConfidence.Confirmed : SchematicConfidence.Probable, evidence, warnings, pins, chip, candidate.Target, usedInstances, AddPeripheral, AddPin);
         }
 
         // SPI buses.
-        Dictionary<int, Dictionary<string, ConnectedPin>> spiGroups = [];
-        foreach (ConnectedPin cp in connected.Values)
+        var spiGroups=new Dictionary<string,List<(string Role,int? Instance,ConnectedPin Pin)>>(StringComparer.OrdinalIgnoreCase);
+        foreach (ConnectedPin cp in connected.Values.Where(p=>!pins.ContainsKey(p.Gpio)))
         {
             if (!TryParseSpiLabel(cp.Net, out string role, out int? instance)) continue;
-            int key = instance ?? -1;
-            if (!spiGroups.TryGetValue(key, out var group)) spiGroups[key] = group = [];
-            group.TryAdd(role, cp);
+            string key=instance is int n?$"SPI{n}":BusLabelGroup(cp.Net,role);
+            if(!spiGroups.TryGetValue(key,out var group))spiGroups[key]=group=[];
+            group.Add((role,instance,cp));
         }
-        foreach (var group in spiGroups.OrderBy(pair => pair.Key < 0 ? 1 : 0).ThenBy(pair => pair.Key))
+        foreach (var group in spiGroups.Values.OrderByDescending(g=>g.Any(x=>x.Instance.HasValue)))
         {
-            if (!group.Value.TryGetValue("SCLK", out var sclk) || !group.Value.TryGetValue("MOSI", out var mosi) || sclk.Gpio == mosi.Gpio) continue;
-            int? instance = group.Key >= 0 ? group.Key : null;
-            group.Value.TryGetValue("MISO", out var miso);
-            group.Value.TryGetValue("CS", out var cs);
+            ConnectedPin? One(string role){var matches=group.Where(p=>p.Role==role).ToArray();return matches.Length==1?matches[0].Pin:null;}
+            var sclk=One("SCLK");var mosi=One("MOSI");
+            if(sclk is null||mosi is null||sclk.Gpio==mosi.Gpio)continue;
+            int? instance=group.FirstOrDefault(x=>x.Instance.HasValue).Instance;
+            var miso=One("MISO");var cs=One("CS");
             string evidence = $"网络标签 {string.Join("、", new[] { sclk.Net, mosi.Net, miso?.Net, cs?.Net }.Where(n => n is not null))} 对应一组 SPI 信号";
             bool named = new[] { sclk, mosi, miso, cs }.Where(p => p is not null).All(p => p!.Net.StartsWith("SPI", StringComparison.OrdinalIgnoreCase) || p.Net.Contains("SPI_", StringComparison.OrdinalIgnoreCase));
-            TryAddSpi(sclk, mosi, miso, cs, instance, named ? SchematicConfidence.Confirmed : SchematicConfidence.Probable, evidence, warnings, pins, chip, candidate.Target, usedInstances, AddPeripheral, AddPin);
+            if(TryAddSpi(sclk,mosi,miso,cs,instance,named?SchematicConfidence.Confirmed:SchematicConfidence.Probable,evidence,warnings,pins,chip,candidate.Target,usedInstances,AddPeripheral,AddPin))
+            {
+                string configured=pins[sclk.Gpio].Function.Split('_')[0];
+                var bus=proposals.First(p=>p.IsPeripheral&&p.Instance==configured);
+                for(int index=1;index<=3;index++)
+                {
+                    var extra=One("CS"+index);
+                    if(extra is not null&&AddPin(extra,$"{configured}_CS{index}",bus.Confidence,$"网络 {extra.Net} 明确标明额外片选 {index}。","SPI 附加设备片选。"))
+                        bus.Devices.Add(new(){Name="device_cs"+index,ChipSelect=index,SpeedHz=1000000});
+                }
+            }
         }
+
+        RecognizeBoardBuses(snapshot,controller,connected,pinsByNet,pins,chip,candidate.Target,usedInstances,warnings,AddPeripheral,AddPin);
+        RecognizeExactFunctions(candidate.Target,connected,pins,usedInstances,AddPeripheral,AddPin);
 
         // ADC-capable pins with an explicit analog/net label.
         foreach (ConnectedPin cp in connected.Values.Where(p => !pins.ContainsKey(p.Gpio)))
         {
-            if (!cp.Net.Contains("ADC", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!Regex.IsMatch(cp.Net,@"(?:^|[_-])(?:ADC\d*|AIN\d*|ANALOG)(?:$|[_-])|模拟",RegexOptions.IgnoreCase)) continue;
             string? adcFunction = cp.Definition.Functions.FirstOrDefault(f => f.StartsWith("ADC1_", StringComparison.Ordinal)) ?? cp.Definition.Functions.FirstOrDefault(f => f.StartsWith("ADC2_", StringComparison.Ordinal));
             if (adcFunction is null) continue;
             string instance = adcFunction.Split('_')[0];
             if (!PeripheralCatalog.IsAvailable(candidate.Target, "ADC", instance)) continue;
-            AddPeripheral("ADC", instance, "ADC 模拟采样", "可采样引脚；衰减、采样率和连续模式请在软件中按实际电路调整。", $"GPIO{cp.Gpio} 具备 {adcFunction} 功能，网络 {cp.Net} 带 ADC 标识", SchematicConfidence.Probable);
-            AddPin(cp, adcFunction, SchematicConfidence.Probable, $"模拟网络 {cp.Net} 接到 {controller.Reference}.{cp.Pin.Number}（GPIO{cp.Gpio}），{adcFunction} 可用", "自动建议使用该引脚的 ADC 通道，请确认测量范围与衰减。");
+            AddPeripheral("ADC", instance, "ADC 模拟采样", "可采样引脚，采用默认采样参数并保留后续调整能力。", $"GPIO{cp.Gpio} 具备 {adcFunction} 功能，网络 {cp.Net} 带模拟输入标识", SchematicConfidence.Confirmed);
+            AddPin(cp, adcFunction, SchematicConfidence.Confirmed, $"模拟网络 {cp.Net} 接到 {controller.Reference}.{cp.Pin.Number}（GPIO{cp.Gpio}），{adcFunction} 可用", "按网络的模拟输入标识配置 ADC 通道。");
         }
 
         // Discrete circuits: button to GND/VCC and LED via a resistor.
@@ -292,14 +269,16 @@ public static class SchematicRecognizer
             {
                 bool pull = cp.Definition.HasPull;
                 if (!pull) warnings.Add($"GPIO{cp.Gpio} 没有内部上下拉，按键电路请确保外部有上拉/下拉。");
+                var external=ExternalPull(cp,pinsByNet);
                 AddPin(cp, "GPIO_Input", SchematicConfidence.Confirmed, buttonEvidence,
                     toGround ? "检测到按键/开关另一端接地，建议输入并启用内部上拉。" : "检测到按键/开关另一端接电源，建议输入并启用内部下拉。",
-                    pullUp: pull && toGround, pullDown: pull && !toGround);
+                    pullUp: pull && toGround&&!external.Up&&!external.Down, pullDown: pull && !toGround&&!external.Up&&!external.Down);
                 continue;
             }
-            if (TryDetectLed(cp, others, controller, pinsByNet, out string ledEvidence))
+            if (TryRecognizeLed(cp,pinsByNet,out bool activeLow,out string ledEvidence))
             {
-                AddPin(cp, "GPIO_Output", SchematicConfidence.Confirmed, ledEvidence, "检测到 LED（直接或经限流电阻）接到该 GPIO；请确认驱动极性。");
+                if(AddPin(cp,"GPIO_Output",SchematicConfidence.Confirmed,ledEvidence,activeLow?"LED 低电平点亮，初始化为高电平使其熄灭。":"LED 高电平点亮，初始化为低电平使其熄灭。"))
+                    pins[cp.Gpio].InitialHigh=activeLow;
                 continue;
             }
             string upper = cp.Net.ToUpperInvariant();
@@ -310,17 +289,33 @@ public static class SchematicRecognizer
             }
             if (upper.Contains("KEY") || upper.Contains("BUTTON") || upper.Contains("BTN"))
             {
-                bool pull = cp.Definition.HasPull;
-                AddPin(cp, "GPIO_Input", SchematicConfidence.Probable, $"网络名 {cp.Net} 含按键标识", "疑似按键输入，建议启用内部上拉；请确认按键接法。", pullUp: pull);
+                var external=ExternalPull(cp,pinsByNet);
+                bool explicitInput=Regex.IsMatch(upper,@"(?:KEY|BUTTON|BTN)\d*[_-]IN(?:$|[_-])|^(?:KEY|BUTTON|BTN)\d+$");
+                bool pull=cp.Definition.HasPull&&!external.Up&&!external.Down;
+                AddPin(cp,"GPIO_Input",explicitInput?SchematicConfidence.Confirmed:SchematicConfidence.Probable,$"网络名 {cp.Net} 含按键输入标识", "按键输入；有外部上下拉时沿用电路，没有外部上下拉时采用内部上拉建议。",pullUp:pull);
                 continue;
             }
-            if (upper.Contains("RESET") || upper.Contains("EN"))
+            if(Regex.IsMatch(upper,@"(?:^|[_-])(?:GPIO[_-]?)?(?:IN|INPUT|DIN)\d*(?:$|[_-])"))
             {
-                warnings.Add($"GPIO{cp.Gpio} 的网络 {cp.Net} 看起来是复位/使能信号，未自动配置为 GPIO；请确认。");
+                AddPin(cp,"GPIO_Input",SchematicConfidence.Confirmed,$"网络 {cp.Net} 明确标记输入方向","按输入标识配置 GPIO。");
                 continue;
             }
-            AddPin(cp, "GPIO_Input", SchematicConfidence.Probable, $"网络 {cp.Net} 接到 {controller.Reference}.{cp.Pin.Number}（GPIO{cp.Gpio}），但暂未识别出确定的外设功能", "建议先设为 GPIO 输入，请在软件中确认实际用途。");
+            if(Regex.IsMatch(upper,@"(?:^|[_-])(?:GPIO[_-]?)?(?:OUT|OUTPUT|DOUT)\d*(?:$|[_-])"))
+            {
+                AddPin(cp,"GPIO_Output",SchematicConfidence.Confirmed,$"网络 {cp.Net} 明确标记输出方向","按输出标识配置 GPIO。");
+                continue;
+            }
+            var uncertain=new SchematicProposal
+            {
+                Id=$"pin:{cp.Gpio}",Category="pin",Pin=cp.Gpio,Title=$"GPIO{cp.Gpio} · 待识别",Net=cp.Net,
+                Label=cp.Net.Length<=48?cp.Net:cp.Net[..48],Confidence=SchematicConfidence.Unidentified,
+                Evidence=$"网络 {cp.Net} 接到 {controller.Reference}.{cp.Pin.Number}（GPIO{cp.Gpio}）",
+                Detail="连接已核对，用途尚无法从原理图确定；可使用 AI 辅助识别或手工配置。"
+            };
+            pins[cp.Gpio]=uncertain;proposals.Add(uncertain);
         }
+
+        EnrichParameters(snapshot,proposals);
 
         return proposals;
     }
@@ -332,9 +327,10 @@ public static class SchematicRecognizer
         if (pins.ContainsKey(tx.Gpio) || pins.ContainsKey(rx.Gpio)) return false;
         IEnumerable<string> instances = PeripheralCatalog.Names(target, "UART");
         if (explicitInstance is int number) instances = instances.Where(i => i == $"UART{number}");
-        else instances = instances.OrderBy(i => i == "UART0" ? 1 : 0).ThenBy(i => i.Length).ThenBy(i => i, StringComparer.Ordinal);
+        else instances = instances.OrderBy(i => i == NativeUartInstance(tx,"TX")&&i==NativeUartInstance(rx,"RX")?0:i=="UART0"?2:1).ThenBy(i => i.Length).ThenBy(i => i, StringComparer.Ordinal);
         foreach (string instance in instances)
         {
+            if(usedInstances.Contains(instance))continue;
             string txFunction = instance + "_TX", rxFunction = instance + "_RX";
             if (!tx.Definition.Functions.Contains(txFunction) || !rx.Definition.Functions.Contains(rxFunction)) continue;
             string bridge = evidence.Contains("CH", StringComparison.OrdinalIgnoreCase) || evidence.Contains("桥", StringComparison.Ordinal) ? "USB 转串口桥" : "网络标签";
@@ -356,6 +352,7 @@ public static class SchematicRecognizer
         if (explicitInstance is int number) instances = instances.Where(i => i == $"I2C{number}");
         foreach (string instance in instances.OrderBy(i => i.Length).ThenBy(i => i, StringComparer.Ordinal))
         {
+            if(usedInstances.Contains(instance))continue;
             string sdaFunction = instance + "_SDA", sclFunction = instance + "_SCL";
             if (!sda.Definition.Functions.Contains(sdaFunction) || !scl.Definition.Functions.Contains(sclFunction)) continue;
             addPeripheral("I2C", instance, $"{instance} I²C 总线", "已识别 SDA/SCL；建议在硬件上保留外部上拉，速率为默认 100 kHz。", evidence, confidence);
@@ -375,6 +372,7 @@ public static class SchematicRecognizer
         if (explicitInstance is int number) instances = instances.Where(i => i == $"SPI{number}");
         foreach (string instance in instances.OrderBy(i => i.Length).ThenBy(i => i, StringComparer.Ordinal))
         {
+            if(usedInstances.Contains(instance))continue;
             string sclkFunction = instance + "_SCLK", mosiFunction = instance + "_MOSI";
             if (!sclk.Definition.Functions.Contains(sclkFunction) || !mosi.Definition.Functions.Contains(mosiFunction)) continue;
             if (miso is not null && !miso.Definition.Functions.Contains(instance + "_MISO")) continue;
@@ -440,10 +438,26 @@ public static class SchematicRecognizer
     {
         role = ""; instance = null;
         Match match = SpiLabel.Match(net.ToUpperInvariant());
-        if (!match.Success) return false;
-        role = match.Groups[2].Value switch { "SCK" => "SCLK", "SS" or "NSS" => "CS", var value => value };
-        if (int.TryParse(match.Groups[1].Value, out int number)) instance = number;
+        if(match.Success)
+        {
+            role=match.Groups[2].Value;
+            if(int.TryParse(match.Groups[1].Value,out int number))instance=number;
+        }
+        else
+        {
+            match=Regex.Match(net.ToUpperInvariant(),@"(?:^|[_-])(SCLK|SCK|MOSI|MISO|CS[0-3]?|SS|NSS)(?:$|[_-])");
+            if(!match.Success)return false;
+            role=match.Groups[1].Value;
+        }
+        role=role switch{"SCK"=>"SCLK","SS" or "NSS" or "CS0"=>"CS",var value=>value};
         return true;
+    }
+
+    private static string BusLabelGroup(string net,string role)
+    {
+        string upper=net.ToUpperInvariant();
+        string names=role switch {"SCLK"=>"SCLK|SCK","CS"=>"CS0?|SS|NSS",_=>Regex.Escape(role)};
+        return Regex.Replace(upper,$@"(?:^|[_-])(?:{names})(?:$|[_-])","_").Trim('_','-');
     }
 
     private static bool TryBridgePinRole(string pinName, out bool transmits)
@@ -492,8 +506,8 @@ public static class SchematicRecognizer
 
     private static bool IsPowerNet(string net)
     {
-        string normalized = net.ToUpperInvariant();
-        return Regex.IsMatch(normalized, @"(^|_)(3V3|3\.3V|VCC|VDD|5V|VBUS|VBAT|VIN|PWR)([0-9_]*|$)");
+        string normalized = net.Trim().TrimStart('+','-').ToUpperInvariant();
+        return Regex.IsMatch(normalized,@"^(?:\d+(?:V\d*|\.\d+V)|V(?:CC|DD|BUS|BAT|IN)(?:\d+|_\d+V\d*)?|PWR(?:_\d+V\d*)?)$");
     }
 
     private static bool TryDetectButton(ConnectedPin cp, List<(SchematicComponent Component, SchematicPin Pin)> others, SchematicComponent controller,

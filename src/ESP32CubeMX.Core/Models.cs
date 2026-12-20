@@ -146,7 +146,7 @@ public sealed class WirelessConfig
     public string BleCharacteristicUuid { get; set; } = "91bcbe00-4a22-4f49-bb30-eaac1091ac02";
 }
 
-public sealed record Diagnostic(string Severity, string Message);
+public sealed record Diagnostic(string Severity, string Message, string Category = "配置", string Suggestion = "");
 
 public static class ProjectStore
 {

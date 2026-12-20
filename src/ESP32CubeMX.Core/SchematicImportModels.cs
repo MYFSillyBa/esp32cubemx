@@ -30,17 +30,32 @@ public sealed class SchematicProposal
     public bool PullUp { get; set; }
     public bool PullDown { get; set; }
     public bool InitialHigh { get; set; }
+    public int DriveStrength { get; set; } = -1;
+    public string InterruptMode { get; set; } = "Both";
+    public bool Hold { get; set; }
     public string Label { get; set; } = "";
     public string Net { get; set; } = "";
     public string Kind { get; set; } = "";
     public string Instance { get; set; } = "";
+    public string ClockSource { get; set; } = "";
     public Dictionary<string, string> Parameters { get; set; } = [];
+    public List<BusDeviceConfig> Devices { get; set; } = [];
+    public string PackageId { get; set; } = "";
+    public bool SuggestedDefault { get; set; }
+    public string Origin { get; set; } = "本地规则";
+    public string GroupId { get; set; } = "";
 
     [JsonIgnore]
     public bool IsPin => Category == "pin";
 
     [JsonIgnore]
     public bool IsPeripheral => Category == "peripheral";
+
+    [JsonIgnore]
+    public bool IsApplicable => Confidence!=SchematicConfidence.Unidentified&&(IsPeripheral||IsPin&&!string.IsNullOrEmpty(Function));
+
+    [JsonIgnore]
+    public bool DefaultSelected => IsApplicable&&(Confidence==SchematicConfidence.Confirmed||SuggestedDefault);
 }
 
 public sealed class SchematicRecognitionResult
@@ -79,6 +94,8 @@ public sealed class SchematicChange
     public bool DefaultSelected { get; set; }
     public bool IsConflict { get; set; }
     public bool IsRemoval { get; set; }
+    public bool Locked { get; set; }
+    public string GroupId { get; set; } = "";
     public SchematicProposal? Baseline { get; set; }
     public SchematicProposal? Incoming { get; set; }
     public SchematicProposal? Current { get; set; }

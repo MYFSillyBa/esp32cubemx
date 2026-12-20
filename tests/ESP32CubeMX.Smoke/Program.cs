@@ -74,6 +74,20 @@ string generatedCode=Path.Combine(generated,"components","esp32mx_config","esp32
 string code=File.ReadAllText(generatedCode);File.AppendAllText(generatedCode,"\n/* manual edit */");
 try{ProjectGenerator.Generate(project,generated);Check(false,"manual edit conflict");}catch(IOException){Check(true,"manual edit conflict");}
 File.WriteAllText(generatedCode,code);
+string custom=code.Replace("/* USER CODE END Declarations */","static int user_counter __attribute__((unused));\n/* USER CODE END Declarations */");
+File.WriteAllText(generatedCode,custom);
+project.Pins.Single(p=>p.Pin==4).InitialHigh=true;
+ProjectGenerator.Generate(project,generated);
+Check(File.ReadAllText(generatedCode).Contains("static int user_counter")&&File.ReadAllText(generatedCode).Contains("gpio_set_level(4, 1)"),"regeneration merges user blocks while updating generated GPIO");
+string mergedCode=File.ReadAllText(generatedCode);
+File.WriteAllText(generatedCode,mergedCode.Replace("/* USER CODE END Declarations */","/* USER CODE END Wrong */"));
+try{ProjectGenerator.Generate(project,generated);Check(false,"malformed user block rejected");}catch(IOException){Check(true,"malformed user block rejected");}
+File.WriteAllText(generatedCode,mergedCode);
+var routeProject=new ProjectConfig{Target="esp32s3",PackageId="esp32s3-wroom1",SdkPath=fake55};
+Check(PinRouting.Describe(routeProject,43,"UART0_TX").Kind==PinRouteKind.Native&&PinRouting.Describe(routeProject,4,"UART0_TX").Kind==PinRouteKind.Matrix,"native UART route and alternate GPIO matrix route");
+routeProject.Pins=[new(){Pin=4,Function="UART1_TX"}];routeProject.Peripherals=[new(){Kind="UART",Instance="UART1",Parameters=new(){["TxBuffer"]="64"}}];
+Check(ConfigValidator.Validate(routeProject).Any(d=>d.Severity=="错误"&&d.Category=="DMA / 缓冲"),"UART validates hardware FIFO buffer size");
+Check(ComponentRegistry.SearchOffline("led_strip","esp32s3").Any(c=>c.Name=="espressif/led_strip")&&DatabaseProvenance.Describe(routeProject).Any(s=>s.Name=="gpio_sig_map.h"&&s.Sha256.Length==64),"offline component search and source hashes");
 project.SdkPath=fake52;var files52=ProjectGenerator.Render(project);
 string deps52=files52["components/esp32mx_config/CMakeLists.txt"];
 Check(deps52.Contains("driver")&&!deps52.Contains("esp_driver_")&&deps52.Contains("esp_adc")&&files52["components/esp32mx_config/esp32mx.c"].Contains("freertos/idf_additions.h"),"IDF 5.2 driver dependency and FreeRTOS include adaptation");
@@ -195,6 +209,16 @@ var duplicateDma=AiProjectTools.Execute("apply_configuration","""{"peripherals":
 Check(!duplicateDma.Ok&&duplicateDma.ChangedProject is null,"UART DMA rejects second allocation of shared UHCI controller");
 var legacyUart=AiProjectTools.Execute("apply_configuration","""{"peripherals":[{"kind":"UART","instance":"UART1","parameters":{"DmaMode":"0","InterruptPriority":"1"}}]}""",uartDmaProject).ChangedProject!;
 Check(!Errors(legacyUart)&&ProjectGenerator.Render(legacyUart)["components/esp32mx_config/esp32mx.c"].Contains("NULL, ESP_INTR_FLAG_LEVEL1"),"UART normal interrupt priority generates correct driver flag");
+if(args.Length>1&&File.Exists(args[1]))
+{
+    var actual=SchematicRecognizer.Recognize(SchematicSnapshotReader.Parse(File.ReadAllText(args[1])));
+    var defaultIds=SchematicSyncPlanner.DefaultProposalIds(actual);
+    foreach(var p in actual.Proposals.Where(p=>p.IsPin).OrderBy(p=>p.Pin))Console.WriteLine($"SCHEMATIC GPIO{p.Pin}: {p.Label} {p.Function} {p.Confidence} selected={defaultIds.Contains(p.Id)}");
+    var actualProject=SchematicSyncPlanner.CreateProject(actual,actual.Proposals.Where(p=>defaultIds.Contains(p.Id)),projectSdk);
+    Check(!Errors(actualProject),"local schematic default import validates");
+    ProjectGenerator.Generate(actualProject,Path.Combine(output,"schematic-firmware"));
+    Console.WriteLine($"SCHEMATIC total={actual.Proposals.Count(p=>p.IsPin)} selected={actualProject.Pins.Count} package={actualProject.PackageId} flash={actualProject.FlashSizeMb} psram={actualProject.EnablePsram}");
+}
 checks += await SchematicSyncTests.RunAsync(output, fake55);
 byte[] payload=Encoding.UTF8.GetBytes("mock installer");string hash=Convert.ToHexString(SHA256.HashData(payload));
 using(var manager=new UpdateManager(new(0,1,0),Path.Combine(output,"update"),new FakeHttp(payload,hash)))

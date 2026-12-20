@@ -26,35 +26,73 @@ public static class ProjectGenerator
         string defaultsPath=Path.Combine(directory,"sdkconfig.defaults");
         bool defaultsChanged=previous.TryGetValue("sdkconfig.defaults",out string? oldDefaults)&&oldDefaults!=Hash(files["sdkconfig.defaults"])&&
             (!File.Exists(defaultsPath)||DefaultsValues(File.ReadAllText(defaultsPath))!=DefaultsValues(files["sdkconfig.defaults"]));
-        // Any generated file edited by the user is preserved and requires explicit reconciliation.
-        foreach (var (relative, contents) in files.Where(pair => !IsEditableFile(pair.Key)))
-        {
-            string path = Path.Combine(directory, relative);
-            if (File.Exists(path) && (!previous.TryGetValue(relative, out string? known) || Hash(File.ReadAllText(path)) != known) && File.ReadAllText(path) != contents)
-                throw new IOException($"文件已存在或被手动修改，已保留: {relative}");
-        }
+        var writes=new Dictionary<string,string>();
+        var deletes=new List<string>();
+        var next=new Dictionary<string,string>();
         foreach (var (relative, contents) in files)
         {
-            string path = Path.Combine(directory, relative);
-            if (IsEditableFile(relative) && File.Exists(path))
+            string path=OutputPath(directory,relative);
+            string? old=File.Exists(path)?File.ReadAllText(path):null;
+            string generated=contents;
+            var template=new UserCodeMerger(contents);
+            previous.TryGetValue(relative,out string? known);
+            if(old is not null&&old!=contents)
             {
-                // Only upgrade an untouched entry template from a previous ESP32CubeMX project.
-                if (!File.Exists(manifestPath) || !IsLegacyTemplate(relative, File.ReadAllText(path))) continue;
+                var existing=new UserCodeMerger(old);
+                bool owned=known is not null&&Matches(old,existing,known);
+                bool sameSkeleton=File.Exists(manifestPath)&&template.HasBlocks&&existing.HasBlocks&&template.Skeleton==existing.Skeleton;
+                if(template.HasBlocks&&(owned||sameSkeleton))generated=template.Merge(existing);
+                else if(owned||File.Exists(manifestPath)&&IsLegacyTemplate(relative,old))generated=contents;
+                else if(IsEditableFile(relative))
+                {
+                    if(known is not null)next[relative]=known;
+                    continue;
+                }
+                else throw new IOException($"文件已存在或生成区被手动修改，已保留：{relative}");
             }
-            if (!File.Exists(path) || File.ReadAllText(path) != contents) ProjectStore.WriteAtomically(path, contents);
+            if(!IsEditableFile(relative)||template.HasBlocks)next[relative]=template.HasBlocks?"user-v1:"+Hash(template.Skeleton):Hash(contents);
+            if(old!=generated)writes[path]=generated;
         }
         foreach (var (relative, known) in previous.Where(pair => !files.ContainsKey(pair.Key) && !IsEditableFile(pair.Key)))
         {
-            string path = Path.Combine(directory, relative);
-            if (File.Exists(path) && Hash(File.ReadAllText(path)) == known) File.Delete(path);
+            string path=OutputPath(directory,relative);
+            if(!File.Exists(path))continue;
+            string old=File.ReadAllText(path);
+            var sections=new UserCodeMerger(old);
+            if(Matches(old,sections,known)&&!sections.HasContent)deletes.Add(path);
+            else next[relative]=known;
         }
         // ESP-IDF defaults are re-evaluated by the next build using an app-owned config.
         // Delete only when our managed defaults changed, keeping external sdkconfig files untouched.
         string configFile = Path.Combine(directory, ".esp32mx", "sdkconfig");
-        if (defaultsChanged && File.Exists(configFile))
-            File.Delete(configFile);
-        ProjectStore.WriteAtomically(manifestPath, JsonSerializer.Serialize(files.Where(pair => !IsEditableFile(pair.Key)).ToDictionary(p => p.Key, p => Hash(p.Value)), ProjectStore.Json));
-        ProjectStore.Save(project, projectPath);
+        if(defaultsChanged&&File.Exists(configFile))deletes.Add(configFile);
+        writes[manifestPath]=JsonSerializer.Serialize(next,ProjectStore.Json);
+        writes[projectPath]=JsonSerializer.Serialize(project,ProjectStore.Json);
+        var originals=writes.Keys.Concat(deletes).Distinct().ToDictionary(p=>p,p=>File.Exists(p)?File.ReadAllBytes(p):null);
+        var changed=new List<string>();
+        try
+        {
+            foreach(var (path,content) in writes){ProjectStore.WriteAtomically(path,content);changed.Add(path);}
+            foreach(string path in deletes){File.Delete(path);changed.Add(path);}
+        }
+        catch
+        {
+            foreach(string path in changed.AsEnumerable().Reverse())
+                if(originals[path] is byte[] bytes)File.WriteAllBytes(path,bytes);else File.Delete(path);
+            throw;
+        }
+    }
+
+    private static bool Matches(string contents,UserCodeMerger sections,string known)=>known.StartsWith("user-v1:",StringComparison.Ordinal)?known=="user-v1:"+Hash(sections.Skeleton):known==Hash(contents);
+
+    private static string OutputPath(string root,string relative)
+    {
+        string path=Path.GetFullPath(Path.Combine(root,relative));
+        string prefix=Path.TrimEndingDirectorySeparator(root)+Path.DirectorySeparatorChar;
+        if(Path.IsPathRooted(relative)||!path.StartsWith(prefix,OperatingSystem.IsWindows()?StringComparison.OrdinalIgnoreCase:StringComparison.Ordinal))throw new IOException("生成清单含有无效路径。");
+        for(string? parent=path;parent is not null&&!string.Equals(parent,root,StringComparison.OrdinalIgnoreCase);parent=Path.GetDirectoryName(parent))
+            if((File.Exists(parent)||Directory.Exists(parent))&&File.GetAttributes(parent).HasFlag(FileAttributes.ReparsePoint))throw new IOException($"生成路径含有文件链接：{relative}");
+        return path;
     }
 
     private static string Hash(string contents) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(contents)));
@@ -224,6 +262,14 @@ public static class ProjectGenerator
     {
         var includes = new SortedSet<string>();
         var declarations = new List<string>();
+        var pinNames=project.Pins.Where(p=>!string.IsNullOrWhiteSpace(p.Label)).Select(p=>(p.Pin,Name:System.Text.RegularExpressions.Regex.Replace(p.Label.ToUpperInvariant(),"[^A-Z0-9]+","_").Trim('_'))).Where(p=>p.Name.Length>0).ToArray();
+        var usedNames=new HashSet<string>(StringComparer.Ordinal);
+        foreach(var pin in pinNames.OrderBy(p=>p.Pin))
+        {
+            string name=pinNames.Count(p=>p.Name==pin.Name)==1?pin.Name:pin.Name+"_GPIO"+pin.Pin;
+            while(!usedNames.Add(name))name+="_GPIO"+pin.Pin;
+            declarations.Add($"#define ESP32MX_GPIO_{name} {pin.Pin}");
+        }
         foreach (var p in peripherals)
         {
             string id = p.Instance.ToLowerInvariant();
@@ -261,7 +307,7 @@ public static class ProjectGenerator
         if(project.Power.SleepMode!="None")declarations.Add("void esp32mx_enter_sleep(void);");
         return "#pragma once\n" + string.Join('\n', includes.Select(h => "#include \"" + h + "\"")) +
             "\n#ifdef __cplusplus\nextern \"C\" {\n#endif\nvoid esp32mx_init(void);\nvoid esp32mx_gpio_interrupt(int gpio);\n" +
-            string.Join('\n', declarations) + "\n#ifdef __cplusplus\n}\n#endif\n";
+            string.Join('\n', declarations) + "\n/* USER CODE BEGIN PublicDeclarations / 用户声明 */\n/* USER CODE END PublicDeclarations */\n#ifdef __cplusplus\n}\n#endif\n";
     }
 
     private static string RenderDefaults(ProjectConfig p, IdfVersionProfile profile)
@@ -271,6 +317,14 @@ public static class ProjectGenerator
             [$"CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_{p.CpuFrequencyMHz}"] = "y",
             [$"CONFIG_ESPTOOLPY_FLASHSIZE_{p.FlashSizeMb}MB"] = "y"
         };
+        if(p.Pins.Any(pin=>DedicatedPinFunctions.IsCrystal(pin.Function)))
+            config["CONFIG_RTC_CLK_SRC_EXT_CRYS"]="y";
+        if(PackageCatalog.ForProject(p).OctalFlashRequired)
+        {
+            config["CONFIG_ESPTOOLPY_OCT_FLASH"]="y";
+            config["CONFIG_ESPTOOLPY_FLASHMODE_OPI"]="y";
+            config["CONFIG_ESPTOOLPY_FLASH_SAMPLE_MODE_DTR"]="y";
+        }
         if (ConfigValidator.EffectivePartitions(p).Count > 0)
         {
             config["CONFIG_PARTITION_TABLE_CUSTOM"] = "y";
@@ -382,7 +436,8 @@ public static class ProjectGenerator
             if(pin.Hold)Add($"ESP_ERROR_CHECK(gpio_hold_en({pin.Pin}));");
             if (pin.Function == "GPIO_Interrupt") Add($"ESP_ERROR_CHECK(gpio_isr_handler_add({pin.Pin}, gpio_isr, (void *)(intptr_t){pin.Pin}));");
         }
-        foreach (var p in peripherals.OrderBy(p=>p.Kind switch{"ULP"=>2,"ISP"=>1,_=>0}))
+        foreach (var p in peripherals.OrderBy(p=>p.Kind switch{"ULP"=>3,"ISP"=>2,"RMTTX" or "RMTRX"=>0,_=>1})
+                     .ThenByDescending(p=>p.Kind is "RMTTX" or "RMTRX" ? Param(p,"Dma",0):0))
         {
             string id = p.Instance.ToLowerInvariant();
             int index = int.Parse(p.Instance[p.Kind.Length..]);
@@ -492,8 +547,11 @@ public static class ProjectGenerator
                     includes.Add("driver/ledc.h");
                     int bits = Param(p,"ResolutionBits",10), timer = ConfigValidator.LedcTimer(p);
                     int duty = (int)(((1L << bits) - 1) * Param(p,"DutyPercent",50) / 100);
-                    Add($"ledc_timer_config_t {id}_timer = {{ .speed_mode = LEDC_LOW_SPEED_MODE, .duty_resolution = (ledc_timer_bit_t){bits}, .timer_num = LEDC_TIMER_{timer}, .freq_hz = {Param(p,"FrequencyHz",1000)}, .clk_cfg = {ClockCatalog.Resolve(project,p,"LEDC_AUTO_CLK")} }};");
-                    Add($"ESP_ERROR_CHECK(ledc_timer_config(&{id}_timer));");
+                    if(peripherals.Where(x=>x.Kind=="LEDC"&&ConfigValidator.LedcTimer(x)==timer).First()==p)
+                    {
+                        Add($"ledc_timer_config_t {id}_timer = {{ .speed_mode = LEDC_LOW_SPEED_MODE, .duty_resolution = (ledc_timer_bit_t){bits}, .timer_num = LEDC_TIMER_{timer}, .freq_hz = {Param(p,"FrequencyHz",1000)}, .clk_cfg = {ClockCatalog.Resolve(project,p,"LEDC_AUTO_CLK")} }};");
+                        Add($"ESP_ERROR_CHECK(ledc_timer_config(&{id}_timer));");
+                    }
                     string interruptType = profile.IsSixOrNewer ? "" : ".intr_type = LEDC_INTR_DISABLE, ";
                     Add($"ledc_channel_config_t {id}_channel = {{ .gpio_num = {Pin(p.Instance,"PWM")}, .speed_mode = LEDC_LOW_SPEED_MODE, .channel = LEDC_CHANNEL_{index}, {interruptType}.timer_sel = LEDC_TIMER_{timer}, .duty = {duty}, .hpoint = 0 }};");
                     Add($"ESP_ERROR_CHECK(ledc_channel_config(&{id}_channel));");
@@ -534,8 +592,8 @@ public static class ProjectGenerator
             declarations.AppendLine($"__attribute__((weak)) void mx_task_{task.Name}(void *arg) {{ (void)arg; for (;;) vTaskDelay(pdMS_TO_TICKS(1000)); }}");
             Add($"ESP_ERROR_CHECK(xTaskCreatePinnedToCore(mx_task_{task.Name}, \"{task.Name}\", {task.StackSize}, NULL, {task.Priority}, NULL, {(task.Core < 0 ? "tskNO_AFFINITY" : task.Core.ToString())}) == pdPASS ? ESP_OK : ESP_FAIL);");
         }
-        return string.Join('\n', includes.Select(header => "#include \"" + header + "\"")) + "\n\n" +
-            declarations + "\nvoid esp32mx_init(void)\n{\n" + initialization + "}\n";
+        return string.Join('\n', includes.Select(header => "#include \"" + header + "\"")) + "\n\n/* USER CODE BEGIN Includes / 用户头文件 */\n/* USER CODE END Includes */\n\n" +
+            declarations + "\n/* USER CODE BEGIN Declarations / 用户变量及函数 */\n/* USER CODE END Declarations */\n\nvoid esp32mx_init(void)\n{\n    /* USER CODE BEGIN BeforeInit */\n    /* USER CODE END BeforeInit */\n" + initialization + "    /* USER CODE BEGIN AfterInit */\n    /* USER CODE END AfterInit */\n}\n";
     }
 
     private static string Bool(bool value) => value ? "1" : "0";

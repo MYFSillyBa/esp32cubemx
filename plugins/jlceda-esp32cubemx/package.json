@@ -1,7 +1,7 @@
 {
 	"name": "esp32cubemx-connector",
 	"type": "module",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"description": "EasyEDA Pro extension that exports the current ESP32 schematic to ESP32CubeMX.",
 	"author": "MYFSillyBa",
 	"license": "Apache-2.0",

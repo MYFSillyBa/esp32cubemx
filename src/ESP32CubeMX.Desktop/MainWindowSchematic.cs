@@ -27,14 +27,14 @@ public sealed partial class MainWindow
         SchematicSyncState state = project.SchematicSync;
         SchematicSnapshot? snapshot = await ReceiveSchematicSnapshotAsync();
         if (snapshot is null) return;
-        if (!string.Equals(snapshot.ProjectId, state.ProjectId, StringComparison.Ordinal))
+        if (!SchematicSyncPlanner.SourceMatches(state,snapshot))
         {
-            await ConfirmAsync("嘉立创EDA工程不匹配", "当前嘉立创EDA中读取到的工程与上次同步的工程不是同一个。\n请打开原工程后重试，或从欢迎页重新导入。");
+            await ConfirmAsync("嘉立创EDA原理图不匹配", "当前原理图与上次同步的工程或图纸来源不同。\n请打开上次关联的原理图后重试。");
             return;
         }
         SchematicRecognitionResult candidates = SchematicRecognizer.Recognize(snapshot);
         SchematicControllerCandidate? controller = candidates.Controllers.FirstOrDefault(c =>
-            c.Reference.Equals(state.ControllerRef, StringComparison.OrdinalIgnoreCase) && c.Target == state.Target && c.PackageId == state.PackageId);
+            c.Reference.Equals(state.ControllerRef,StringComparison.OrdinalIgnoreCase)&&c.Target==state.Target&&SchematicSyncPlanner.CompatiblePackage(state.PackageId,c.PackageId));
         if (controller is null)
         {
             await ConfirmAsync("主控资料已变化", $"未在最新原理图中找到上次选择的主控 {state.ControllerRef}（{state.Target} / {state.PackageId}）。\n请确认主控型号和封装没有改动，或从欢迎页重新导入。");
@@ -42,21 +42,22 @@ public sealed partial class MainWindow
         }
         SchematicRecognitionResult recognition = SchematicRecognizer.Recognize(snapshot, controller);
         SchematicUpdatePlan plan = SchematicSyncPlanner.PlanUpdate(project, recognition);
-        if (plan.Changes.Count == 0)
+        if (plan.Changes.Count == 0&&!recognition.Proposals.Any(p=>p.IsPin&&p.Confidence!=SchematicConfidence.Confirmed))
         {
             SetStatus("从嘉立创读取成功，没有需要应用的配置变化。");
             return;
         }
-        var dialog = new SchematicImportWindow(snapshot, recognition, plan);
+        string expected=SerializeProject();
+        var dialog = new SchematicImportWindow(snapshot,recognition,plan,project,project.SdkPath);
         if (await dialog.ShowDialog<bool>(this) != true) return;
-        ProjectConfig next = SchematicSyncPlanner.ApplyUpdate(project, plan, dialog.SelectedChangeIds);
+        if(SerializeProject()!=expected){await ConfirmAsync("工程已修改","收到原理图后，当前工程又发生了修改，请重新同步。");return;}
+        ProjectConfig next = SchematicSyncPlanner.ApplyUpdate(project,dialog.FinalPlan??plan,dialog.SelectedChangeIds);
         HashSet<string> previousErrors = ConfigValidator.Validate(project).Where(d => d.Severity == "错误").Select(d => d.Message).ToHashSet();
         Diagnostic[] newErrors = ConfigValidator.Validate(next).Where(d => d.Severity == "错误" && !previousErrors.Contains(d.Message)).ToArray();
         if (newErrors.Length > 0)
         {
-            string message = "应用后会出现以下新的配置错误：\n" + string.Join("\n", newErrors.Select(e => "• " + e.Message))
-                + "\n\n仍要应用吗？应用后可在工作台修正，也可以点“撤销”恢复。";
-            if (!await ConfirmAsync("同步结果需要检查", message)) return;
+            await ConfirmAsync("同步结果需要检查","配置未通过校验，已保留原工程。\n"+string.Join("\n",newErrors.Select(e=>"• "+e.Message)));
+            return;
         }
         project = next;
         MarkChanged();
@@ -134,9 +135,12 @@ public sealed partial class MainWindow
             await ConfirmAsync("未识别到ESP32主控", string.Join("\n", recognition.Warnings));
             return;
         }
-        var dialog = new SchematicImportWindow(snapshot, recognition);
+        string preferred=hasProject?project.SdkPath:SdkRunner.Discover()??"";
+        var dialog = new SchematicImportWindow(snapshot,recognition,sdkPath:preferred);
         if (await dialog.ShowDialog<bool>(this) != true || dialog.FinalRecognition?.SelectedController is null) return;
-        string sdk = SdkRunner.Discover() ?? (hasProject ? project.SdkPath : "");
+        string target=dialog.FinalRecognition.SelectedController.Target;
+        string sdk=IdfVersionSupport.SupportsTarget(SdkRunner.ReadVersion(preferred),target)?preferred:
+            SdkRunner.DiscoverAll().FirstOrDefault(s=>IdfVersionSupport.SupportsTarget(s.Version,target))?.Path??"";
         ProjectConfig imported = SchematicSyncPlanner.CreateProject(dialog.FinalRecognition, dialog.SelectedProposals, sdk);
         StartProjectConfig(imported);
         SetStatus("已从嘉立创EDA导入 · 请检查配置后保存工程");

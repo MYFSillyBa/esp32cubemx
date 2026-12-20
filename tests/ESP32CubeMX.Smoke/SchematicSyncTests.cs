@@ -111,10 +111,12 @@ internal static class SchematicSyncTests
         Check(Pin(recognition.Proposals, 8) is { Function: "GPIO_Input", PullUp: true, Confidence: SchematicConfidence.Confirmed } && Pin(recognition.Proposals, 8)!.Evidence.Contains("SW1"), "switch-to-ground topology maps a pulled-up input");
         Check(Pin(recognition.Proposals, 19) is { Function: "GPIO_Output", Confidence: SchematicConfidence.Probable } && Pin(recognition.Proposals, 19)!.Evidence.Contains("LED1")
             && recognition.Warnings.Any(w => w.Contains("GPIO19") && w.Contains("降为")), "LED through resistor maps to GPIO output and USB-mux pin is downgraded to a review item");
-        Check(Pin(recognition.Proposals, 3) is { Function: "GPIO_Input", Confidence: SchematicConfidence.Probable }, "unknown connected pin is only a probable input suggestion");
-        Check(Pin(recognition.Proposals, 9) is { Function: "ADC1_CH8", Confidence: SchematicConfidence.Probable } && recognition.Proposals.Any(p => p.Instance == "ADC1"), "ADC label chooses a real analog channel");
+        Check(Pin(recognition.Proposals, 3) is { Function: "", Confidence: SchematicConfidence.Unidentified }, "unknown connected pin remains unconfigured");
+        Check(Pin(recognition.Proposals, 9) is { Function: "ADC1_CH8" } && recognition.Proposals.Any(p => p.Instance == "ADC1"), "ADC label chooses a real analog channel");
+        var ai=await SchematicAiAssistant.AnalyzeAsync(recognition,new("https://example.invalid/v1","test-model","test"),sdkPath,handler:new SchematicAiProvider());
+        Check(ai.Accepted==1&&ai.Rejected==1&&Pin(ai.Recognition.Proposals,3) is {Function:"GPIO_Input",Confidence:SchematicConfidence.Probable,Origin:"AI 辅助"}&&Pin(ai.Recognition.Proposals,4)?.Function=="UART1_RX","AI schematic suggestions use validated physical pins without overriding confirmed local rules");
 
-        var confirmed = recognition.Proposals.Where(p => p.Confidence == SchematicConfidence.Confirmed).ToArray();
+        var confirmed = recognition.Proposals.Where(p => SchematicSyncPlanner.DefaultProposalIds(recognition).Contains(p.Id)).ToArray();
         var project = SchematicSyncPlanner.CreateProject(recognition, confirmed, sdkPath);
         Check(project.Target == "esp32s3" && project.PackageId == "esp32s3-wroom1" && project.Name == "Schematic_Test", "first import creates the selected target, package and safe project name");
         Check(project.Pins.Any(p => p.Pin == 4 && p.Function == "UART1_RX") && project.Pins.Any(p => p.Pin == 8 && p.Function == "GPIO_Input" && p.PullUp), "first import writes confirmed pin assignments");
@@ -151,19 +153,21 @@ internal static class SchematicSyncTests
         var lockedPlan = SchematicSyncPlanner.PlanUpdate(locked, renamedRecognition);
         Check(lockedPlan.Changes.SingleOrDefault(c => c.Id == "pin:8") is { IsConflict: true, DefaultSelected: false }, "locked pin is never overwritten by an automatic update");
 
-        // A topology change removes the auto-created UART and downgrades its pins to probable generic inputs.
+        // A topology change must keep the UART group coherent until the user confirms removal.
         var noUartSnapshot = SchematicSnapshotReader.Parse(Fixture.Replace("\"name\": \"GPIO4\", \"net\": \"SERIAL_A\"", "\"name\": \"GPIO4\", \"net\": \"SPARE_X\""));
         var noUartRecognition = SchematicRecognizer.Recognize(noUartSnapshot);
         var removalPlan = SchematicSyncPlanner.PlanUpdate(project, noUartRecognition);
-        Check(removalPlan.Changes.Any(c => c.Id == "peripheral:UART1" && c.IsRemoval && c.DefaultSelected), "update plan proposes removing auto-created peripheral when wiring disappears");
-        Check(removalPlan.Changes.Count(c => c.Id is "pin:4" or "pin:5" && c.Action == "Update" && !c.DefaultSelected) == 2, "wiring change downgrades former UART pins to probable input suggestions");
+        Check(removalPlan.Changes.Any(c => c.Id == "peripheral:UART1" && c.IsRemoval && !c.DefaultSelected), "uncertain topology change requires review of the UART group");
+        Check(removalPlan.Changes.Count(c => c.Id is "pin:4" or "pin:5" && c.IsRemoval && !c.DefaultSelected) == 2, "wiring change marks old UART connections for review");
         var updated = SchematicSyncPlanner.ApplyUpdate(project, removalPlan, removalPlan.Changes.Where(c => c.DefaultSelected).Select(c => c.Id));
-        Check(!updated.Peripherals.Any(p => p.Instance == "UART1") && updated.Pins.Single(p => p.Pin == 4).Function == "UART1_RX", "default removal selection removes only the auto peripheral, not unconfirmed pin changes");
+        Check(updated.Peripherals.Any(p => p.Instance == "UART1") && updated.Pins.Single(p => p.Pin == 4).Function == "UART1_RX", "default selection retains uncertain UART group");
+        var removed=SchematicSyncPlanner.ApplyUpdate(project,removalPlan,["peripheral:UART1"]);
+        Check(!ConfigValidator.EffectivePeripherals(removed).Any(p=>p.Instance=="UART1"),"confirmed group removal also removes associated pins");
         var deleted = ProjectStore.Load(savedPath);
         deleted.Pins.RemoveAll(p => p.Pin == 4);
         var deletedPlan = SchematicSyncPlanner.PlanUpdate(deleted, noUartRecognition);
         Check(deletedPlan.Changes.Any(c => c.Id == "pin:4" && c.IsConflict && c.Current is null), "deleted imported pin becomes a conflict instead of being silently re-added");
-        var afterUnrelatedChange = SchematicSyncPlanner.ApplyUpdate(deleted, deletedPlan, ["peripheral:UART1"]);
+        var afterUnrelatedChange = SchematicSyncPlanner.ApplyUpdate(deleted, deletedPlan, []);
         Check(SchematicSyncPlanner.PlanUpdate(afterUnrelatedChange, noUartRecognition).Changes.Any(c => c.Id == "pin:4" && c.IsConflict),
             "declined conflict baseline survives an unrelated accepted change");
 
@@ -174,16 +178,18 @@ internal static class SchematicSyncTests
         Check(ping.Contains("esp32cubemx-connector") && server.Port is >= 41720 and <= 41729, "loopback connector server exposes a narrow local ping endpoint");
         string poll = await http.GetStringAsync($"http://127.0.0.1:{server.Port}/esp32cubemx/poll");
         Check(poll.Contains("\"command\":\"read\""), "connector poll endpoint asks the plugin for a snapshot");
-        using var post = await http.PostAsync($"http://127.0.0.1:{server.Port}/esp32cubemx/snapshot", new StringContent(Fixture));
+        using var rejected = await http.PostAsync($"http://127.0.0.1:{server.Port}/esp32cubemx/snapshot?requestId=wrong", new StringContent(Fixture));
+        Check(rejected.StatusCode==HttpStatusCode.Forbidden,"connector rejects stale request identifiers");
+        using var post = await http.PostAsync($"http://127.0.0.1:{server.Port}/esp32cubemx/snapshot?requestId={server.RequestId}", new StringContent(Fixture));
         Check(post.IsSuccessStatusCode && await server.WaitForSnapshotAsync() == Fixture, "connector server completes the imported snapshot");
-        using var second = await http.PostAsync($"http://127.0.0.1:{server.Port}/esp32cubemx/snapshot", new StringContent(Fixture));
+        using var second = await http.PostAsync($"http://127.0.0.1:{server.Port}/esp32cubemx/snapshot?requestId={server.RequestId}", new StringContent(Fixture));
         Check(second.StatusCode == HttpStatusCode.Conflict, "connector server accepts only one snapshot per user click");
 
         await using var chunkedServer = SchematicConnectorServer.Start();
         using TcpClient tcp = new();
         await tcp.ConnectAsync(IPAddress.Loopback, chunkedServer.Port);
         string chunkedPayload = "{\"source\":\"easyeda-chunked-request\"}";
-        string chunkedRequest = $"POST /esp32cubemx/snapshot HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\nContent-Type: text/plain\r\n\r\n{Convert.ToString(Encoding.UTF8.GetByteCount(chunkedPayload), 16)}\r\n{chunkedPayload}\r\n0\r\n\r\n";
+        string chunkedRequest = $"POST /esp32cubemx/snapshot?requestId={chunkedServer.RequestId} HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\nContent-Type: text/plain\r\n\r\n{Convert.ToString(Encoding.UTF8.GetByteCount(chunkedPayload), 16)}\r\n{chunkedPayload}\r\n0\r\n\r\n";
         using NetworkStream tcpStream = tcp.GetStream();
         await tcpStream.WriteAsync(Encoding.ASCII.GetBytes(chunkedRequest));
         using StreamReader responseReader = new(tcpStream);
@@ -191,5 +197,15 @@ internal static class SchematicSyncTests
         Check(rawResponse.Contains("200 OK") && await chunkedServer.WaitForSnapshotAsync() == chunkedPayload, "connector server decodes chunked POST from EasyEDA request API");
 
         return checks;
+    }
+
+    private sealed class SchematicAiProvider:HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
+        {
+            string arguments="""{"pins":[{"gpio":3,"function":"GPIO_Input","evidence":"SPARE_IO U1"},{"gpio":4,"function":"GPIO_Output","evidence":"SERIAL_A U2"}],"peripherals":[]}""";
+            string payload=System.Text.Json.JsonSerializer.Serialize(new{choices=new[]{new{message=new{content="",tool_calls=new[]{new{id="schematic",type="function",function=new{name="submit_schematic_analysis",arguments}}}}}},usage=new{prompt_tokens=100,completion_tokens=40}});
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent(payload,Encoding.UTF8,"application/json")});
+        }
     }
 }

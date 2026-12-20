@@ -5,7 +5,7 @@ namespace ESP32CubeMX.Core;
 
 public sealed record AdcMapping(int Unit, int Channel, int Gpio);
 public sealed record TouchMapping(int Channel,int Gpio);
-public sealed record SiliconVariant(string Template,string Name,int IntegratedFlashMb,int IntegratedPsramMb,bool OctalMemoryRequired);
+public sealed record SiliconVariant(string Template,string Name,int IntegratedFlashMb,int IntegratedPsramMb,bool OctalMemoryRequired,bool OctalFlashRequired=false);
 
 public sealed class SocHardware
 {

@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
 using ESP32CubeMX.Core;
@@ -19,6 +20,14 @@ public sealed partial class MainWindow
         hardwareDetails.Children.Add(Sub($"SoC 数据 ESP-IDF {soc.Source} · {soc.Pins.Length} GPIO · {soc.Matrix.Count} Matrix 信号 · {soc.IoMux.Count} IO MUX 定义"));
         hardwareDetails.Children.Add(Sub($"当前封装 {device.PackageType} · {device.Pins.Count} 焊盘 · {device.Source}"));
         hardwareDetails.Children.Add(Button("查阅官方资料",()=>{Ui.OpenUrl(device.Documentation.Length>0?device.Documentation:ChipCatalog.Get(project.Target).Documentation);return Task.CompletedTask;}));
+        var sources=new StackPanel{Spacing=6,Children={Heading("资料来源与校验值"),Sub(device.HasVerifiedPinout?"封装数据库具有可用引脚映射。":"封装引脚仍待核实。")}};
+        foreach(var source in DatabaseProvenance.Describe(project))
+        {
+            var link=QuietButton(source.Name+" ↗",()=>{Ui.OpenUrl(source.Url);return Task.CompletedTask;});
+            var row=new StackPanel{Spacing=3,Children={link,Sub(source.Revision+(source.Sha256.Length>0?" · SHA-256 "+source.Sha256:""))}};
+            sources.Children.Add(row);
+        }
+        hardwareDetails.Children.Add(new Expander{Header="展开资料来源",Content=Card(sources),IsExpanded=false});
         var kind=Choice(["外设实例","硬件能力 (SOC)","GPIO Matrix","IO MUX","ADC 通道","触摸通道"],"外设实例",240);
         var query=new TextBox{Watermark="能力 / 信号名称",Width=320};
         var list=new ListBox{Height=440};var hint=Sub("");
@@ -139,6 +148,20 @@ public sealed partial class MainWindow
         componentSettings.Children.Clear();componentSettings.Children.Add(Heading("ESP Component Registry"));
         componentSettings.Children.Add(Sub("按命名空间/组件名添加依赖，生成 idf_component.yml，由 ESP-IDF Component Manager 解析和下载。"));
         var name=Field("",320);name.Watermark="espressif/组件名称";var version=Field("*",160);
+        var query=Field("",300);query.Watermark="搜索组件名称或功能";
+        var status=Sub($"离线精选 · 当前芯片 {project.Target}");
+        var results=new ListBox{Height=190};var versions=new ComboBox{Width=180,ItemTemplate=new FuncDataTemplate<RegistryComponent>((item,_)=>new TextBlock{Text=item.Version})};
+        var detail=Sub("");var searchTarget=project.Target;
+        void ShowResults(IReadOnlyList<RegistryComponent> items){results.ItemsSource=items;results.SelectedIndex=items.Count>0?0:-1;}
+        void SelectComponent(){if(results.SelectedItem is not RegistryComponent item){versions.ItemsSource=null;detail.Text="";return;}versions.ItemsSource=new[]{item};versions.SelectedIndex=0;name.Text=item.Name;version.Text=item.Version;detail.Text=$"{item.Name} · {(item.Targets.Length==0?"Registry 未限定芯片":string.Join(" / ",item.Targets))} · ESP-IDF {(item.IdfConstraint.Length==0?"由构建时解析":item.IdfConstraint)}";}
+        results.SelectionChanged+=(_,_)=>SelectComponent();
+        versions.SelectionChanged+=(_,_)=>{if(versions.SelectedItem is RegistryComponent selected){name.Text=selected.Name;version.Text=selected.Version;detail.Text=$"{selected.Name} · ESP-IDF {(selected.IdfConstraint.Length==0?"由构建时解析":selected.IdfConstraint)}";}};
+        var offline=QuietButton("离线搜索",()=>{ShowResults(ComponentRegistry.SearchOffline(query.Text??"",searchTarget));status.Text="离线精选 · 版本由构建工具解析";return Task.CompletedTask;});
+        var online=Button("在线搜索",async ()=>{status.Text="正在查询 Espressif 组件库…";try{var found=await ComponentRegistry.SearchAsync(query.Text??"",searchTarget);ShowResults(found);status.Text=$"在线结果 · {found.Count} 项，已按组件声明过滤目标芯片";}catch(Exception e){status.Text="在线查询失败 · "+e.Message;}});
+        var fetch=QuietButton("读取可选版本",async ()=>{if(results.SelectedItem is not RegistryComponent selected)return;status.Text="正在读取版本…";try{var available=await ComponentRegistry.VersionsAsync(selected.Name,searchTarget);if(!ReferenceEquals(results.SelectedItem,selected))return;versions.ItemsSource=available;versions.SelectedIndex=available.Count>0?0:-1;status.Text=$"可选版本 · {available.Count} 项";}catch(Exception e){status.Text="读取版本失败 · "+e.Message;}});
+        var browse=QuietButton("组件详情 ↗",()=>{if(results.SelectedItem is RegistryComponent selected)Ui.OpenUrl(selected.Url);return Task.CompletedTask;});
+        componentSettings.Children.Add(Card(new StackPanel{Spacing=8,Children={new WrapPanel{Children={query,offline,online}},status,results,new WrapPanel{Children={fetch,versions,browse}},detail}}));
+        ShowResults(ComponentRegistry.SearchOffline("",searchTarget));name.Text="";version.Text="*";
         var add=new StackPanel{Orientation=Orientation.Horizontal,Spacing=12,Children={Labeled("组件名称",name),Labeled("版本约束",version)}};
         add.Children.Add(Button("添加依赖",()=>{if(string.IsNullOrWhiteSpace(name.Text)||project.Components.Any(c=>c.Name==name.Text)){SetStatus("请输入唯一的组件名称。");return Task.CompletedTask;}project.Components.Add(new(){Name=name.Text.Trim(),Version=version.Text??"*"});MarkChanged();DrawComponents();Validate();return Task.CompletedTask;}));
         add.Children.Add(Button("浏览组件库",()=>{Ui.OpenUrl("https://components.espressif.com/");return Task.CompletedTask;}));componentSettings.Children.Add(add);

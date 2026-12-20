@@ -1,7 +1,7 @@
 # ESP32CubeMX 插件
 
 - [jlceda-esp32cubemx](jlceda-esp32cubemx/README.md)：嘉立创EDA专业版扩展 **ESP32CubeMX Connector** 的源码、构建配置、详情说明和使用步骤。
-- [release/esp32cubemx-connector_v0.1.0.eext](release/esp32cubemx-connector_v0.1.0.eext)：可直接在嘉立创EDA专业版「扩展管理器 → 导入」中安装的发布包。
+- [release/esp32cubemx-connector_v0.2.0.eext](release/esp32cubemx-connector_v0.2.0.eext)：可直接在嘉立创EDA专业版「扩展管理器 → 导入」中安装的发布包。
 
 构建插件：
 

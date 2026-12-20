@@ -84,14 +84,13 @@ async function getActiveProject(): Promise<{
 	catch {
 		project = undefined;
 	}
-	const data = Array.isArray(project?.data) ? project.data : [];
 	let schematicUuid = '';
-	for (const board of data) {
-		const candidate = asString(board?.schematic?.uuid);
-		if (candidate) {
-			schematicUuid = candidate;
-			break;
-		}
+	try {
+		const schematic = await eda.dmt_Schematic.getCurrentSchematicInfo();
+		schematicUuid = asString(schematic?.uuid);
+	}
+	catch {
+		schematicUuid = '';
 	}
 	const name = asString(project?.friendlyName) || asString(project?.name).replace(/^\//, '');
 	return {
@@ -213,37 +212,20 @@ function countComponents(netlist: RawNetlist | undefined): number {
 }
 
 async function readRawNetlist(): Promise<RawNetlist> {
-	let netlist = tryParseNetlist(await eda.sch_Netlist.getNetlist());
+	const netlist = tryParseNetlist(await eda.sch_Netlist.getNetlist());
 	if (netlist && countComponents(netlist) > 0)
 		return netlist;
-
-	// Old projects can be opened without an active schematic page. Activate the
-	// first page in the editor so the netlist API can return its contents.
-	let pages: Array<{ uuid: string }> = [];
-	try {
-		pages = await eda.dmt_Schematic.getAllSchematicPagesInfo() || [];
-	}
-	catch {
-		pages = [];
-	}
-	if (pages.length > 0) {
-		try {
-			await eda.dmt_EditorControl.openDocument(pages[0].uuid);
-			await new Promise(resolve => setTimeout(resolve, 250));
-		}
-		catch {
-			// The retry below reports a useful error if the page cannot be loaded.
-		}
-		netlist = tryParseNetlist(await eda.sch_Netlist.getNetlist());
-	}
-	if (!netlist)
-		throw new Error('无法读取当前原理图网表。请确认嘉立创EDA专业版中打开了一个原理图工程。');
-	return netlist;
+	throw new Error('无法读取当前原理图网表。请在嘉立创EDA中打开目标原理图图页后重试。');
 }
 
 export async function buildSchematicSnapshot(): Promise<SchematicSnapshot> {
+	const before = await getActiveProject();
+	if (!before.schematicUuid)
+		throw new Error('请在嘉立创EDA中打开需要同步的原理图图页。');
 	const rawNetlist = await readRawNetlist();
 	const project = await getActiveProject();
+	if (before.projectId !== project.projectId || before.schematicUuid !== project.schematicUuid)
+		throw new Error('读取期间切换了工程或原理图，请重新同步。');
 	const { components, nets } = normalizeComponents(rawNetlist);
 	return {
 		schema: SNAPSHOT_SCHEMA,

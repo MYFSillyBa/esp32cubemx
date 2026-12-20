@@ -200,7 +200,7 @@ public sealed class PackageDiagram : Control
         hits.Add((hit,pin));hits.Add((pad,pin));
     }
 
-    private static IBrush PinColor(PhysicalPin pin,PinAssignment? assignment,bool reserved,bool conflict)
+    private IBrush PinColor(PhysicalPin pin,PinAssignment? assignment,bool reserved,bool conflict)
     {
         if(conflict)return Brush.Parse("#F16C79");
         if(reserved)return Brush.Parse("#B79A70");
@@ -209,9 +209,8 @@ public sealed class PackageDiagram : Control
         if(pin.Category is "Enable" or "Dedicated" or "Unknown")return Brush.Parse("#8D9AB0");
         if(pin.Category=="NC")return Brush.Parse("#D2D7DD");
         if(assignment is null)return Available;
-        if(assignment.Function.StartsWith("ADC"))return Brush.Parse("#9D80D9");
-        if(assignment.Function.StartsWith("GPIO"))return Brush.Parse("#55B8A2");
-        return Brush.Parse("#7798EC");
+        return Brush.Parse(PinRouting.Describe(project!,assignment.Pin,assignment.Function).Kind switch
+        {PinRouteKind.Fixed=>"#9D80D9",PinRouteKind.Gpio=>"#55B8A2",PinRouteKind.Native=>"#467CD8",PinRouteKind.Matrix=>"#A35DB9",PinRouteKind.Invalid=>"#F16C79",_=>"#7798EC"});
     }
 
     private enum Align{Left,Center,Right}

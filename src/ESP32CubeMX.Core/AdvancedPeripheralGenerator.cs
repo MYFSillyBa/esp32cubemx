@@ -108,7 +108,15 @@ internal static class AdvancedPeripheralGenerator
                 string mode=tx?"tx":"rx";
                 int words=N("MemorySymbols",0)>0?N("MemorySymbols",0):HardwareDatabase.Get(project.Target).Count("RMT_MEM_WORDS_PER_CHANNEL");
                 if(words<=0)throw new InvalidOperationException("RMT 内存块长度资料缺失。");
-                add($"rmt_{mode}_channel_config_t {id}_cfg = {{ .gpio_num = {Pin(tx?"OUT":"IN")}, .clk_src = {Clock("RMT_CLK_SRC_DEFAULT")}, .resolution_hz = {N("ResolutionHz",1000000)}, .mem_block_symbols = {words}, {(tx?$".trans_queue_depth = {N("QueueSize",4)}, ":"")}.intr_priority = {N("InterruptPriority",0)}, .flags.invert_{(tx?"out":"in")} = {N("Invert",0)}, .flags.with_dma = {N("Dma",0)} }};");
+                int rmtPriority=N("InterruptPriority",0);
+                string rmtClock=Clock("RMT_CLK_SRC_DEFAULT");
+                if(HardwareDatabase.Get(project.Target).Count("RMT_GROUPS")==1)
+                {
+                    var group=ConfigValidator.EffectivePeripherals(project).Where(x=>x.Kind is "RMTTX" or "RMTRX");
+                    if(rmtPriority==0)rmtPriority=group.Select(x=>ConfigValidator.Number(x,"InterruptPriority",0)).FirstOrDefault(x=>x>0);
+                    if(rmtClock=="RMT_CLK_SRC_DEFAULT")rmtClock=group.Select(x=>x.ClockSource).FirstOrDefault(c=>c.Length>0&&c!="RMT_CLK_SRC_DEFAULT")??rmtClock;
+                }
+                add($"rmt_{mode}_channel_config_t {id}_cfg = {{ .gpio_num = {Pin(tx?"OUT":"IN")}, .clk_src = {rmtClock}, .resolution_hz = {N("ResolutionHz",1000000)}, .mem_block_symbols = {words}, {(tx?$".trans_queue_depth = {N("QueueSize",4)}, ":"")}.intr_priority = {rmtPriority}, .flags.invert_{(tx?"out":"in")} = {N("Invert",0)}, .flags.with_dma = {N("Dma",0)} }};");
                 add($"ESP_ERROR_CHECK(rmt_new_{mode}_channel(&{id}_cfg, &{handle}));");
                 add($"ESP_ERROR_CHECK(rmt_enable({handle}));");
                 break;

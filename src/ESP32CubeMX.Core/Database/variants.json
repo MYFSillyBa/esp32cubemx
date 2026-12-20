@@ -1,5 +1,183 @@
 [
   {
+    "template": "esp32s3-wroom1",
+    "name": "ESP32-S3-WROOM-1-N4",
+    "integratedFlashMb": 4,
+    "integratedPsramMb": 0,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "esp32s3-wroom1",
+    "name": "ESP32-S3-WROOM-1-N8",
+    "integratedFlashMb": 8,
+    "integratedPsramMb": 0,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "esp32s3-wroom1",
+    "name": "ESP32-S3-WROOM-1-N16",
+    "integratedFlashMb": 16,
+    "integratedPsramMb": 0,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "esp32s3-wroom1",
+    "name": "ESP32-S3-WROOM-1-H4",
+    "integratedFlashMb": 4,
+    "integratedPsramMb": 0,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "esp32s3-wroom1",
+    "name": "ESP32-S3-WROOM-1-N4R2",
+    "integratedFlashMb": 4,
+    "integratedPsramMb": 2,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "esp32s3-wroom1",
+    "name": "ESP32-S3-WROOM-1-N8R2",
+    "integratedFlashMb": 8,
+    "integratedPsramMb": 2,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "esp32s3-wroom1",
+    "name": "ESP32-S3-WROOM-1-N16R2",
+    "integratedFlashMb": 16,
+    "integratedPsramMb": 2,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "esp32s3-wroom1",
+    "name": "ESP32-S3-WROOM-1-N4R8",
+    "integratedFlashMb": 4,
+    "integratedPsramMb": 8,
+    "octalMemoryRequired": true
+  },
+  {
+    "template": "esp32s3-wroom1",
+    "name": "ESP32-S3-WROOM-1-N8R8",
+    "integratedFlashMb": 8,
+    "integratedPsramMb": 8,
+    "octalMemoryRequired": true
+  },
+  {
+    "template": "esp32s3-wroom1",
+    "name": "ESP32-S3-WROOM-1-N16R8",
+    "integratedFlashMb": 16,
+    "integratedPsramMb": 8,
+    "octalMemoryRequired": true
+  },
+  {
+    "template": "esp32s3-wroom1",
+    "name": "ESP32-S3-WROOM-1-N16R16VA",
+    "integratedFlashMb": 16,
+    "integratedPsramMb": 16,
+    "octalMemoryRequired": true
+  },
+  {
+    "template": "esp32s3-wroom1u",
+    "name": "ESP32-S3-WROOM-1U-N4",
+    "integratedFlashMb": 4,
+    "integratedPsramMb": 0,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "esp32s3-wroom1u",
+    "name": "ESP32-S3-WROOM-1U-N8",
+    "integratedFlashMb": 8,
+    "integratedPsramMb": 0,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "esp32s3-wroom1u",
+    "name": "ESP32-S3-WROOM-1U-N16",
+    "integratedFlashMb": 16,
+    "integratedPsramMb": 0,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "esp32s3-wroom1u",
+    "name": "ESP32-S3-WROOM-1U-H4",
+    "integratedFlashMb": 4,
+    "integratedPsramMb": 0,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "esp32s3-wroom1u",
+    "name": "ESP32-S3-WROOM-1U-N4R2",
+    "integratedFlashMb": 4,
+    "integratedPsramMb": 2,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "esp32s3-wroom1u",
+    "name": "ESP32-S3-WROOM-1U-N8R2",
+    "integratedFlashMb": 8,
+    "integratedPsramMb": 2,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "esp32s3-wroom1u",
+    "name": "ESP32-S3-WROOM-1U-N16R2",
+    "integratedFlashMb": 16,
+    "integratedPsramMb": 2,
+    "octalMemoryRequired": false
+  },
+  {
+    "template": "esp32s3-wroom1u",
+    "name": "ESP32-S3-WROOM-1U-N4R8",
+    "integratedFlashMb": 4,
+    "integratedPsramMb": 8,
+    "octalMemoryRequired": true
+  },
+  {
+    "template": "esp32s3-wroom1u",
+    "name": "ESP32-S3-WROOM-1U-N8R8",
+    "integratedFlashMb": 8,
+    "integratedPsramMb": 8,
+    "octalMemoryRequired": true
+  },
+  {
+    "template": "esp32s3-wroom1u",
+    "name": "ESP32-S3-WROOM-1U-N16R8",
+    "integratedFlashMb": 16,
+    "integratedPsramMb": 8,
+    "octalMemoryRequired": true
+  },
+  {
+    "template": "esp32s3-wroom1u",
+    "name": "ESP32-S3-WROOM-1U-N16R16VA",
+    "integratedFlashMb": 16,
+    "integratedPsramMb": 16,
+    "octalMemoryRequired": true
+  },
+  {
+    "template": "ki-esp32-s3-wroom-2",
+    "name": "ESP32-S3-WROOM-2-N16R8V",
+    "integratedFlashMb": 16,
+    "integratedPsramMb": 8,
+    "octalMemoryRequired": true,
+    "octalFlashRequired": true
+  },
+  {
+    "template": "ki-esp32-s3-wroom-2",
+    "name": "ESP32-S3-WROOM-2-N32R8V",
+    "integratedFlashMb": 32,
+    "integratedPsramMb": 8,
+    "octalMemoryRequired": true,
+    "octalFlashRequired": true
+  },
+  {
+    "template": "ki-esp32-s3-wroom-2",
+    "name": "ESP32-S3-WROOM-2-N32R16V",
+    "integratedFlashMb": 32,
+    "integratedPsramMb": 16,
+    "octalMemoryRequired": true,
+    "octalFlashRequired": true
+  },
+  {
     "template": "esp32-qfn48",
     "name": "ESP32-D0WD",
     "integratedFlashMb": 0,

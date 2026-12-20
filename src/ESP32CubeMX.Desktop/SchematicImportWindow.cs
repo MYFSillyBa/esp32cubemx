@@ -12,7 +12,14 @@ internal sealed class SchematicImportWindow : Window
     private readonly SchematicSnapshot snapshot;
     private readonly bool updateMode;
     private SchematicRecognitionResult recognition;
-    private readonly SchematicUpdatePlan? updatePlan;
+    private SchematicUpdatePlan? updatePlan;
+    private readonly ProjectConfig? currentProject;
+    private readonly string sdkPath;
+    private readonly Button aiButton=new(){Content="AI 辅助识别",Background=Brush.Parse("#6545B5"),Foreground=Brushes.White,Padding=new Thickness(14,7),CornerRadius=new CornerRadius(7)};
+    private readonly TextBlock aiStatus=new(){Foreground=Muted,FontSize=12,TextWrapping=TextWrapping.Wrap};
+    private readonly CancellationTokenSource lifetime=new();
+    private ComboBox? controllerPicker;
+    private bool aiBusy,updatingChecks;
     private readonly StackPanel items = new() { Spacing = 10 };
     private readonly TextBlock summary = new() { Foreground = Ink, TextWrapping = TextWrapping.Wrap, FontSize = 13 };
     private readonly TextBlock feedback = new() { Foreground = Muted, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
@@ -24,12 +31,15 @@ internal sealed class SchematicImportWindow : Window
     public IReadOnlyList<SchematicProposal> SelectedProposals { get; private set; } = [];
     public IReadOnlyList<string> SelectedChangeIds { get; private set; } = [];
     public SchematicRecognitionResult? FinalRecognition { get; private set; }
+    public SchematicUpdatePlan? FinalPlan=>updatePlan;
 
-    public SchematicImportWindow(SchematicSnapshot snapshot, SchematicRecognitionResult recognition, SchematicUpdatePlan? updatePlan = null)
+    public SchematicImportWindow(SchematicSnapshot snapshot,SchematicRecognitionResult recognition,SchematicUpdatePlan? updatePlan=null,ProjectConfig? currentProject=null,string sdkPath="")
     {
         this.snapshot = snapshot;
         this.recognition = recognition;
         this.updatePlan = updatePlan;
+        this.currentProject=currentProject;
+        this.sdkPath=sdkPath;
         updateMode = updatePlan is not null;
         Title = updateMode ? "从嘉立创EDA更新配置" : "从嘉立创EDA导入原理图";
         Icon = Ui.AppIcon;
@@ -48,6 +58,8 @@ internal sealed class SchematicImportWindow : Window
             Padding = new Thickness(20, 8), CornerRadius = new CornerRadius(8), FontWeight = FontWeight.SemiBold
         };
         apply.Click += OnApply;
+        aiButton.Click+=async(_,_)=>await AnalyzeWithAiAsync();
+        Closed+=(_,_)=>{lifetime.Cancel();lifetime.Dispose();};
         Content = BuildLayout();
         ShowFirstImportOptions();
     }
@@ -67,6 +79,7 @@ internal sealed class SchematicImportWindow : Window
             var control = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 12 };
             control.Children.Add(new TextBlock { Text = "ESP32 主控", Foreground = Muted, VerticalAlignment = VerticalAlignment.Center });
             var combo = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
+            controllerPicker=combo;
             foreach (var candidate in recognition.Controllers)
                 combo.Items.Add($"{candidate.Reference} · {candidate.DisplayName}");
             int initial = 0;
@@ -83,6 +96,7 @@ internal sealed class SchematicImportWindow : Window
                 if (combo.SelectedIndex < 0 || combo.SelectedIndex >= recognition.Controllers.Count) return;
                 recognition = SchematicRecognizer.Recognize(snapshot, recognition.Controllers[combo.SelectedIndex]);
                 evidence.Text = recognition.SelectedController?.Evidence ?? "";
+                aiStatus.Text="";
                 ShowFirstImportOptions();
             };
             var wrap = new StackPanel { Spacing = 0, Children = { combo, evidence } };
@@ -100,7 +114,9 @@ internal sealed class SchematicImportWindow : Window
             Grid.SetRow(info, 1); grid.Children.Add(info);
         }
 
-        var summaryStack = new StackPanel { Spacing = 8, Children = { summary, warningBorder } };
+        var aiRow=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=10};
+        aiRow.Children.Add(aiStatus);Grid.SetColumn(aiButton,1);aiRow.Children.Add(aiButton);
+        var summaryStack = new StackPanel { Spacing = 8, Children = { summary,aiRow,warningBorder } };
         Grid.SetRow(summaryStack, 2); grid.Children.Add(summaryStack);
         var scroll = new ScrollViewer { Content = items, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto, Margin = new Thickness(0, 4, 0, 4) };
         Grid.SetRow(scroll, 3);
@@ -129,11 +145,12 @@ internal sealed class SchematicImportWindow : Window
         }
         var peripherals = recognition.Proposals.Where(p => p.IsPeripheral).ToArray();
         var pins = recognition.Proposals.Where(p => p.IsPin).ToArray();
-        if (peripherals.Length > 0) AddSection("外设", peripherals.Select(p => (p.Title, p.Detail, p.Evidence, p.Confidence, OptionAction: (string?)null, Proposal: (SchematicProposal?)p, Change: (SchematicChange?)null, Default: p.Confidence == SchematicConfidence.Confirmed)));
-        if (pins.Length > 0) AddSection("引脚", pins.Select(p => (p.Title, p.Detail, p.Evidence, p.Confidence, OptionAction: (string?)null, Proposal: (SchematicProposal?)p, Change: (SchematicChange?)null, Default: p.Confidence == SchematicConfidence.Confirmed)));
+        var defaults=SchematicSyncPlanner.DefaultProposalIds(recognition);
+        if (peripherals.Length > 0) AddSection("外设", peripherals.Select(p => (p.Title, p.Detail, p.Evidence, p.Confidence, OptionAction: (string?)null, Proposal: (SchematicProposal?)p, Change: (SchematicChange?)null, Default: defaults.Contains(p.Id))));
+        if (pins.Length > 0) AddSection("引脚", pins.Select(p => (p.Title, p.Detail, p.Evidence, p.Confidence, OptionAction: (string?)null, Proposal: (SchematicProposal?)p, Change: (SchematicChange?)null, Default: defaults.Contains(p.Id))));
         if (recognition.Proposals.Count == 0) items.Children.Add(new TextBlock { Text = "没有可自动应用的配置项。仍可点“应用导入”创建主控和封装工程，随后在软件里手动配置。", Foreground = Muted, TextWrapping = TextWrapping.Wrap });
-        int defaults = recognition.Proposals.Count(p => p.Confidence == SchematicConfidence.Confirmed);
-        summary.Text = $"识别到 {recognition.Proposals.Count} 条建议；默认勾选 {defaults} 条“确定”项。“推测”项请检查后再勾选。取消不会创建工程。";
+        summary.Text=$"映射 {pins.Length} 个 GPIO · 已识别 {pins.Count(p=>p.IsApplicable)} 个 · 待识别 {pins.Count(p=>!p.IsApplicable)} 个 · 默认选中 {defaults.Count} 项。";
+        apply.IsEnabled=true;RefreshAiButton();
         SetWarnings();
     }
 
@@ -141,7 +158,7 @@ internal sealed class SchematicImportWindow : Window
     {
         items.Children.Clear(); options.Clear();
         var plan = updatePlan!;
-        var groups = plan.Changes.GroupBy(c => c.Category == "peripheral" ? "外设" : "引脚").OrderBy(g => g.Key == "外设" ? 0 : 1);
+        var groups = plan.Changes.GroupBy(c => c.Category switch{"package"=>"具体型号与存储","peripheral"=>"外设",_=>"引脚"}).OrderBy(g => g.Key == "具体型号与存储"?0:g.Key=="外设"?1:2);
         foreach (var group in groups)
             AddSection(group.Key, group.Select(c => (c.Title, c.Reason.Length == 0 ? c.Detail : c.Reason + "\n" + c.Detail, c.Evidence, c.Confidence,
                 OptionAction: (string?)(c.IsConflict ? "冲突" : c.IsRemoval ? "将移除" : c.Action == "Add" ? "新增" : "更新"),
@@ -149,6 +166,7 @@ internal sealed class SchematicImportWindow : Window
         int defaults = plan.Changes.Count(c => c.DefaultSelected);
         summary.Text = $"发现 {plan.Changes.Count} 项差异（其中冲突 {plan.Changes.Count(c => c.IsConflict)} 项）；默认勾选 {defaults} 项。取消不会修改工程。";
         apply.IsEnabled = plan.Changes.Count > 0;
+        RefreshAiButton();
         SetWarnings();
     }
 
@@ -172,14 +190,80 @@ internal sealed class SchematicImportWindow : Window
             var badges = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
             badges.Children.Add(Badge(entry.Confidence switch { SchematicConfidence.Confirmed => "确定", SchematicConfidence.Probable => "推测", _ => "未识别" },
                 entry.Confidence == SchematicConfidence.Confirmed ? Accent : Brush.Parse("#925B12")));
+            if((entry.Proposal??entry.Change?.Incoming)?.Origin=="AI 辅助")badges.Children.Add(Badge("AI 辅助",Brush.Parse("#6545B5")));
+            if(entry.Change?.Locked==true)badges.Children.Add(Badge("已锁定",Brush.Parse("#A32B3C")));
             if (entry.OptionAction is not null) badges.Children.Add(Badge(entry.OptionAction, entry.OptionAction == "冲突" ? Brush.Parse("#A32B3C") : Muted));
             content.Children.Add(badges);
             if (!string.IsNullOrWhiteSpace(entry.Detail)) content.Children.Add(new TextBlock { Text = entry.Detail, Foreground = Ink, FontSize = 12.5, TextWrapping = TextWrapping.Wrap });
             if (!string.IsNullOrWhiteSpace(entry.Evidence)) content.Children.Add(new TextBlock { Text = "依据：" + entry.Evidence, Foreground = Muted, FontSize = 11.5, TextWrapping = TextWrapping.Wrap });
-            var box = new CheckBox { IsChecked = entry.Default, Content = content, Margin = new Thickness(0, 0, 0, 10) };
+            var box = new CheckBox { IsChecked = entry.Default,IsEnabled=entry.Proposal?.IsApplicable!=false&&entry.Change?.Locked!=true,Content = content, Margin = new Thickness(0, 0, 0, 10) };
             options.Add((box, entry.Proposal, entry.Change));
+            string group=entry.Change?.GroupId??SchematicSyncPlanner.GroupOf(entry.Proposal);
+            box.IsCheckedChanged+=(_,_)=>{
+                if(updatingChecks||group.Length==0)return;
+                updatingChecks=true;
+                try
+                {
+                    foreach(var option in options.Where(o=>o.Box.IsEnabled&&(o.Change?.GroupId??SchematicSyncPlanner.GroupOf(o.Proposal))==group))
+                        option.Box.IsChecked=box.IsChecked;
+                }
+                finally{updatingChecks=false;}
+            };
             items.Children.Add(box);
         }
+    }
+
+    private void RefreshAiButton()
+    {
+        int count=recognition.Proposals.Count(p=>p.IsPin&&p.Confidence!=SchematicConfidence.Confirmed);
+        bool configured=AiSettingsStore.Load().IsConfigured;
+        aiButton.IsEnabled=!aiBusy&&configured&&count>0;
+        if(string.IsNullOrWhiteSpace(aiStatus.Text))
+            aiStatus.Text=configured?$"{count} 条待确认连接，可通过已配置的 AI 分析相关原理图网络。":"配置 AI 服务后可辅助识别复杂电路。";
+    }
+
+    private async Task AnalyzeWithAiAsync()
+    {
+        if(aiBusy)return;
+        var settings=AiSettingsStore.Load();
+        if(!settings.IsConfigured)return;
+        aiBusy=true;aiButton.IsEnabled=false;apply.IsEnabled=false;
+        if(controllerPicker is not null)controllerPicker.IsEnabled=false;
+        aiStatus.Text="正在分析原理图器件、网络和主控功能…";
+        try
+        {
+            var result=await SchematicAiAssistant.AnalyzeAsync(recognition,settings,SelectedSdk(),lifetime.Token);
+            if(lifetime.IsCancellationRequested)return;
+            recognition=result.Recognition;
+            if(updateMode&&currentProject is not null)updatePlan=SchematicSyncPlanner.PlanUpdate(currentProject,recognition);
+            aiStatus.Text=$"AI 补充 {result.Accepted} 条已通过配置校验的建议，{result.Rejected} 条未通过。"+(result.Usage.CacheRate is double rate?$" 缓存命中率 {rate:F1}%。":"");
+            ShowFirstImportOptions();
+        }
+        catch(OperationCanceledException) when(lifetime.IsCancellationRequested){}
+        catch(Exception error){if(!lifetime.IsCancellationRequested)aiStatus.Text="AI 识别失败："+error.Message;}
+        finally
+        {
+            aiBusy=false;
+            if(!lifetime.IsCancellationRequested){if(controllerPicker is not null)controllerPicker.IsEnabled=true;apply.IsEnabled=!updateMode||updatePlan?.Changes.Count>0;RefreshAiButton();}
+        }
+    }
+
+    private string SelectedSdk()
+    {
+        string? target=recognition.SelectedController?.Target;
+        if(target is null)return sdkPath;
+        if(currentProject is not null)return currentProject.SdkPath;
+        if(IdfVersionSupport.SupportsTarget(SdkRunner.ReadVersion(sdkPath),target))return sdkPath;
+        return SdkRunner.DiscoverAll().FirstOrDefault(s=>IdfVersionSupport.SupportsTarget(s.Version,target))?.Path??"";
+    }
+
+    private bool CheckSelected(ProjectConfig next,ProjectConfig baseline)
+    {
+        var old=ConfigValidator.Validate(baseline).Where(d=>d.Severity=="错误").Select(d=>d.Message).ToHashSet();
+        var errors=ConfigValidator.Validate(next).Where(d=>d.Severity=="错误"&&!old.Contains(d.Message)).ToArray();
+        if(errors.Length==0)return true;
+        feedback.Text="配置未通过校验，请调整勾选项。 "+string.Join("；",errors.Select(d=>d.Message));
+        return false;
     }
 
     private static Control Badge(string text, IBrush color) => new Border
@@ -194,6 +278,9 @@ internal sealed class SchematicImportWindow : Window
         {
             if (recognition.SelectedController is null) return;
             SelectedProposals = options.Where(item => item.Box.IsChecked == true && item.Proposal is not null).Select(item => item.Proposal!).ToArray();
+            var empty=SchematicSyncPlanner.CreateProject(recognition,[],SelectedSdk());
+            var candidate=SchematicSyncPlanner.CreateProject(recognition,SelectedProposals,SelectedSdk());
+            if(!CheckSelected(candidate,empty))return;
             FinalRecognition = recognition;
             Close(true);
             return;
@@ -205,6 +292,7 @@ internal sealed class SchematicImportWindow : Window
             return;
         }
         SelectedChangeIds = ids;
+        if(currentProject is not null&&!CheckSelected(SchematicSyncPlanner.ApplyUpdate(currentProject,updatePlan!,ids),currentProject))return;
         FinalRecognition = recognition;
         Close(true);
     }

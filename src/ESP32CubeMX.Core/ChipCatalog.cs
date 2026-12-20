@@ -78,6 +78,7 @@ public static class ChipCatalog
             foreach(var touch in hardware.Touch.Where(a=>a.Gpio==number))functions.Add($"Touch0_CH{touch.Channel}");
             if(seed.Target=="esp32" && number is 25 or 26)functions.Add($"DAC{number-24}_OUT");
             if(seed.Target=="esp32s2" && number is 17 or 18)functions.Add($"DAC{number-16}_OUT");
+            functions.AddRange(DedicatedPinFunctions.ForPin(seed.Target,number));
             string note=original?.Note??"";
             if(seed.Target=="esp32" && number is 16 or 17)note="部分 PSRAM 型号占用";
             if(hardware.RtcPins.Contains(number))note=string.Join(" · ",new[]{note,"RTC IO"}.Where(s=>s.Length>0));

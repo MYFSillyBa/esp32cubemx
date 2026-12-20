@@ -299,7 +299,7 @@ public sealed partial class MainWindow : Window
         Grid.SetRow(diagram,1);center.Children.Add(diagram);
         var bottom=new Grid{ColumnDefinitions=new("*,Auto"),Margin=new Thickness(12,8),ColumnSpacing=8};
         var legend=new WrapPanel();
-        foreach(var (label,color) in new[]{("GPIO","#B9C5D2"),("电源","#E9C574"),("已配置","#55B8A2"),("外设","#7798EC"),("模拟","#9D80D9"),("保留","#B79A70")})
+        foreach(var (label,color) in new[]{("空闲","#B9C5D2"),("电源","#E9C574"),("GPIO","#55B8A2"),("IO MUX","#467CD8"),("Matrix","#A35DB9"),("专用","#9D80D9"),("驱动路由","#7798EC"),("保留","#B79A70")})
             legend.Children.Add(LegendSwatch(label,color));
         bottom.Children.Add(legend);
         var zoom=new StackPanel{Orientation=Orientation.Horizontal,Spacing=4,Children={QuietButton("−",()=>{diagram.ZoomBy(1/1.2);return Task.CompletedTask;}),zoomLabel,QuietButton("+",()=>{diagram.ZoomBy(1.2);return Task.CompletedTask;}),QuietButton("适应",()=>{diagram.ResetView();return Task.CompletedTask;})}};
@@ -420,12 +420,14 @@ public sealed partial class MainWindow : Window
         var heading=new Grid{ColumnDefinitions=new("*,Auto"),Margin=new Thickness(0,0,0,12)};
         heading.Children.Add(new StackPanel{Spacing=4,Children={Heading("物理引脚清单"),Sub(package.ToString())}});
         var export=Button("导出 CSV",ExportPinout);Grid.SetColumn(export,1);heading.Children.Add(export);pinTable.Children.Add(heading);
-        pinTable.Children.Add(TableRow(["焊盘","引脚名称","GPIO","分配信号","类别","中心坐标 mm"],true));
+        pinTable.Children.Add(TableRow(["焊盘","引脚名称","GPIO","分配信号","路由 / 类别","中心坐标 mm"],true));
         foreach(var pin in package.Pins)
         {
             var assignment=project.Pins.FirstOrDefault(p=>p.Pin==pin.Gpio);
             var land=package.GetPadGeometry(pin);
-            var row=TableRow([pin.Number.ToString(),pin.Name,pin.Gpio?.ToString()??"—",assignment?.Function??"—",PhysicalCategory(pin),$"{land.Xmm:0.###}, {land.Ymm:0.###}"],false);
+            var route=assignment is null?null:PinRouting.Describe(project,assignment.Pin,assignment.Function);
+            var row=TableRow([pin.Number.ToString(),pin.Name,pin.Gpio?.ToString()??"—",assignment?.Function??"—",route?.Label??PhysicalCategory(pin),$"{land.Xmm:0.###}, {land.Ymm:0.###}"],false);
+            if(route is not null)ToolTip.SetTip(row,route.Detail);
             row.Background=pin.Number%2==0?Subtle:Panel;
             row.PointerPressed+=(_,_)=>{SelectPhysicalPin(pin);SelectWorkspace(0);};
             pinTable.Children.Add(row);
@@ -453,13 +455,13 @@ public sealed partial class MainWindow : Window
         var file=await StorageProvider.SaveFilePickerAsync(new(){Title="导出物理引脚清单",SuggestedFileName=project.Name+"-pinout.csv",DefaultExtension="csv",FileTypeChoices=[new("CSV"){Patterns=["*.csv"]}]});
         if(file?.TryGetLocalPath() is not string path)return null;
         string Csv(string value)=>"\""+value.Replace("\"","\"\"")+"\"";
-        var rows=new List<string>{"Pad,Name,GPIO,Function,Label,Category,X_mm,Y_mm,LandWidth_mm,LandHeight_mm"};
+        var rows=new List<string>{"Pad,Name,GPIO,Function,Label,Category,Route,X_mm,Y_mm,LandWidth_mm,LandHeight_mm"};
         var package=PackageCatalog.ForProject(project);
         foreach(var pin in package.Pins)
         {
             var assignment=project.Pins.FirstOrDefault(p=>p.Pin==pin.Gpio);
             var land=package.GetPadGeometry(pin);
-            rows.Add(FormattableString.Invariant($"{pin.Number},{Csv(pin.Name)},{pin.Gpio},{Csv(assignment?.Function??"")},{Csv(assignment?.Label??"")},{pin.Category},{land.Xmm},{land.Ymm},{land.WidthMm},{land.HeightMm}"));
+            rows.Add(FormattableString.Invariant($"{pin.Number},{Csv(pin.Name)},{pin.Gpio},{Csv(assignment?.Function??"")},{Csv(assignment?.Label??"")},{pin.Category},{Csv(assignment is null?"":PinRouting.Describe(project,assignment.Pin,assignment.Function).Label)},{land.Xmm},{land.Ymm},{land.WidthMm},{land.HeightMm}"));
         }
         File.WriteAllLines(path,rows,new System.Text.UTF8Encoding(true));SetStatus("引脚清单已导出");return path;
     }
@@ -497,8 +499,10 @@ public sealed partial class MainWindow : Window
         var driveField=Labeled("驱动强度",drive);var interruptField=Labeled("中断触发方式",interrupt);
         var priorityField=Labeled("GPIO ISR 优先级（所有 GPIO 共用）",priority);
         pinEditor.Children.Add(initial);pinEditor.Children.Add(driveField);pinEditor.Children.Add(interruptField);pinEditor.Children.Add(priorityField);pinEditor.Children.Add(hold);
-        void UpdatePinFields(){string selected=choice.SelectedItem?.ToString()??"";bool gpioOutput=selected is "GPIO_Output" or "GPIO_OpenDrain" or "GPIO_InputOutput" or "GPIO_RTC_Output" or "GPIO_RTC_OpenDrain" or "GPIO_RTC_InputOutput";initial.IsEnabled=initial.IsVisible=gpioOutput&&pin.CanOutput;drive.IsEnabled=driveField.IsVisible=gpioOutput&&pin.CanOutput;interrupt.IsEnabled=interruptField.IsVisible=priorityField.IsVisible=selected=="GPIO_Interrupt";hold.IsEnabled=hold.IsVisible=selected.StartsWith("GPIO_");pullOptions.IsVisible=pin.HasPull&&!selected.StartsWith("ADC")&&!selected.StartsWith("DAC")&&!selected.StartsWith("Touch");}
-        choice.SelectionChanged+=(_,_)=>UpdatePinFields();UpdatePinFields();
+        void UpdatePinFields(){string selected=choice.SelectedItem?.ToString()??"";bool gpioOutput=selected is "GPIO_Output" or "GPIO_OpenDrain" or "GPIO_InputOutput" or "GPIO_RTC_Output" or "GPIO_RTC_OpenDrain" or "GPIO_RTC_InputOutput";initial.IsEnabled=initial.IsVisible=gpioOutput&&pin.CanOutput;drive.IsEnabled=driveField.IsVisible=gpioOutput&&pin.CanOutput;interrupt.IsEnabled=interruptField.IsVisible=priorityField.IsVisible=selected=="GPIO_Interrupt";hold.IsEnabled=hold.IsVisible=selected.StartsWith("GPIO_");pullOptions.IsVisible=pin.HasPull&&!DedicatedPinFunctions.IsDedicated(selected)&&!selected.StartsWith("ADC")&&!selected.StartsWith("DAC")&&!selected.StartsWith("Touch");}
+        var routeInfo=Sub("");pinEditor.Children.Insert(4,routeInfo);
+        void UpdateRoute(){string selected=choice.SelectedItem?.ToString()??"未分配";var route=selected=="未分配"?null:PinRouting.Describe(project,pin.Number,selected);routeInfo.Text=route is null?"":$"{route.Label} · {route.Detail}";routeInfo.IsVisible=route is not null;}
+        choice.SelectionChanged+=(_,_)=>{UpdatePinFields();UpdateRoute();};UpdatePinFields();UpdateRoute();
         var apply=Button("应用引脚配置", () =>
         {
             if (existing?.Locked == true && locked.IsChecked == true && choice.SelectedItem?.ToString() != existing.Function) { SetStatus("请先取消当前引脚的锁定。"); return Task.CompletedTask; }
@@ -913,7 +917,7 @@ public sealed partial class MainWindow : Window
     private void Validate()
     {
         var messages = ConfigValidator.Validate(project); diagnostics.Children.Clear(); diagnostics.Children.Add(Heading("实时配置检查"));
-        foreach (var diagnostic in messages) diagnostics.Children.Add(new Border{Background=Brush.Parse(diagnostic.Severity=="错误"?"#FDECEC":"#FFF5DF"),CornerRadius=new CornerRadius(7),Padding=new Thickness(10),Child=new TextBlock { Text=$"{diagnostic.Severity} · {diagnostic.Message}", Foreground=diagnostic.Severity=="错误"?Brush.Parse("#A32B3C"):Brush.Parse("#825919"),TextWrapping=TextWrapping.Wrap }});
+        foreach (var diagnostic in messages.OrderByDescending(d=>d.Severity=="错误")) diagnostics.Children.Add(new Border{Background=Brush.Parse(diagnostic.Severity=="错误"?"#FDECEC":"#FFF5DF"),CornerRadius=new CornerRadius(7),Padding=new Thickness(10),Child=new TextBlock { Text=$"{diagnostic.Severity} · {diagnostic.Category}\n{diagnostic.Message}"+(diagnostic.Suggestion.Length>0?"\n"+diagnostic.Suggestion:""), Foreground=diagnostic.Severity=="错误"?Brush.Parse("#A32B3C"):Brush.Parse("#825919"),TextWrapping=TextWrapping.Wrap }});
         if(messages.Count==0)diagnostics.Children.Add(Sub("当前配置通过已实现的校验规则。"));
         counts.Text=$"{project.Pins.Count} 引脚  ·  {messages.Count(d=>d.Severity=="错误")} 错误  ·  {messages.Count(d=>d.Severity=="警告")} 警告";
         if(toolTabs.SelectedIndex==3)DrawResources();

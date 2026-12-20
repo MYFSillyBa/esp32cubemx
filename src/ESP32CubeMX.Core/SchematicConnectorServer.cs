@@ -93,6 +93,11 @@ public sealed class SchematicConnectorServer : IAsyncDisposable
             }
             if (request.Method == "POST" && request.Path == "/esp32cubemx/snapshot")
             {
+                if(!string.Equals(request.RequestId,requestId,StringComparison.Ordinal))
+                {
+                    await RespondAsync(stream,403,"{\"ok\":false,\"error\":\"invalid request id\"}",timeout.Token).ConfigureAwait(false);
+                    return;
+                }
                 if (request.Body.Length == 0)
                 {
                     await RespondAsync(stream, 400, "{\"ok\":false,\"error\":\"empty snapshot\"}", timeout.Token).ConfigureAwait(false);
@@ -110,7 +115,20 @@ public sealed class SchematicConnectorServer : IAsyncDisposable
         finally { client.Dispose(); }
     }
 
-    private sealed record Request(string Method, string Path, byte[] Body);
+    private sealed record Request(string Method,string Path,string? RequestId,byte[] Body);
+
+    private static Request MakeRequest(string method,string target,byte[] body)
+    {
+        var parts=target.Split('?',2);
+        string? id=null;
+        if(parts.Length==2)
+        {
+            var keys=parts[1].Split('&',StringSplitOptions.RemoveEmptyEntries).Select(p=>p.Split('=',2))
+                .Where(p=>p.Length==2&&p[0]=="requestId").ToArray();
+            if(keys.Length==1)id=keys[0][1];
+        }
+        return new(method.ToUpperInvariant(),parts[0],id,body);
+    }
 
     private static async Task<Request?> ReadRequestAsync(NetworkStream stream, CancellationToken token)
     {
@@ -150,10 +168,7 @@ public sealed class SchematicConnectorServer : IAsyncDisposable
         {
             byte[]? chunkedBody = await ReadChunkedBodyAsync(stream, all, start, token).ConfigureAwait(false);
             if (chunkedBody is null) return null;
-            string targetPath = requestLine[1];
-            int queryIndex = targetPath.IndexOf('?');
-            if (queryIndex >= 0) targetPath = targetPath[..queryIndex];
-            return new(requestLine[0].ToUpperInvariant(), targetPath, chunkedBody);
+            return MakeRequest(requestLine[0],requestLine[1],chunkedBody);
         }
         byte[] body = new byte[contentLength];
         int available = Math.Min(all.Length - start, contentLength);
@@ -165,10 +180,7 @@ public sealed class SchematicConnectorServer : IAsyncDisposable
             if (read <= 0) return null;
             offset += read;
         }
-        string path = requestLine[1];
-        int query = path.IndexOf('?');
-        if (query >= 0) path = path[..query];
-        return new(requestLine[0].ToUpperInvariant(), path, body);
+        return MakeRequest(requestLine[0],requestLine[1],body);
     }
 
     // Chromium/Electron's fetch (used by EasyEDA's sys_ClientUrl.request) sends string bodies with
@@ -220,7 +232,7 @@ public sealed class SchematicConnectorServer : IAsyncDisposable
     private static async Task RespondAsync(NetworkStream stream, int status, string body, CancellationToken token)
     {
         byte[] payload = Encoding.UTF8.GetBytes(body);
-        string reason = status switch { 200 => "OK", 204 => "No Content", 400 => "Bad Request", 404 => "Not Found", 409 => "Conflict", _ => "Error" };
+        string reason = status switch { 200 => "OK", 204 => "No Content", 400 => "Bad Request", 403=>"Forbidden",404 => "Not Found", 409 => "Conflict", _ => "Error" };
         string head = $"HTTP/1.1 {status} {reason}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {payload.Length}\r\n"
             + "Access-Control-Allow-Origin: *\r\nAccess-Control-Allow-Headers: content-type\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\n"
             + "Cache-Control: no-store\r\nConnection: close\r\n\r\n";

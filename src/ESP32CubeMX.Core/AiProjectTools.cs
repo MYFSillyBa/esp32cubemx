@@ -104,7 +104,7 @@ public static class AiProjectTools
         }
         if(signal is not null)
         {
-            var candidates=PinAllocator.Candidates(context,signal).Select(n=>new{gpio=n,note=chip.Pins.First(p=>p.Number==n).Note,usedBy=context.Pins.FirstOrDefault(p=>p.Pin==n)?.Function,locked=context.Pins.FirstOrDefault(p=>p.Pin==n)?.Locked??false});
+            var candidates=PinAllocator.Candidates(context,signal).Select(n=>new{gpio=n,note=chip.Pins.First(p=>p.Number==n).Note,route=PinRouting.Describe(context,n,signal).Label,usedBy=context.Pins.FirstOrDefault(p=>p.Pin==n)?.Function,locked=context.Pins.FirstOrDefault(p=>p.Pin==n)?.Locked??false});
             return new(true,$"{signal} 的引脚候选。",candidates);
         }
         if(query is not null)

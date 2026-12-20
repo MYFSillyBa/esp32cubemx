@@ -46,6 +46,11 @@ public static class ChipCatalog
             if(seed.Target=="esp32" && number is 16 or 17) reserved=false;
             var functions = new List<string>{"GPIO_Input","GPIO_Interrupt"};
             if(output)functions.AddRange(["GPIO_Output","GPIO_OpenDrain","GPIO_InputOutput"]);
+            if(hardware.Supports("RTCIO_INPUT_OUTPUT")&&hardware.RtcPins.Contains(number))
+            {
+                functions.Add("GPIO_RTC_Input");
+                if(output)functions.AddRange(["GPIO_RTC_Output","GPIO_RTC_InputOutput","GPIO_RTC_OpenDrain"]);
+            }
             foreach(var kind in instances.Keys)
             {
                 var definition=PeripheralCatalog.Definitions[kind];
@@ -55,13 +60,18 @@ public static class ChipCatalog
                 foreach(var instance in PeripheralCatalog.Names(seed.Target,kind))
                     foreach(var signal in definition.Signals.Where(s=>!s.Output||output))
                     {
+                        string function=instance+"_"+signal.Name;
+                        if(hardware.FixedSignals.TryGetValue(function,out var fixedPins)&&!fixedPins.Contains(number))continue;
+                        if(kind is "AnalogComparator" or "SDIO" && !hardware.FixedSignals.ContainsKey(function))continue;
+                        if(kind=="Ethernet"&&signal.Name is not ("MDC" or "MDIO" or "RESET")&&!hardware.FixedSignals.ContainsKey(function))continue;
+                        if(kind is "LP_UART" or "LP_I2C" && PeripheralCatalog.FixedLpPin(seed.Target,kind,signal.Name)!=number)continue;
                         if(kind=="SDMMC"&&seed.Target=="esp32"&&signal.Name is not ("CD" or "WP"))
                         {
                             int fixedGpio=signal.Name switch {"CLK"=>14,"CMD"=>15,"D0"=>2,"D1"=>4,"D2"=>12,"D3"=>13,_=>-1};
                             if(number!=fixedGpio)continue;
                         }
                         if(kind=="PARLIO"&&signal.Name.StartsWith("D")&&int.TryParse(signal.Name[1..],out int busIndex)&&busIndex>=hardware.Count("PARLIO_TX_UNIT_MAX_DATA_WIDTH"))continue;
-                        functions.Add(instance+"_"+signal.Name);
+                        functions.Add(function);
                     }
             }
             foreach(var adc in hardware.Adc.Where(a=>a.Gpio==number))functions.Add($"ADC{adc.Unit}_CH{adc.Channel}");
@@ -70,6 +80,7 @@ public static class ChipCatalog
             if(seed.Target=="esp32s2" && number is 17 or 18)functions.Add($"DAC{number-16}_OUT");
             string note=original?.Note??"";
             if(seed.Target=="esp32" && number is 16 or 17)note="部分 PSRAM 型号占用";
+            if(hardware.RtcPins.Contains(number))note=string.Join(" · ",new[]{note,"RTC IO"}.Where(s=>s.Length>0));
             pins.Add(new(number,$"GPIO{number}",true,output,pull,reserved,note,reserved?[]:functions.Distinct().ToArray()));
         }
         return seed with {Pins=pins,Peripherals=peripherals,CoreCount=Math.Max(1,hardware.Count("CPU_CORES_NUM")),

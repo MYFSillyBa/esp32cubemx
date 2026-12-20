@@ -122,6 +122,27 @@ foreach(var kind in extraKinds)
 Check(!Errors(expanded),"expanded peripheral and system configuration");
 string advancedCode=ProjectGenerator.Render(expanded)["components/esp32mx_config/esp32mx.c"];
 Check(advancedCode.Contains("pcnt_new_unit")&&advancedCode.Contains("rmt_new_tx_channel")&&advancedCode.Contains("mcpwm_new_timer")&&advancedCode.Contains("i2s_new_channel")&&advancedCode.Contains("twai_new_node_onchip")&&advancedCode.Contains("esp32mx_enter_sleep")&&advancedCode.Contains("xQueueCreate"),"expanded driver initialization");
+var lowPower=new ProjectConfig{Name="mx_lowpower",Target="esp32c6",CpuFrequencyMHz=160,SdkPath=fake55,
+    Power=new(){SleepMode="Deep",WakeupMicroseconds=0,WakeupGpio=0},GpioInterruptPriority=1,
+    Pins=[new(){Pin=0,Function="GPIO_RTC_Input",PullUp=true},new(){Pin=1,Function="GPIO_Interrupt"}],
+    RtosObjects=[new(){Name="heartbeat",Kind="Timer",PeriodMs=1000,StartImmediately=true}]};
+foreach(string kind in new[]{"ULP","LP_UART","LP_I2C","SDIO","Thread"})
+{
+    var config=new PeripheralConfig{Kind=kind,Instance=kind+"0"};
+    Check(PinAllocator.TryAssign(lowPower,PeripheralCatalog.RequiredSignals(config),out _),kind+" allocation");
+    lowPower.Peripherals.Add(config);
+}
+lowPower.Peripherals.First(p=>p.Kind=="ULP").Parameters["WakeEvery"]="10";
+Check(!Errors(lowPower),"C6 LP, SDIO, RTC, FreeRTOS and Thread configuration");
+var lowPowerFiles=ProjectGenerator.Render(lowPower);
+var lowPowerCode=lowPowerFiles["components/esp32mx_config/esp32mx.c"];
+Check(lowPowerCode.Contains("rtc_gpio_init")&&lowPowerCode.Contains("esp_sleep_enable_ext1_wakeup_io")&&lowPowerCode.Contains("lp_core_uart_init")&&lowPowerCode.Contains("lp_core_i2c_master_init")&&lowPowerCode.Contains("sdio_slave_initialize")&&lowPowerCode.Contains("esp_openthread_init")&&lowPowerCode.Contains("xTimerCreate")&&lowPowerCode.Contains("ESP_INTR_FLAG_LEVEL1")&&lowPowerFiles["components/esp32mx_config/CMakeLists.txt"].Contains("ulp_embed_binary"),"C6 enhanced resource and driver generation");
+Check(ResourceAllocation.Describe(lowPower).Any(p=>p.Instance=="SDIO0"&&p.Dma.Contains("RX")),"DMA resource summary");
+var deepC3=new ProjectConfig{Target="esp32c3",CpuFrequencyMHz=160,SdkPath=fake61,Power=new(){SleepMode="Deep",WakeupMicroseconds=0,WakeupGpio=0}};
+Check(!Errors(deepC3)&&ProjectGenerator.Render(deepC3)["components/esp32mx_config/esp32mx.c"].Contains("esp_sleep_enable_gpio_wakeup_on_hp_periph_powerdown"),"IDF 6 deep sleep GPIO API");
+deepC3.Power.WakeupGpio=10;Check(Errors(deepC3),"deep sleep capability validation");
+var zigbeeProject=new ProjectConfig{Target="esp32c6",CpuFrequencyMHz=160,SdkPath=fake55,Peripherals=[new(){Kind="Zigbee",Instance="Zigbee0"}]};
+Check(!Errors(zigbeeProject)&&ProjectGenerator.Render(zigbeeProject)["partitions.csv"].Contains("zb_storage"),"Zigbee default partition and dependency generation");
 byte[] payload=Encoding.UTF8.GetBytes("mock installer");string hash=Convert.ToHexString(SHA256.HashData(payload));
 using(var manager=new UpdateManager(new(0,1,0),Path.Combine(output,"update"),new FakeHttp(payload,hash)))
 {
@@ -142,6 +163,16 @@ if(args.Contains("--idf"))
     ProjectGenerator.Generate(expanded,expandedDirectory);
     int exit=await SdkRunner.RunAsync(actualSdk,expandedDirectory,["build"],Console.WriteLine);
     Check(exit==0,"ESP-IDF real firmware compile");
+}
+if(args.Contains("--idf-next"))
+{
+    string? actualSdk=SdkRunner.Discover();
+    if(string.IsNullOrEmpty(actualSdk))throw new Exception("ESP-IDF SDK not discovered");
+    lowPower.SdkPath=actualSdk;
+    string directory=Path.Combine(output,"low-power-firmware");
+    ProjectGenerator.Generate(lowPower,directory);
+    int exit=await SdkRunner.RunAsync(actualSdk,directory,["build"],Console.WriteLine);
+    Check(exit==0,"ESP-IDF C6 LP Core, SDIO, Thread and RTC firmware compile");
 }
 
 sealed class FakeHttp(byte[] payload,string hash):HttpMessageHandler

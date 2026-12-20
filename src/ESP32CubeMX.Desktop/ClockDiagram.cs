@@ -68,7 +68,7 @@ internal sealed class ClockDiagram : Control
                 "LEDC" or "MCPWM"=>$"{ConfigValidator.Number(peripheral,"FrequencyHz",1000)} Hz PWM",
                 _=>$"{ConfigValidator.Number(peripheral,"ResolutionHz",1000000)} Hz 计数"
             };
-            Link(system,Node(peripheral.Instance,rate,x2,y));y+=54;
+            Link(system,Node(peripheral.Instance,rate+(peripheral.ClockSource.Length>0?" · "+peripheral.ClockSource:""),x2,y));y+=54;
         }
 
         void Text(string text,double x,double y,IBrush color,double size,bool bold=false)

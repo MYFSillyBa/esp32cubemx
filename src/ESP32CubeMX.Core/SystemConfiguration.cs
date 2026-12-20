@@ -5,7 +5,21 @@ namespace ESP32CubeMX.Core;
 
 public static class SystemConfiguration
 {
-    public static readonly string[] RtosKinds=["Queue","BinarySemaphore","CountingSemaphore","Mutex","RecursiveMutex","EventGroup"];
+    public static readonly string[] RtosKinds=["Queue","BinarySemaphore","CountingSemaphore","Mutex","RecursiveMutex","EventGroup","Timer"];
+
+    public static bool HasUlpWake(ProjectConfig project)=>ConfigValidator.EffectivePeripherals(project).Any(p=>p.Kind=="ULP"&&ConfigValidator.Number(p,"WakeEvery",0)>0);
+
+    public static bool Ext1Wake(ProjectConfig project,int gpio)
+    {
+        var soc=HardwareDatabase.Get(project.Target);
+        return soc.Count("PM_SUPPORT_EXT1_WAKEUP")>0&&soc.RtcPins.Contains(gpio)&&!(project.Target=="esp32h2"&&gpio==7);
+    }
+
+    public static IEnumerable<int> WakePins(ProjectConfig project,string mode)=>ChipCatalog.Get(project.Target).Pins
+        .Where(pin=>!pin.Reserved&&PackageCatalog.IsExposed(project,pin.Number)&&!ConfigValidator.IsMemoryReserved(project,pin.Number))
+        .Where(pin=>mode=="Light"||mode=="Deep"&&(Ext1Wake(project,pin.Number)||HardwareDatabase.Get(project.Target).DeepWakePins.Contains(pin.Number)))
+        .Where(pin=>project.Pins.All(p=>p.Pin!=pin.Number||p.Function is "GPIO_Input" or "GPIO_Interrupt" ||mode=="Deep"&&p.Function=="GPIO_RTC_Input"))
+        .Select(pin=>pin.Number);
 
     public static void Validate(ProjectConfig project,Action<string> error)
     {
@@ -14,12 +28,13 @@ public static class SystemConfiguration
         if(p.DynamicFrequency && (!chip.CpuFrequenciesMHz.Contains(p.MinimumMHz)||p.MinimumMHz>project.CpuFrequencyMHz))error("最低 CPU 频率必须受当前芯片支持，且小于或等于最高频率。");
         if(p.AutomaticLightSleep&&!p.DynamicFrequency)error("自动 Light Sleep 需要启用动态频率调整。");
         if(p.SleepMode is not ("None" or "Light" or "Deep"))error("睡眠模式不正确。");
-        if(p.WakeupMicroseconds<0 || (p.SleepMode!="None"&&p.WakeupMicroseconds==0&&p.WakeupGpio<0))error("睡眠模式至少需要一个唤醒源。");
+        if(p.WakeupMicroseconds<0 || (p.SleepMode!="None"&&p.WakeupMicroseconds==0&&p.WakeupGpio<0&&!(p.SleepMode=="Deep"&&HasUlpWake(project))))error("睡眠模式至少需要一个唤醒源。");
         if(p.WakeupGpio>=0)
         {
-            if(p.SleepMode!="Light")error("GPIO 电平唤醒选项适用于 Light Sleep。");
-            if(!PackageCatalog.IsExposed(project,p.WakeupGpio)||!chip.Pins.Any(pin=>pin.Number==p.WakeupGpio&&!pin.Reserved)||ConfigValidator.IsMemoryReserved(project,p.WakeupGpio))error("睡眠唤醒 GPIO 不可用。");
+            if(!WakePins(project,p.SleepMode).Contains(p.WakeupGpio))error("当前休眠模式不支持指定唤醒 GPIO，或该引脚已分配给其他功能。");
         }
+        if(p.MipiLdoChannel!=-1&&(project.Target!="esp32p4"||p.MipiLdoChannel is <1 or >4||p.MipiLdoVoltageMv is <1800 or >3300))error("MIPI DPHY 电源 LDO 参数无效。");
+        if(project.Watchdog.Configure&&(project.Watchdog.InterruptTimeoutMs is <10 or >10000||project.Watchdog.TaskTimeoutSeconds is <1 or >60))error("看门狗超时时间无效。");
         if(!double.IsFinite(p.ActiveMa)||!double.IsFinite(p.SleepMa)||!double.IsFinite(p.DutyPercent)||!double.IsFinite(p.BatteryMah)||p.ActiveMa<0||p.SleepMa<0||p.DutyPercent is <0 or >100||p.BatteryMah<=0)error("功耗估算参数不正确。");
         if(project.EnableWifi)
         {
@@ -45,6 +60,7 @@ public static class SystemConfiguration
         {
             if(!Regex.IsMatch(item.Name,@"^[A-Za-z_][A-Za-z0-9_]{0,30}$")||!RtosKinds.Contains(item.Kind)||item.Length is <1 or >65535||item.ItemSize is <1 or >65535||item.InitialCount<0||item.InitialCount>item.Length)error($"FreeRTOS 对象参数不正确：{item.Name}。");
             if(item.Kind=="BinarySemaphore"&&item.InitialCount>1)error($"二值信号量 {item.Name} 的初始值只能为 0 或 1。");
+            if(item.Kind=="Timer"&&item.PeriodMs is <10 or >100000000)error($"软件定时器 {item.Name} 周期应为 10–100000000 ms。");
         }
         if(project.RtosObjects.Select(o=>o.Name).Distinct().Count()!=project.RtosObjects.Count)error("FreeRTOS 对象名称重复。");
         foreach(var item in project.Components)
@@ -59,8 +75,6 @@ public static class SystemConfiguration
     {
         var w=project.Wireless;
         bool sta=w.WifiMode is "STA" or "APSTA",ap=w.WifiMode is "AP" or "APSTA";
-        add("ESP_ERROR_CHECK(esp_netif_init());");
-        add("ESP_ERROR_CHECK(esp_event_loop_create_default());");
         if(sta)add("esp_netif_create_default_wifi_sta();");
         if(ap)add("esp_netif_create_default_wifi_ap();");
         add("wifi_init_config_t wifi_config = WIFI_INIT_CONFIG_DEFAULT();");
@@ -125,6 +139,7 @@ public static class SystemConfiguration
     {
         "Queue"=>("freertos/queue.h","QueueHandle_t"),
         "EventGroup"=>("freertos/event_groups.h","EventGroupHandle_t"),
+        "Timer"=>("freertos/timers.h","TimerHandle_t"),
         _=>("freertos/semphr.h","SemaphoreHandle_t")
     };
 
@@ -135,6 +150,7 @@ public static class SystemConfiguration
             var (header,type)=RtosBinding(item.Kind);includes.Add(header);
             string handle="mx_rtos_"+item.Name;
             declarations.AppendLine($"{type} {handle};");
+            if(item.Kind=="Timer")declarations.AppendLine($"__attribute__((weak)) void esp32mx_timer_{item.Name}(TimerHandle_t timer) {{ (void)timer; }}");
             string create=item.Kind switch
             {
                 "Queue"=>$"xQueueCreate({item.Length}, {item.ItemSize})",
@@ -142,16 +158,23 @@ public static class SystemConfiguration
                 "CountingSemaphore"=>$"xSemaphoreCreateCounting({item.Length}, {item.InitialCount})",
                 "Mutex"=>"xSemaphoreCreateMutex()",
                 "RecursiveMutex"=>"xSemaphoreCreateRecursiveMutex()",
+                "Timer"=>$"xTimerCreate(\"{item.Name}\", pdMS_TO_TICKS({item.PeriodMs}), {(item.AutoReload?"pdTRUE":"pdFALSE")}, NULL, esp32mx_timer_{item.Name})",
                 _=>"xEventGroupCreate()"
             };
             add($"{handle} = {create};");add($"ESP_ERROR_CHECK({handle} ? ESP_OK : ESP_ERR_NO_MEM);");
             if(item.Kind=="BinarySemaphore"&&item.InitialCount>0)add($"xSemaphoreGive({handle});");
+            if(item.Kind=="Timer"&&item.StartImmediately)add($"ESP_ERROR_CHECK(xTimerStart({handle}, 0) == pdPASS ? ESP_OK : ESP_FAIL);");
         }
     }
 
-    public static void RenderPower(ProjectConfig project,ISet<string> includes,StringBuilder declarations,Action<string> add)
+    public static void RenderPower(ProjectConfig project,IdfVersionProfile profile,ISet<string> includes,StringBuilder declarations,Action<string> add)
     {
         var p=project.Power;
+        if(p.MipiLdoChannel>=1&&ConfigValidator.EffectivePeripherals(project).Any(a=>a.Kind is "MIPI_CSI" or "MIPI_DSI"))
+        {
+            includes.Add("esp_ldo_regulator.h");declarations.AppendLine("static esp_ldo_channel_handle_t mx_mipi_ldo;");
+            add($"esp_ldo_channel_config_t mx_mipi_ldo_cfg = {{ .chan_id = {p.MipiLdoChannel}, .voltage_mv = {p.MipiLdoVoltageMv} }}; ESP_ERROR_CHECK(esp_ldo_acquire_channel(&mx_mipi_ldo_cfg, &mx_mipi_ldo));");
+        }
         if(p.DynamicFrequency)
         {
             includes.Add("esp_pm.h");
@@ -162,10 +185,24 @@ public static class SystemConfiguration
         includes.Add("esp_sleep.h");
         declarations.AppendLine("void esp32mx_enter_sleep(void)\n{");
         if(p.WakeupMicroseconds>0)declarations.AppendLine($"    ESP_ERROR_CHECK(esp_sleep_enable_timer_wakeup({p.WakeupMicroseconds}ULL));");
+        if(p.SleepMode=="Deep"&&HasUlpWake(project))declarations.AppendLine("    ESP_ERROR_CHECK(esp_sleep_enable_ulp_wakeup());");
         if(p.WakeupGpio>=0)
         {
-            declarations.AppendLine($"    ESP_ERROR_CHECK(gpio_wakeup_enable({p.WakeupGpio}, GPIO_INTR_{(p.WakeOnHigh?"HIGH":"LOW")}_LEVEL));");
-            declarations.AppendLine("    ESP_ERROR_CHECK(esp_sleep_enable_gpio_wakeup());");
+            if(p.SleepMode=="Light")
+            {
+                declarations.AppendLine($"    ESP_ERROR_CHECK(gpio_wakeup_enable({p.WakeupGpio}, GPIO_INTR_{(p.WakeOnHigh?"HIGH":"LOW")}_LEVEL));");
+                declarations.AppendLine("    ESP_ERROR_CHECK(esp_sleep_enable_gpio_wakeup());");
+            }
+            else if(Ext1Wake(project,p.WakeupGpio))
+            {
+                string level=p.WakeOnHigh?"ANY_HIGH":project.Target=="esp32"?"ALL_LOW":"ANY_LOW";
+                declarations.AppendLine($"    ESP_ERROR_CHECK(esp_sleep_enable_ext1_wakeup_io(1ULL << {p.WakeupGpio}, ESP_EXT1_WAKEUP_{level}));");
+            }
+            else
+            {
+                string api=profile.IsSixOrNewer?"esp_sleep_enable_gpio_wakeup_on_hp_periph_powerdown":"esp_deep_sleep_enable_gpio_wakeup";
+                declarations.AppendLine($"    ESP_ERROR_CHECK({api}(1ULL << {p.WakeupGpio}, ESP_GPIO_WAKEUP_GPIO_{(p.WakeOnHigh?"HIGH":"LOW")}));");
+            }
         }
         declarations.AppendLine(p.SleepMode=="Deep"?"    esp_deep_sleep_start();":"    ESP_ERROR_CHECK(esp_light_sleep_start());");
         declarations.AppendLine("}");

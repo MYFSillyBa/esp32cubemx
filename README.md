@@ -2,7 +2,14 @@
 
 面向 ESP32 的独立可视化配置工具。C# / .NET 10 + Avalonia 构建桌面界面，生成 ESP-IDF C 工程，也可生成 PlatformIO 工程。
 
-## 当前版本 v0.3.0
+## 当前版本 v0.4.0
+
+- 新增 SDIO 从机、模拟比较器、RMII 以太网、低功耗协处理器及 LP UART/I²C、USB CDC Device、Thread、Zigbee 和 DVP/MIPI/ISP/H.264 初始化模板，按芯片和 SDK 提供相应配置。
+- 导入固定外设信号与 RTC IO 数据，增加可选外设时钟源、IOMUX 优先的自动引脚匹配、RTC GPIO、Deep Sleep GPIO/ULP 唤醒及 FreeRTOS 软件定时器。
+- 新增 DMA 与中断资源页、中断优先级、DMA 缓冲配置、看门狗参数及工程报告的资源需求表。具体通道由 ESP-IDF 驱动分配。
+- 外部 PHY、摄像头传感器、显示面板、无线入网和业务回调仍需结合具体硬件开发。各 SDK 的实际兼容性仍在分阶段完善。
+
+## v0.3.0 功能
 
 - 硬件数据库覆盖 13 个 ESP-IDF SoC 系列，包含 ESP32-S31，以及 ESP32-H4 / H21 预览系列。集成官方 SoC 能力、ADC / Touch 通道、GPIO Matrix、IOMUX 和时钟源定义。
 - 新增 36 套可导入的官方 KiCad 符号与封装配对、35 个具体芯片订货型号及 H4 / H21 官方 QFN 封装预览。型号选择可自动设置已知内置 Flash / PSRAM 容量及 Octal 引脚保护。

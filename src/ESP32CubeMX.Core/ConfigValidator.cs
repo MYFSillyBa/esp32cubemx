@@ -24,7 +24,11 @@ public static class ConfigValidator
         if(package.IntegratedFlashMb>0&&project.FlashSizeMb!=package.IntegratedFlashMb)Error($"{package.Name} 内置 {package.IntegratedFlashMb} MB Flash。");
         if (project.EnableWifi && !chip.Wifi) Error("当前芯片没有原生 Wi-Fi。");
         if (project.EnableBluetooth && !chip.Bluetooth) Error("当前芯片没有原生蓝牙。");
+        if(project.GpioInterruptPriority is <0 or >3) Error("GPIO 中断优先级应为 0–3。");
         if (project.Peripherals.Select(p => p.Instance).Distinct().Count() != project.Peripherals.Count) Error("外设实例配置重复。");
+        if(EffectivePeripherals(project).Count(p=>p.Kind is "IEEE802154" or "Thread" or "Zigbee")>1)Error("IEEE 802.15.4、Thread 和 Zigbee 共用同一无线控制器，请选择其中一种协议栈。");
+        if(EffectivePeripherals(project).Count(p=>p.Kind is "USB" or "USBDevice")>1)Error("USB Host 和 USB Device 共用当前配置的 OTG 控制器。");
+        if(project.Target=="esp32s3"&&EffectivePeripherals(project).Any(p=>p.Kind=="USBDevice")&&EffectivePeripherals(project).Any(p=>p.Kind=="USBSerialJTAG"))Error("ESP32-S3 USB Device 和 USB Serial/JTAG 共用内部 PHY。");
         foreach (var group in project.Pins.GroupBy(pin => pin.Pin).Where(group => group.Count() > 1)) Error($"GPIO{group.Key} 被重复分配。");
         foreach (var group in project.Pins.Where(pin => !pin.Function.StartsWith("GPIO_")).GroupBy(pin => pin.Function).Where(group => group.Count() > 1)) Error($"信号 {group.Key} 被重复分配。");
         foreach (var pin in project.Pins)
@@ -60,6 +64,7 @@ public static class ConfigValidator
             }
             if(IdfVersionSupport.TryResolve(project,out var sdk,out _) && !PeripheralCatalog.CanGenerate(project.Target,peripheral.Kind,sdk)) Error($"{peripheral.Instance} 的当前 SDK 生成适配尚未开放。");
             foreach(var parameter in schema.Parameters) CheckNumber(peripheral,parameter.Key,parameter.Default,parameter.Minimum,parameter.Maximum,Error);
+            if(peripheral.ClockSource.Length>0&&!ClockCatalog.Options(project,peripheral.Kind).Contains(peripheral.ClockSource))Error($"{peripheral.Instance} 的时钟源不受当前 SDK 支持。");
             var signals = project.Pins.Where(p => p.Function.StartsWith(peripheral.Instance + "_")).Select(p => p.Function[(peripheral.Instance.Length + 1)..]).ToHashSet();
             bool Has(string name) => signals.Contains(name);
             switch (peripheral.Kind)
@@ -97,6 +102,8 @@ public static class ConfigValidator
                         if(!hardware.Supports("ADC_DMA")||peripheral.Instance!="ADC1")Error("当前连续采样适配需要支持 ADC DMA 的 ADC1。");
                         int rate=Number(peripheral,"SampleRate",20000), minimum=hardware.Count("ADC_SAMPLE_FREQ_THRES_LOW"),maximum=hardware.Count("ADC_SAMPLE_FREQ_THRES_HIGH");
                         if((minimum>0&&rate<minimum)||(maximum>0&&rate>maximum))Error($"{peripheral.Instance} 连续采样频率超出硬件范围。");
+                        int align=Math.Max(1,hardware.Count("ADC_DIGI_DATA_BYTES_PER_CONV"));
+                        if(Number(peripheral,"FrameBytes",256)>Number(peripheral,"PoolBytes",4096)||Number(peripheral,"FrameBytes",256)%align!=0||Number(peripheral,"PoolBytes",4096)%align!=0)Error("ADC DMA 数据池和帧大小必须正确对齐，且帧大小不能超过数据池。");
                     }
                     break;
                 case "LEDC":
@@ -116,6 +123,7 @@ public static class ConfigValidator
                     int direction=Number(peripheral,"Direction",0);
                     if(direction!=1&&!Has("DOUT"))Error("I2S 发送模式需要 DOUT。");
                     if(direction!=0&&!Has("DIN"))Error("I2S 接收模式需要 DIN。");
+                    if(Number(peripheral,"DmaFrames",240)*2*(Number(peripheral,"Bits",16)==16?2:4)>4092)Error("I2S 单个 DMA 缓冲区超过 4092 字节。");
                     break;
                 default:
                     foreach(var signal in schema.Signals.Where(s=>s.Required))if(!Has(signal.Name))Error($"{peripheral.Instance} 缺少 {signal.Name} 引脚。");
@@ -128,8 +136,31 @@ public static class ConfigValidator
             if(peripheral.Kind=="TWAI"&&Number(peripheral,"DataRate",0)>0&&(!HardwareDatabase.Get(project.Target).Supports("TWAI_FD")||Number(peripheral,"DataRate",0)<Number(peripheral,"BitRate",500)))Error("当前芯片不支持此 CAN FD 数据速率。");
             if(peripheral.Kind=="USBSerialJTAG"&&project.Pins.Any(p=>chip.Pins.Any(pin=>pin.Number==p.Pin&&pin.Note.Contains("USB"))))Error("USB Serial/JTAG 与当前 GPIO 配置冲突。");
             if(peripheral.Kind=="USB"&&project.Pins.Any(p=>chip.Pins.Any(pin=>pin.Number==p.Pin&&pin.Note.Contains("USB"))))Error("USB Host 与当前 GPIO 配置冲突。");
+            if(peripheral.Kind=="USBDevice"&&project.Pins.Any(p=>chip.Pins.Any(pin=>pin.Number==p.Pin&&pin.Note.Contains("USB"))))Error("USB Device 与当前 GPIO 配置冲突。");
+            if(peripheral.Kind=="H264"&&(Number(peripheral,"QpMin",26)>Number(peripheral,"QpMax",30)||Number(peripheral,"Width",640)%16!=0||Number(peripheral,"Height",480)%16!=0))Error("H.264 硬件编码需要 16 像素对齐的尺寸及有效 QP 范围。");
+            if(peripheral.Kind is "LP_UART" or "LP_I2C" && !EffectivePeripherals(project).Any(p=>p.Kind=="ULP"))Error("LP 外设需要启用 ULP / LP Core。");
+            if(peripheral.Kind=="ULP"&&Number(peripheral,"ReserveBytes",4096)%4!=0)Error("ULP 内存大小必须为 4 字节倍数。");
+            if(peripheral.Kind=="ULP"&&project.Target is "esp32" or "esp32s2" or "esp32s3"&&Number(peripheral,"ReserveBytes",4096)>8176)Error("当前芯片可预留的 RTC 慢速内存最多 8176 字节。");
             if(peripheral.Kind=="USB"&&project.Target=="esp32s3"&&EffectivePeripherals(project).Any(p=>p.Kind=="USBSerialJTAG"))Error("ESP32-S3 USB Host 和 USB Serial/JTAG 共用内部 PHY。");
             if(peripheral.Kind=="Touch"&&!signals.Any(s=>s.StartsWith("CH")))Error("触摸传感器至少需要一个有效通道。");
+            if(peripheral.Kind=="AnalogComparator"&&Number(peripheral,"ExternalReference",0)==1&&!Has("REF"))Error("模拟比较器需要外部参考引脚。");
+            if(peripheral.Kind=="SDIO"&&Number(peripheral,"BufferSize",256)%4!=0)Error("SDIO DMA 缓冲区大小必须为 4 字节倍数。");
+            if(peripheral.Kind=="Ethernet"&&IdfVersionSupport.TryResolve(project,out var ethProfile,out _)&&ethProfile.IsSixOrNewer&&Number(peripheral,"Phy",0)!=0)Error("ESP-IDF 6.x 的内置以太网模板目前使用 Generic PHY，请将 PHY 参数设置为 0。");
+            if(peripheral.Kind=="PCNT"&&Number(peripheral,"Quadrature",0)==1&&!Has("LEVEL"))Error("PCNT 正交编码器需要 A/B 两相信号（EDGE/LEVEL）。");
+            if(peripheral.Kind is "RMTTX" or "RMTRX")
+            {
+                var hardware=HardwareDatabase.Get(project.Target);int words=hardware.Count("RMT_MEM_WORDS_PER_CHANNEL"),requested=Number(peripheral,"MemorySymbols",0);
+                if(Number(peripheral,"Dma",0)==1&&hardware.Count("RMT_SUPPORT_DMA")==0)Error("当前芯片的 RMT 不支持 DMA。");
+                if(requested>0&&(requested<words||requested%2!=0||Number(peripheral,"Dma",0)==0&&requested!=words))Error("RMT 内存符号数应符合硬件块大小，扩大缓冲区需要 DMA 模式。");
+            }
+            if(peripheral.Kind=="Thread"&&Number(peripheral,"AutoStart",0)==1&&(!project.Kconfig.TryGetValue("CONFIG_OPENTHREAD_NETWORK_MASTERKEY",out var key)||!Regex.IsMatch(key,"^\"[0-9a-fA-F]{32}\"$")))Error("自动启动 Thread 网络前请在 SDK 配置中填写 128 位网络密钥。");
+            if(peripheral.Kind is "MIPI_CSI" or "ISP" && Number(peripheral,"InputBits",8) is not (8 or 10))Error("MIPI CSI / ISP RAW 位宽仅支持 8 或 10 位配置。");
+            if(peripheral.Kind=="ISP")
+            {
+                var csi=EffectivePeripherals(project).FirstOrDefault(p=>p.Kind=="MIPI_CSI");
+                if(csi is null)Error("CSI ISP 需要启用 MIPI CSI 摄像头控制器。");
+                else if(Number(csi,"Width",640)!=Number(peripheral,"Width",640)||Number(csi,"Height",480)!=Number(peripheral,"Height",480)||Number(csi,"InputBits",8)!=Number(peripheral,"InputBits",8))Error("CSI 与 ISP 的分辨率、RAW 位宽必须一致。");
+            }
             if(peripheral.Kind=="LCD"&&Number(peripheral,"Psram",0)==1&&!project.EnablePsram)Error("RGB LCD 使用 PSRAM 帧缓冲需要启用 PSRAM。");
             if(peripheral.Kind=="MCPWM"&&Number(peripheral,"Complementary",0)==1)
             {
@@ -158,7 +189,7 @@ public static class ConfigValidator
             }
         }
         foreach (var pair in EffectivePeripherals(project).Where(p => p.Kind == "LEDC" && p.Instance.StartsWith("LEDC") && int.TryParse(p.Instance[4..], out _)).GroupBy(LedcTimer))
-            if (pair.Select(p => (Number(p,"FrequencyHz",1000), Number(p,"ResolutionBits",10))).Distinct().Count() > 1) Error($"LEDC 定时器 {pair.Key} 的通道必须有相同频率及分辨率。");
+            if (pair.Select(p => (Number(p,"FrequencyHz",1000), Number(p,"ResolutionBits",10),p.ClockSource)).Distinct().Count() > 1) Error($"LEDC 定时器 {pair.Key} 的通道必须有相同频率、分辨率及时钟源。");
         int rmtChannels=HardwareDatabase.Get(project.Target).Count("RMT_CHANNELS_PER_GROUP")*HardwareDatabase.Get(project.Target).Count("RMT_GROUPS");
         if(rmtChannels>0&&EffectivePeripherals(project).Count(p=>p.Kind is "RMTTX" or "RMTRX")>rmtChannels)Error("RMT 发送与接收通道共享硬件资源，当前配置超出总通道数。");
         foreach (var task in project.Tasks)
@@ -174,6 +205,8 @@ public static class ConfigValidator
         }
         ValidatePartitions(project, Error);
         SystemConfiguration.Validate(project,Error);
+        var dma=ResourceAllocation.GdmaDemand(project);
+        if(dma.MaximumPairs>0&&(dma.Tx>dma.MaximumPairs||dma.Rx>dma.MaximumPairs))Warn($"当前外设预计请求 GDMA TX {dma.Tx} / RX {dma.Rx} 通道，超过硬件最大通道对数量 {dma.MaximumPairs}，请检查驱动资源配置。");
         return result;
     }
 
@@ -189,7 +222,8 @@ public static class ConfigValidator
         var result = project.Peripherals.GroupBy(p => p.Instance).Select(g => g.First()).ToDictionary(p => p.Instance);
         foreach (var assignment in project.Pins.Where(p => !p.Function.StartsWith("GPIO_") && p.Function.Contains('_')))
         {
-            var instance = assignment.Function.Split('_')[0];
+            var match = Regex.Match(assignment.Function,@"^(.+?\d+)_(.+)$");
+            var instance = match.Success?match.Groups[1].Value:assignment.Function.Split('_')[0];
             var kind = Regex.Replace(instance, @"\d+$", "");
             if (!result.ContainsKey(instance)) result.Add(instance, new() { Kind = kind, Instance = instance });
         }
@@ -218,7 +252,7 @@ public static class ConfigValidator
     {
         long next = 0x9000;
         var result = new List<(PartitionConfig,long,long)>();
-        foreach (var partition in project.Partitions)
+        foreach (var partition in EffectivePartitions(project))
         {
             long alignment = partition.Type == "app" ? 0x10000 : 0x1000;
             long offset = string.IsNullOrWhiteSpace(partition.Offset) ? (next + alignment - 1) / alignment * alignment : ParseSize(partition.Offset);
@@ -229,11 +263,18 @@ public static class ConfigValidator
         return result;
     }
 
+    public static IReadOnlyList<PartitionConfig> EffectivePartitions(ProjectConfig project)
+    {
+        if(project.Partitions.Count>0||!EffectivePeripherals(project).Any(p=>p.Kind=="Zigbee"))return project.Partitions;
+        return [new(){Name="nvs",Subtype="nvs",Offset="0x9000",Size="24K"},new(){Name="phy_init",Subtype="phy",Size="4K"},new(){Name="factory",Type="app",Subtype="factory",Size="1M"},new(){Name="zb_storage",Subtype="fat",Size="16K"},new(){Name="zb_fct",Subtype="fat",Size="4K"}];
+    }
+
     private static void ValidatePartitions(ProjectConfig project, Action<string> error)
     {
-        if (project.Partitions.Count == 0) return;
-        if (project.Partitions.Select(p => p.Name).Distinct().Count() != project.Partitions.Count) error("Flash 分区名字重复。");
-        if (!project.Partitions.Any(p => p.Type == "app")) error("Flash 分区表至少包含一个应用程序分区。");
+        var partitions=EffectivePartitions(project);
+        if (partitions.Count == 0) return;
+        if (partitions.Select(p => p.Name).Distinct().Count() != partitions.Count) error("Flash 分区名字重复。");
+        if (!partitions.Any(p => p.Type == "app")) error("Flash 分区表至少包含一个应用程序分区。");
         try
         {
             long next = 0x9000;
@@ -244,7 +285,9 @@ public static class ConfigValidator
                 if (start < next || size <= 0 || start % alignment != 0 || size % 0x1000 != 0 || checked(start + size) > project.FlashSizeMb * 1048576L) error($"分区 {partition.Name} 的地址、对齐或大小不合法。");
                 next = checked(start + size);
             }
-            if ((project.EnableWifi || project.EnableBluetooth) && !project.Partitions.Any(p => p.Name == "nvs" && p.Type == "data" && p.Subtype == "nvs")) error("启用无线通信需要名为 nvs 的 NVS 分区。");
+            bool zigbee=EffectivePeripherals(project).Any(p=>p.Kind=="Zigbee");
+            if ((project.EnableWifi || project.EnableBluetooth || project.EnableNvs ||zigbee||EffectivePeripherals(project).Any(p=>p.Kind=="Thread")) && !partitions.Any(p => p.Name == "nvs" && p.Type == "data" && p.Subtype == "nvs")) error("初始化存储和无线通信需要名为 nvs 的 NVS 分区。");
+            if(zigbee&&(!partitions.Any(p=>p.Name=="zb_storage"&&p.Type=="data"&&p.Subtype=="fat"&&ParseSize(p.Size)>=16384)||!partitions.Any(p=>p.Name=="zb_fct"&&p.Type=="data"&&p.Subtype=="fat")))error("Zigbee 需要 zb_storage (至少 16 KiB) 与 zb_fct FAT 数据分区。");
         }
         catch (Exception ex) when (ex is FormatException or OverflowException) { error("Flash 分区地址或容量格式无效。"); }
     }

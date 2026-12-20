@@ -18,6 +18,7 @@ for (const target of targets) {
     function read(name) {
         let filename = path.join(root, name);
         if(!fs.existsSync(filename))filename=path.join(root,'../../register/soc',name);
+        if(!fs.existsSync(filename))filename=path.join(root,'../../',name);
         if (!fs.existsSync(filename)) return '';
         const content = fs.readFileSync(filename, 'utf8');
         hashes[name] = createHash('sha256').update(content).digest('hex');
@@ -41,10 +42,26 @@ for (const target of targets) {
         .map(m => ({unit: Number(m[1]), channel: Number(m[2]), gpio: Number(m[3])})).filter(a => pins.includes(a.gpio));
     const touch = [...read('touch_sensor_channel.h').matchAll(/^\s*#define\s+TOUCH_PAD_NUM(\d+)_GPIO_NUM\s+\(?\s*(\d+)/gm)]
         .map(m=>({channel:Number(m[1]),gpio:Number(m[2])})).filter(a=>pins.includes(a.gpio)&&!(target==='esp32p4'&&a.channel===14));
+    const rtcPins = [...read('rtc_io_channel.h').matchAll(/^\s*#define\s+RTCIO_CHANNEL_\d+_GPIO_NUM\s+\(?\s*(\d+)/gm)].map(m=>Number(m[1])).filter(n=>pins.includes(n));
+    const deepMask = raw.SOC_GPIO_DEEP_SLEEP_WAKE_VALID_GPIO_MASK ?? raw.SOC_GPIO_HP_PERIPH_PD_WAKEUP_VALID_GPIO_MASK ?? '';
+    const deepWakePins = pins.filter(n=>bits(deepMask).includes(n) || [...deepMask.matchAll(/0x[0-9a-f]+/gi)].some(m=>(BigInt(m[0]) & (1n<<BigInt(n)))!==0n));
     const matrix = Object.fromEntries(Object.entries(defines(read('gpio_sig_map.h'))).filter(([k,v]) => /_(IN|OUT)_IDX$/.test(k) && /^\d+$/.test(v)).map(([k,v]) => [k, Number(v)]));
-    const clockSources = [...new Set([...read('clk_tree_defs.h').matchAll(/\bSOC_MOD_CLK_([A-Z0-9_]+)\b/g)].map(m => m[1]))].sort();
+    const clockHeader=read('clk_tree_defs.h');
+    const clockSources = [...new Set([...clockHeader.matchAll(/\bSOC_MOD_CLK_([A-Z0-9_]+)\b/g)].map(m => m[1]))].sort();
+    const clockDefinitions={UART:'UART_SCLK_',I2C:'I2C_CLK_SRC_',GPTimer:'GPTIMER_CLK_SRC_',LEDC:'LEDC_(?:AUTO|USE_[A-Z0-9_]+)_CLK',RMTTX:'RMT_CLK_SRC_',RMTRX:'RMT_CLK_SRC_',MCPWM:'MCPWM_TIMER_CLK_SRC_',SDM:'SDM_CLK_SRC_',PARLIO:'PARLIO_CLK_SRC_',I2S:'I2S_CLK_SRC_',Temperature:'TEMPERATURE_SENSOR_CLK_SRC_',LCD:'LCD_CLK_SRC_',Camera:'CAM_CLK_SRC_',AnalogComparator:'ANA_CMPR_CLK_SRC_',ISP:'ISP_CLK_SRC_'};
+    const peripheralClocks=Object.fromEntries(Object.entries(clockDefinitions).map(([kind,prefix])=>[kind,[...new Set([...clockHeader.matchAll(new RegExp(`\\b(${prefix}[A-Z0-9_]*)\\b`,'g'))].map(m=>m[1]).filter(s=>!s.endsWith('_MAX')&&!s.endsWith('_INVALID')))].sort()]).filter(([,values])=>values.length));
+    const fixedSignals={};
+    for(const m of read('ana_cmpr_pins.h').matchAll(/^\s*#define\s+ANA_CMPR(\d+)_(SRC|EXT_REF)_GPIO\s+(\d+)/gm))fixedSignals[`AnalogComparator${m[1]}_${m[2]==='SRC'?'IN':'REF'}`]=[Number(m[3])];
+    for(const m of read('sdio_slave_pins.h').matchAll(/^\s*#define\s+SDIO_SLAVE_SLOT(\d+)_IOMUX_PIN_NUM_(CLK|CMD|D[0-3])\s+(\d+)/gm))if(Number(m[1])===(target==='esp32'?1:0))fixedSignals[`SDIO0_${m[2]}`]=[Number(m[3])];
+    const emac=read('emac_periph.c');
+    for(const [alias,signal] of Object.entries({clki:'REFCLK',tx_en:'TXEN',txd0:'TXD0',txd1:'TXD1',crs_dv:'CRSDV',rxd0:'RXD0',rxd1:'RXD1'})) {
+        const declaration=new RegExp(`(?:emac_rmii_iomux_|emac_rmii_mii_iomux_)${alias}\\[\\]\\s*=\\s*\\{([\\s\\S]*?)\\n\\};`);
+        const block=emac.match(declaration)?.[1]??'';
+        const gpios=[...block.matchAll(/\.gpio_num\s*=\s*(\d+)/g)].map(m=>Number(m[1]));
+        if(gpios.length)fixedSignals[`Ethernet0_${signal}`]=gpios;
+    }
     const ioMux = Object.fromEntries(Object.entries(defines(read('io_mux_reg.h'))).filter(([k]) => /^FUNC_/.test(k)));
-    socs[target] = {source: updated ? 'v6.1.1' : 'v5.5.4', hashes, caps, pins, inputOnly: pins.filter(n => noOutput.includes(n)), adc,touch,matrix,clockSources,ioMux};
+    socs[target] = {source: updated ? 'v6.1.1' : 'v5.5.4', hashes, caps, pins, inputOnly: pins.filter(n => noOutput.includes(n)), adc,touch,rtcPins,deepWakePins,matrix,clockSources,peripheralClocks,ioMux,fixedSignals};
 }
 fs.writeFileSync(path.join(output, 'soc.json'), JSON.stringify(socs, null, 2) + '\n');
 

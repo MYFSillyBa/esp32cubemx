@@ -16,9 +16,13 @@ public sealed class SocHardware
     public int[] InputOnly { get; init; } = [];
     public AdcMapping[] Adc { get; init; } = [];
     public TouchMapping[] Touch { get; init; } = [];
+    public int[] RtcPins { get; init; } = [];
+    public int[] DeepWakePins { get; init; } = [];
     public Dictionary<string, int> Matrix { get; init; } = [];
     public string[] ClockSources { get; init; } = [];
+    public Dictionary<string,string[]> PeripheralClocks { get; init; } = [];
     public Dictionary<string, string> IoMux { get; init; } = [];
+    public Dictionary<string,int[]> FixedSignals { get; init; } = [];
 
     public int Count(string name) => checked((int)Caps.GetValueOrDefault("SOC_" + name));
     public bool Supports(string name) => Count(name + "_SUPPORTED") != 0;

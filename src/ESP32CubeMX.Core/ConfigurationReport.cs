@@ -19,7 +19,9 @@ public static class ConfigurationReport
         }
         text.AppendLine("\n## 外设参数\n\n| 外设 | 工作模式 | 参数 |\n|---|---|---|");
         foreach(var p in ConfigValidator.EffectivePeripherals(project))
-            text.AppendLine($"| {p.Instance} | {PeripheralCatalog.Definitions.GetValueOrDefault(p.Kind)?.Mode??p.Kind} | {Cell(string.Join(", ",p.Parameters.Select(k=>$"{k.Key}={k.Value}")))} |");
+            text.AppendLine($"| {p.Instance} | {PeripheralCatalog.Definitions.GetValueOrDefault(p.Kind)?.Mode??p.Kind} | {Cell(string.Join(", ",p.Parameters.Select(k=>$"{k.Key}={k.Value}")))}{(p.ClockSource.Length>0?" Clock="+p.ClockSource:"")} |");
+        text.AppendLine("\n## DMA 与中断需求\n\n| 外设 | DMA | 中断 | 缓冲 |\n|---|---|---|---|");
+        foreach(var entry in ResourceAllocation.Describe(project))text.AppendLine($"| {entry.Instance} | {entry.Dma} | {entry.Interrupt} | {entry.Detail} |");
         text.AppendLine("\n## 配置检查\n");
         foreach(var d in ConfigValidator.Validate(project))text.AppendLine($"- {d.Severity}：{d.Message}");
         return text.ToString();

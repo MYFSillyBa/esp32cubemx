@@ -157,10 +157,12 @@ public sealed partial class MainWindow : Window
         toolTabs.Items.Add(Tab("引脚总览",PageCard(pinTable)));
         toolTabs.Items.Add(Tab("配置检查",PageCard(diagnostics)));
         toolTabs.Items.Add(Tab("芯片数据库",PageCard(hardwareDetails)));
+        toolTabs.Items.Add(Tab("DMA 与中断",PageCard(resourceSettings)));
+        toolTabs.SelectionChanged+=(_,e)=>{if(ReferenceEquals(e.Source,toolTabs)&&toolTabs.SelectedIndex==3&&hasProject)DrawResources();};
         workspaceTabs.Items.Add(Tab("工具",toolTabs));
         workspaceTabs.Items.Add(Tab("电源配置",PageCard(powerSettings)));
         workspaceTabs.Items.Add(Tab("组件管理",PageCard(componentSettings)));
-        workspaceTabs.SelectionChanged+=(_,e)=>{if(ReferenceEquals(e.Source,workspaceTabs)&&hasProject&&workspaceTabs.SelectedIndex==1)DrawClocks();};
+        workspaceTabs.SelectionChanged+=(_,e)=>{if(!ReferenceEquals(e.Source,workspaceTabs)||!hasProject)return;if(workspaceTabs.SelectedIndex==1)DrawClocks();if(workspaceTabs.SelectedIndex==3&&toolTabs.SelectedIndex==3)DrawResources();if(workspaceTabs.SelectedIndex==4)DrawPower();};
         Grid.SetRow(workspaceTabs, 1); view.Children.Add(workspaceTabs);
         return view;
     }
@@ -348,7 +350,7 @@ public sealed partial class MainWindow : Window
         refreshing = false;
         SelectInitialPin();
         DrawPins(); EditPin(); DrawPeripherals(); DrawClocks(); DrawPartitions(); DrawSystem(); DrawTasks(); Validate();
-        DrawPower();DrawComponents();DrawWireless();DrawSdkSettings();DrawHardwareDetails();
+        DrawPower();DrawComponents();DrawWireless();DrawSdkSettings();DrawHardwareDetails();DrawResources();
     }
 
     private void SelectInitialPin()
@@ -483,7 +485,7 @@ public sealed partial class MainWindow : Window
         var pullOptions=new WrapPanel{Children={up,down}};pinEditor.Children.Add(pullOptions);pinEditor.Children.Add(locked);
         var driveField=Labeled("驱动强度",drive);var interruptField=Labeled("中断触发方式",interrupt);
         pinEditor.Children.Add(initial);pinEditor.Children.Add(driveField);pinEditor.Children.Add(interruptField);pinEditor.Children.Add(hold);
-        void UpdatePinFields(){string selected=choice.SelectedItem?.ToString()??"";bool gpioOutput=selected is "GPIO_Output" or "GPIO_OpenDrain" or "GPIO_InputOutput";initial.IsEnabled=initial.IsVisible=gpioOutput&&pin.CanOutput;drive.IsEnabled=driveField.IsVisible=gpioOutput&&pin.CanOutput;interrupt.IsEnabled=interruptField.IsVisible=selected=="GPIO_Interrupt";hold.IsEnabled=hold.IsVisible=selected.StartsWith("GPIO_");pullOptions.IsVisible=pin.HasPull&&!selected.StartsWith("ADC")&&!selected.StartsWith("DAC")&&!selected.StartsWith("Touch");}
+        void UpdatePinFields(){string selected=choice.SelectedItem?.ToString()??"";bool gpioOutput=selected is "GPIO_Output" or "GPIO_OpenDrain" or "GPIO_InputOutput" or "GPIO_RTC_Output" or "GPIO_RTC_OpenDrain" or "GPIO_RTC_InputOutput";initial.IsEnabled=initial.IsVisible=gpioOutput&&pin.CanOutput;drive.IsEnabled=driveField.IsVisible=gpioOutput&&pin.CanOutput;interrupt.IsEnabled=interruptField.IsVisible=selected=="GPIO_Interrupt";hold.IsEnabled=hold.IsVisible=selected.StartsWith("GPIO_");pullOptions.IsVisible=pin.HasPull&&!selected.StartsWith("ADC")&&!selected.StartsWith("DAC")&&!selected.StartsWith("Touch");}
         choice.SelectionChanged+=(_,_)=>UpdatePinFields();UpdatePinFields();
         var apply=Button("应用引脚配置", () =>
         {
@@ -532,7 +534,7 @@ public sealed partial class MainWindow : Window
             }
             else
             {
-                string[] required=kind is "ADC" or "Touch"?chip.Pins.SelectMany(p=>p.Functions).Where(f=>f.StartsWith(instance+"_")&&ConfigValidator.SuggestPin(project,f).HasValue).Distinct().Take(1).ToArray():schema.Signals.Where(s=>s.Required).Select(s=>instance+"_"+s.Name).ToArray();
+                string[] required=kind is "ADC" or "Touch"?chip.Pins.SelectMany(p=>p.Functions).Where(f=>f.StartsWith(instance+"_")&&ConfigValidator.SuggestPin(project,f).HasValue).Distinct().Take(1).ToArray():PeripheralCatalog.RequiredSignals(new(){Kind=kind,Instance=instance}).ToArray();
                 if(kind is "ADC" or "Touch" && required.Length==0){SetStatus("没有空闲模拟输入通道。");mode.SelectedIndex=0;return;}
                 if(!PinAllocator.TryAssign(project,required,out var reason)){SetStatus(reason);mode.SelectedIndex=0;return;}
                 project.Peripherals.Add(new(){Kind=kind,Instance=instance});
@@ -542,6 +544,9 @@ public sealed partial class MainWindow : Window
         peripherals.Children.Add(Labeled("工作模式",mode));
         if(!enabled)return;
         peripherals.Children.Add(Heading("参数设置"));
+        string[] sources=ClockCatalog.Options(project,kind).ToArray();
+        var sourcePicker=new ComboBox{ItemsSource=new[]{"SDK 自动选择"}.Concat(sources).ToArray(),SelectedItem=item!.ClockSource.Length>0?item.ClockSource:"SDK 自动选择",HorizontalAlignment=HorizontalAlignment.Stretch};
+        if(sources.Length>0)peripherals.Children.Add(Labeled("外设时钟源",sourcePicker));
         var editors=new List<(string Key,Func<string> Read)>();
         foreach(var parameter in schema.Parameters)
         {
@@ -562,12 +567,14 @@ public sealed partial class MainWindow : Window
                 editors.Add((parameter.Key,()=>box.Value?.ToString("0",System.Globalization.CultureInfo.InvariantCulture)??""));peripherals.Children.Add(Labeled(parameter.Label,box));
             }
         }
-        if(editors.Count>0)peripherals.Children.Add(Button("应用参数",()=>
+        if(editors.Count>0||sources.Length>0)peripherals.Children.Add(Button("应用参数",()=>
         {
             var config=project.Peripherals.FirstOrDefault(p=>p.Instance==instance);
             if(config is null){config=new(){Kind=kind,Instance=instance};project.Peripherals.Add(config);}
             foreach(var editor in editors)config.Parameters[editor.Key]=editor.Read();
-            MarkChanged();DrawPeripherals();DrawClocks();Validate();return Task.CompletedTask;
+            if(sources.Length>0)config.ClockSource=sourcePicker.SelectedIndex>0?sourcePicker.SelectedItem?.ToString()??"":"";
+            if(!PinAllocator.TryAssign(project,PeripheralCatalog.RequiredSignals(config),out var reason))SetStatus(reason);
+            MarkChanged();DrawPins();EditPin();DrawPeripherals();DrawClocks();Validate();return Task.CompletedTask;
         }));
         if(kind is "I2C" or "SPI" && ConfigValidator.Number(item!,"Role",0)==0)DrawBusDevices(item!);
         var assignedSignals=chip.Pins.SelectMany(p=>p.Functions).Where(f=>f.StartsWith(instance+"_")).Distinct().Order().ToArray();
@@ -610,14 +617,16 @@ public sealed partial class MainWindow : Window
     private void DrawPartitions()
     {
         partitions.Children.Clear(); partitions.Children.Add(Heading($"Flash 分区 · {project.FlashSizeMb} MB"));
-        partitions.Children.Add(Sub("空表使用 SDK 默认布局。自定义表会检查偏移、对齐和空间占用。"));
+        bool automaticZigbee=project.Partitions.Count==0&&ConfigValidator.EffectivePartitions(project).Count>0;
+        partitions.Children.Add(Sub(automaticZigbee?"当前 Zigbee 工程自动使用含 zb_storage 和 zb_fct 的分区布局。":"空表使用 SDK 默认布局。自定义表会检查偏移、对齐和空间占用。"));
+        if(automaticZigbee)partitions.Children.Add(Button("将 Zigbee 布局转为可编辑分区",()=>{project.Partitions=ConfigValidator.EffectivePartitions(project).ToList();MarkChanged();DrawPartitions();Validate();return Task.CompletedTask;}));
         var bar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
         bar.Children.Add(Button("默认模板", () => { project.Partitions = [new() {Name="nvs",Subtype="nvs",Offset="0x9000",Size="24K"},new() {Name="phy_init",Subtype="phy",Size="4K"},new() {Name="factory",Type="app",Subtype="factory",Size="1M"}]; MarkChanged(); DrawPartitions(); Validate(); return Task.CompletedTask; }));
         bar.Children.Add(Button("OTA 双分区",()=>{long appSize=((project.FlashSizeMb*1048576L-0x20000)/2/0x10000)*0x10000;project.Partitions=[new(){Name="nvs",Subtype="nvs",Offset="0x9000",Size="24K"},new(){Name="otadata",Subtype="ota",Size="8K"},new(){Name="phy_init",Subtype="phy",Size="4K"},new(){Name="ota_0",Type="app",Subtype="ota_0",Offset="0x20000",Size=appSize.ToString()},new(){Name="ota_1",Type="app",Subtype="ota_1",Size=appSize.ToString()}];MarkChanged();DrawPartitions();Validate();return Task.CompletedTask;}));
         bar.Children.Add(Button("添加分区", () => { project.Partitions.Add(new() { Name=$"data{project.Partitions.Count}",Subtype="nvs",Size="24K" }); MarkChanged(); DrawPartitions(); Validate(); return Task.CompletedTask; }));
         bar.Children.Add(Button("使用 SDK 默认", () => { project.Partitions.Clear(); MarkChanged(); DrawPartitions(); Validate(); return Task.CompletedTask; }));
         partitions.Children.Add(bar);
-        if(project.Partitions.Count>0)
+        if(ConfigValidator.EffectivePartitions(project).Count>0)
         {
             try
             {
@@ -826,6 +835,7 @@ public sealed partial class MainWindow : Window
         foreach (var diagnostic in messages) diagnostics.Children.Add(new Border{Background=Brush.Parse(diagnostic.Severity=="错误"?"#FDECEC":"#FFF5DF"),CornerRadius=new CornerRadius(7),Padding=new Thickness(10),Child=new TextBlock { Text=$"{diagnostic.Severity} · {diagnostic.Message}", Foreground=diagnostic.Severity=="错误"?Brush.Parse("#A32B3C"):Brush.Parse("#825919"),TextWrapping=TextWrapping.Wrap }});
         if(messages.Count==0)diagnostics.Children.Add(Sub("当前配置通过已实现的校验规则。"));
         counts.Text=$"{project.Pins.Count} 引脚  ·  {messages.Count(d=>d.Severity=="错误")} 错误  ·  {messages.Count(d=>d.Severity=="警告")} 警告";
+        if(toolTabs.SelectedIndex==3)DrawResources();
     }
 
     public async Task SaveProjectAsync()

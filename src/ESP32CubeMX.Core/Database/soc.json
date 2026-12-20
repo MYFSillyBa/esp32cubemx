@@ -5,8 +5,11 @@
       "soc_caps.h": "903ce3301c96f0d79825e55c833dfda5a5d1dc358f6e0f8d5c37f809326fb4ca",
       "adc_channel.h": "9f2e3d86984725a04dcc7fff98f8129d7ab3f50cd18eaeff7d862980f18055e5",
       "touch_sensor_channel.h": "08c13f84820ede1307717dbd6a30b5edace395c61b95ce0eaa11de4cb467db6a",
+      "rtc_io_channel.h": "26aedf07113bf816244e8e7d3bed8288f147c8ee69f942dd0642ba01a9c67d37",
       "gpio_sig_map.h": "16a102c6be2e60b98b4fa1414f9266691d2806d74bab1e6893062f6af341e6e4",
       "clk_tree_defs.h": "3c6d1be87069c03c45d3b8ab5a8c3da1e7475d4786e47802886be86e00800be3",
+      "sdio_slave_pins.h": "b380a59ecb435feff6b0ff78305f8295ef375ec908ec3ae6d348146f8b9c238f",
+      "emac_periph.c": "97778f798353835d3dcc2ddeb152843df202f224d445844075310365462493a8",
       "io_mux_reg.h": "8e3fbee49da4c07a3d70277f01383bf4cd7d9be39d4e711e8099269cd9d973c4"
     },
     "caps": {
@@ -433,6 +436,27 @@
         "gpio": 32
       }
     ],
+    "rtcPins": [
+      36,
+      37,
+      38,
+      39,
+      34,
+      35,
+      25,
+      26,
+      33,
+      32,
+      4,
+      0,
+      2,
+      15,
+      13,
+      12,
+      14,
+      27
+    ],
+    "deepWakePins": [],
     "matrix": {
       "SPICLK_OUT_IDX": 0,
       "SPIQ_IN_IDX": 1,
@@ -591,6 +615,54 @@
       "XTAL",
       "XTAL32K"
     ],
+    "peripheralClocks": {
+      "UART": [
+        "UART_SCLK_APB",
+        "UART_SCLK_DEFAULT",
+        "UART_SCLK_REF_TICK"
+      ],
+      "I2C": [
+        "I2C_CLK_SRC_APB",
+        "I2C_CLK_SRC_DEFAULT"
+      ],
+      "GPTimer": [
+        "GPTIMER_CLK_SRC_APB",
+        "GPTIMER_CLK_SRC_DEFAULT"
+      ],
+      "LEDC": [
+        "LEDC_AUTO_CLK",
+        "LEDC_USE_APB_CLK",
+        "LEDC_USE_RC_FAST_CLK",
+        "LEDC_USE_RTC8M_CLK"
+      ],
+      "RMTTX": [
+        "RMT_CLK_SRC_APB",
+        "RMT_CLK_SRC_DEFAULT",
+        "RMT_CLK_SRC_REF_TICK"
+      ],
+      "RMTRX": [
+        "RMT_CLK_SRC_APB",
+        "RMT_CLK_SRC_DEFAULT",
+        "RMT_CLK_SRC_REF_TICK"
+      ],
+      "MCPWM": [
+        "MCPWM_TIMER_CLK_SRC_DEFAULT",
+        "MCPWM_TIMER_CLK_SRC_PLL160M"
+      ],
+      "SDM": [
+        "SDM_CLK_SRC_APB",
+        "SDM_CLK_SRC_DEFAULT"
+      ],
+      "I2S": [
+        "I2S_CLK_SRC_APLL",
+        "I2S_CLK_SRC_DEFAULT",
+        "I2S_CLK_SRC_PLL_160M"
+      ],
+      "LCD": [
+        "LCD_CLK_SRC_DEFAULT",
+        "LCD_CLK_SRC_PLL160M"
+      ]
+    },
     "ioMux": {
       "FUNC_GPIO0_EMAC_TX_CLK": "5",
       "FUNC_GPIO0_GPIO0": "2",
@@ -734,6 +806,47 @@
       "FUNC_GPIO38_GPIO38_0": "0",
       "FUNC_GPIO39_GPIO39": "2",
       "FUNC_GPIO39_GPIO39_0": "0"
+    },
+    "fixedSignals": {
+      "SDIO0_CLK": [
+        14
+      ],
+      "SDIO0_CMD": [
+        15
+      ],
+      "SDIO0_D0": [
+        2
+      ],
+      "SDIO0_D1": [
+        4
+      ],
+      "SDIO0_D2": [
+        12
+      ],
+      "SDIO0_D3": [
+        13
+      ],
+      "Ethernet0_REFCLK": [
+        0
+      ],
+      "Ethernet0_TXEN": [
+        21
+      ],
+      "Ethernet0_TXD0": [
+        19
+      ],
+      "Ethernet0_TXD1": [
+        22
+      ],
+      "Ethernet0_CRSDV": [
+        27
+      ],
+      "Ethernet0_RXD0": [
+        25
+      ],
+      "Ethernet0_RXD1": [
+        26
+      ]
     }
   },
   "esp32s2": {
@@ -742,6 +855,7 @@
       "soc_caps.h": "b1bbec24bf6f3bc478abadb4d8027d5596f6d9e0d33a0745703c9d31f3028cb9",
       "adc_channel.h": "ded57635a5bc38a3e7589374f647c55e9a06ccc1aa92ac1d4106f21af445e3ca",
       "touch_sensor_channel.h": "121c06069cecc0eae982b6839400713618c58ba05cbcf083dbaf7551e67ecd7c",
+      "rtc_io_channel.h": "8fc7ccb56717067c73dd4b40d4d10ef4fce1a0258cf104ab133c3779995712d5",
       "gpio_sig_map.h": "26e8fa064b3af4eaf8dbc7a8102fdbc1705f3c94a79bb6e2e9dd1c18ccbe87a4",
       "clk_tree_defs.h": "48b25a8f8f419b32ad6305405856175384fadf43c7072a6621bee357ad20d2ca",
       "io_mux_reg.h": "ac7329e8e40b0970177962c16e4c8f6ce2574bcfef74a6ed330f20f4d096ae31"
@@ -1259,6 +1373,31 @@
         "gpio": 14
       }
     ],
+    "rtcPins": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21
+    ],
+    "deepWakePins": [],
     "matrix": {
       "SPIQ_IN_IDX": 0,
       "SPIQ_OUT_IDX": 0,
@@ -1405,6 +1544,57 @@
       "XTAL",
       "XTAL32K"
     ],
+    "peripheralClocks": {
+      "UART": [
+        "UART_SCLK_APB",
+        "UART_SCLK_DEFAULT",
+        "UART_SCLK_REF_TICK"
+      ],
+      "I2C": [
+        "I2C_CLK_SRC_APB",
+        "I2C_CLK_SRC_DEFAULT",
+        "I2C_CLK_SRC_REF_TICK"
+      ],
+      "GPTimer": [
+        "GPTIMER_CLK_SRC_APB",
+        "GPTIMER_CLK_SRC_DEFAULT",
+        "GPTIMER_CLK_SRC_XTAL"
+      ],
+      "LEDC": [
+        "LEDC_AUTO_CLK",
+        "LEDC_USE_APB_CLK",
+        "LEDC_USE_RC_FAST_CLK",
+        "LEDC_USE_RTC8M_CLK",
+        "LEDC_USE_XTAL_CLK"
+      ],
+      "RMTTX": [
+        "RMT_CLK_SRC_APB",
+        "RMT_CLK_SRC_DEFAULT",
+        "RMT_CLK_SRC_REF_TICK"
+      ],
+      "RMTRX": [
+        "RMT_CLK_SRC_APB",
+        "RMT_CLK_SRC_DEFAULT",
+        "RMT_CLK_SRC_REF_TICK"
+      ],
+      "SDM": [
+        "SDM_CLK_SRC_APB",
+        "SDM_CLK_SRC_DEFAULT"
+      ],
+      "I2S": [
+        "I2S_CLK_SRC_APLL",
+        "I2S_CLK_SRC_DEFAULT",
+        "I2S_CLK_SRC_PLL_160M"
+      ],
+      "Temperature": [
+        "TEMPERATURE_SENSOR_CLK_SRC_DEFAULT",
+        "TEMPERATURE_SENSOR_CLK_SRC_RC_FAST"
+      ],
+      "LCD": [
+        "LCD_CLK_SRC_DEFAULT",
+        "LCD_CLK_SRC_PLL160M"
+      ]
+    },
     "ioMux": {
       "FUNC_GPIO0_GPIO0": "1",
       "FUNC_GPIO0_GPIO0_0": "0",
@@ -1542,7 +1732,8 @@
       "FUNC_GPIO45_GPIO45_0": "0",
       "FUNC_GPIO46_GPIO46": "1",
       "FUNC_GPIO46_GPIO46_0": "0"
-    }
+    },
+    "fixedSignals": {}
   },
   "esp32s3": {
     "source": "v5.5.4",
@@ -1550,6 +1741,7 @@
       "soc_caps.h": "f01d8b245e9cade49b11c98002ebeb823ccb2ec224a6a38a827c6ed3625049fb",
       "adc_channel.h": "ded57635a5bc38a3e7589374f647c55e9a06ccc1aa92ac1d4106f21af445e3ca",
       "touch_sensor_channel.h": "42b0a7a91b8fd63ed9770117a55b76af53bc3eed01b693768dc078ab40f548d5",
+      "rtc_io_channel.h": "914ea54f263101140bd655d9f82b26c6adf6cd57af7b5a5946ec0919d424089a",
       "gpio_sig_map.h": "b18eb128cf8be1f4b73b89225ad89a10b7d64b9fd96f24c51ea643f02bd3d7ac",
       "clk_tree_defs.h": "e9192d90b4ff038b725d8f601179a62369026771e11bf976734fe01ff3865519",
       "io_mux_reg.h": "4756ed57f395418d46207a94c85f8e76006e97b26002cb3e3679a490b13efc82"
@@ -2145,6 +2337,31 @@
         "gpio": 14
       }
     ],
+    "rtcPins": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21
+    ],
+    "deepWakePins": [],
     "matrix": {
       "SPIQ_OUT_IDX": 0,
       "SPID_IN_IDX": 1,
@@ -2334,6 +2551,74 @@
       "XTAL",
       "XTAL32K"
     ],
+    "peripheralClocks": {
+      "UART": [
+        "UART_SCLK_APB",
+        "UART_SCLK_DEFAULT",
+        "UART_SCLK_RTC",
+        "UART_SCLK_XTAL"
+      ],
+      "I2C": [
+        "I2C_CLK_SRC_DEFAULT",
+        "I2C_CLK_SRC_RC_FAST",
+        "I2C_CLK_SRC_XTAL"
+      ],
+      "GPTimer": [
+        "GPTIMER_CLK_SRC_APB",
+        "GPTIMER_CLK_SRC_DEFAULT",
+        "GPTIMER_CLK_SRC_XTAL"
+      ],
+      "LEDC": [
+        "LEDC_AUTO_CLK",
+        "LEDC_USE_APB_CLK",
+        "LEDC_USE_RC_FAST_CLK",
+        "LEDC_USE_RTC8M_CLK",
+        "LEDC_USE_XTAL_CLK"
+      ],
+      "RMTTX": [
+        "RMT_CLK_SRC_APB",
+        "RMT_CLK_SRC_DEFAULT",
+        "RMT_CLK_SRC_RC_FAST",
+        "RMT_CLK_SRC_XTAL"
+      ],
+      "RMTRX": [
+        "RMT_CLK_SRC_APB",
+        "RMT_CLK_SRC_DEFAULT",
+        "RMT_CLK_SRC_RC_FAST",
+        "RMT_CLK_SRC_XTAL"
+      ],
+      "MCPWM": [
+        "MCPWM_TIMER_CLK_SRC_DEFAULT",
+        "MCPWM_TIMER_CLK_SRC_PLL160M"
+      ],
+      "SDM": [
+        "SDM_CLK_SRC_APB",
+        "SDM_CLK_SRC_DEFAULT"
+      ],
+      "I2S": [
+        "I2S_CLK_SRC_DEFAULT",
+        "I2S_CLK_SRC_EXTERNAL",
+        "I2S_CLK_SRC_PLL_160M",
+        "I2S_CLK_SRC_PLL_240M",
+        "I2S_CLK_SRC_XTAL"
+      ],
+      "Temperature": [
+        "TEMPERATURE_SENSOR_CLK_SRC_DEFAULT",
+        "TEMPERATURE_SENSOR_CLK_SRC_RC_FAST"
+      ],
+      "LCD": [
+        "LCD_CLK_SRC_DEFAULT",
+        "LCD_CLK_SRC_PLL160M",
+        "LCD_CLK_SRC_PLL240M",
+        "LCD_CLK_SRC_XTAL"
+      ],
+      "Camera": [
+        "CAM_CLK_SRC_DEFAULT",
+        "CAM_CLK_SRC_PLL160M",
+        "CAM_CLK_SRC_PLL240M",
+        "CAM_CLK_SRC_XTAL"
+      ]
+    },
     "ioMux": {
       "FUNC_GPIO0_GPIO0": "1",
       "FUNC_GPIO0_GPIO0_0": "0",
@@ -2477,7 +2762,8 @@
       "FUNC_SPICLK_N_SUBSPICLK_DIFF": "2",
       "FUNC_SPICLK_N_GPIO48": "1",
       "FUNC_SPICLK_N_SPICLK_DIFF": "0"
-    }
+    },
+    "fixedSignals": {}
   },
   "esp32c2": {
     "source": "v5.5.4",
@@ -2742,6 +3028,15 @@
       }
     ],
     "touch": [],
+    "rtcPins": [],
+    "deepWakePins": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
     "matrix": {
       "SPIQ_IN_IDX": 0,
       "SPIQ_OUT_IDX": 0,
@@ -2809,6 +3104,36 @@
       "RTC_SLOW",
       "XTAL"
     ],
+    "peripheralClocks": {
+      "UART": [
+        "UART_SCLK_DEFAULT",
+        "UART_SCLK_PLL_F40M",
+        "UART_SCLK_RTC",
+        "UART_SCLK_XTAL"
+      ],
+      "I2C": [
+        "I2C_CLK_SRC_DEFAULT",
+        "I2C_CLK_SRC_RC_FAST",
+        "I2C_CLK_SRC_XTAL"
+      ],
+      "GPTimer": [
+        "GPTIMER_CLK_SRC_DEFAULT",
+        "GPTIMER_CLK_SRC_PLL_F40M",
+        "GPTIMER_CLK_SRC_XTAL"
+      ],
+      "LEDC": [
+        "LEDC_AUTO_CLK",
+        "LEDC_USE_PLL_DIV_CLK",
+        "LEDC_USE_RC_FAST_CLK",
+        "LEDC_USE_RTC8M_CLK",
+        "LEDC_USE_XTAL_CLK"
+      ],
+      "Temperature": [
+        "TEMPERATURE_SENSOR_CLK_SRC_DEFAULT",
+        "TEMPERATURE_SENSOR_CLK_SRC_RC_FAST",
+        "TEMPERATURE_SENSOR_CLK_SRC_XTAL"
+      ]
+    },
     "ioMux": {
       "FUNC_XTAL_32K_P_GPIO0": "1",
       "FUNC_XTAL_32K_P_GPIO0_0": "0",
@@ -2858,7 +3183,8 @@
       "FUNC_U0RXD_U0RXD": "0",
       "FUNC_U0TXD_GPIO20": "1",
       "FUNC_U0TXD_U0TXD": "0"
-    }
+    },
+    "fixedSignals": {}
   },
   "esp32c3": {
     "source": "v5.5.4",
@@ -3217,6 +3543,15 @@
       }
     ],
     "touch": [],
+    "rtcPins": [],
+    "deepWakePins": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
     "matrix": {
       "SPIQ_IN_IDX": 0,
       "SPIQ_OUT_IDX": 0,
@@ -3303,6 +3638,58 @@
       "XTAL",
       "XTAL32K"
     ],
+    "peripheralClocks": {
+      "UART": [
+        "UART_SCLK_APB",
+        "UART_SCLK_DEFAULT",
+        "UART_SCLK_RTC",
+        "UART_SCLK_XTAL"
+      ],
+      "I2C": [
+        "I2C_CLK_SRC_DEFAULT",
+        "I2C_CLK_SRC_RC_FAST",
+        "I2C_CLK_SRC_XTAL"
+      ],
+      "GPTimer": [
+        "GPTIMER_CLK_SRC_APB",
+        "GPTIMER_CLK_SRC_DEFAULT",
+        "GPTIMER_CLK_SRC_XTAL"
+      ],
+      "LEDC": [
+        "LEDC_AUTO_CLK",
+        "LEDC_USE_APB_CLK",
+        "LEDC_USE_RC_FAST_CLK",
+        "LEDC_USE_RTC8M_CLK",
+        "LEDC_USE_XTAL_CLK"
+      ],
+      "RMTTX": [
+        "RMT_CLK_SRC_APB",
+        "RMT_CLK_SRC_DEFAULT",
+        "RMT_CLK_SRC_RC_FAST",
+        "RMT_CLK_SRC_XTAL"
+      ],
+      "RMTRX": [
+        "RMT_CLK_SRC_APB",
+        "RMT_CLK_SRC_DEFAULT",
+        "RMT_CLK_SRC_RC_FAST",
+        "RMT_CLK_SRC_XTAL"
+      ],
+      "SDM": [
+        "SDM_CLK_SRC_APB",
+        "SDM_CLK_SRC_DEFAULT"
+      ],
+      "I2S": [
+        "I2S_CLK_SRC_DEFAULT",
+        "I2S_CLK_SRC_EXTERNAL",
+        "I2S_CLK_SRC_PLL_160M",
+        "I2S_CLK_SRC_XTAL"
+      ],
+      "Temperature": [
+        "TEMPERATURE_SENSOR_CLK_SRC_DEFAULT",
+        "TEMPERATURE_SENSOR_CLK_SRC_RC_FAST",
+        "TEMPERATURE_SENSOR_CLK_SRC_XTAL"
+      ]
+    },
     "ioMux": {
       "FUNC_XTAL_32K_P_GPIO0": "1",
       "FUNC_XTAL_32K_P_GPIO0_0": "0",
@@ -3354,15 +3741,19 @@
       "FUNC_U0RXD_U0RXD": "0",
       "FUNC_U0TXD_GPIO21": "1",
       "FUNC_U0TXD_U0TXD": "0"
-    }
+    },
+    "fixedSignals": {}
   },
   "esp32c5": {
     "source": "v5.5.4",
     "hashes": {
       "soc_caps.h": "bd9bc5f8c0e6da65d6cc143c4676d56806494d48dd78b95b4d263b302387e7cd",
       "adc_channel.h": "0fca81feff99fa5e77abe7708adee6a80c3fa405e15e53fa4f9c87d6baacd997",
+      "rtc_io_channel.h": "14982edb017c3edf4ca1324bbe21445545a35170034181b8630fe0d986617c6d",
       "gpio_sig_map.h": "a777422a1be2ad94effce7bc82a4ccf6166f6652553c020e3e038598559c80c9",
       "clk_tree_defs.h": "5fcc62fc49cb0d4b04965a6e8998246286d3858b13fdff9c5fb544431abfa59a",
+      "ana_cmpr_pins.h": "f09948f6e547ddf177c4567b1311dff6ab2c2c758e137592460cde7aac5d98be",
+      "sdio_slave_pins.h": "e5574625063a4c7587afe66357d6a71ac395e441cfaa002a1f8e7c48f7fbf6d6",
       "io_mux_reg.h": "564a6d1299ffd61b654256a5091a9022dec44af77d8eb475e422136d51102cc3"
     },
     "caps": {
@@ -3905,6 +4296,24 @@
       }
     ],
     "touch": [],
+    "rtcPins": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+    ],
+    "deepWakePins": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+    ],
     "matrix": {
       "U0RXD_IN_IDX": 6,
       "U0TXD_OUT_IDX": 6,
@@ -3993,6 +4402,79 @@
       "XTAL32K",
       "XTAL_D2"
     ],
+    "peripheralClocks": {
+      "UART": [
+        "UART_SCLK_DEFAULT",
+        "UART_SCLK_PLL_F80M",
+        "UART_SCLK_RTC",
+        "UART_SCLK_XTAL"
+      ],
+      "I2C": [
+        "I2C_CLK_SRC_DEFAULT",
+        "I2C_CLK_SRC_RC_FAST",
+        "I2C_CLK_SRC_XTAL"
+      ],
+      "GPTimer": [
+        "GPTIMER_CLK_SRC_DEFAULT",
+        "GPTIMER_CLK_SRC_PLL_F80M",
+        "GPTIMER_CLK_SRC_RC_FAST",
+        "GPTIMER_CLK_SRC_XTAL"
+      ],
+      "LEDC": [
+        "LEDC_AUTO_CLK",
+        "LEDC_USE_PLL_DIV_CLK",
+        "LEDC_USE_RC_FAST_CLK",
+        "LEDC_USE_RTC8M_CLK",
+        "LEDC_USE_XTAL_CLK"
+      ],
+      "RMTTX": [
+        "RMT_CLK_SRC_DEFAULT",
+        "RMT_CLK_SRC_PLL_F80M",
+        "RMT_CLK_SRC_RC_FAST",
+        "RMT_CLK_SRC_XTAL"
+      ],
+      "RMTRX": [
+        "RMT_CLK_SRC_DEFAULT",
+        "RMT_CLK_SRC_PLL_F80M",
+        "RMT_CLK_SRC_RC_FAST",
+        "RMT_CLK_SRC_XTAL"
+      ],
+      "MCPWM": [
+        "MCPWM_TIMER_CLK_SRC_DEFAULT",
+        "MCPWM_TIMER_CLK_SRC_PLL160M",
+        "MCPWM_TIMER_CLK_SRC_XTAL"
+      ],
+      "SDM": [
+        "SDM_CLK_SRC_DEFAULT",
+        "SDM_CLK_SRC_PLL_F80M",
+        "SDM_CLK_SRC_XTAL"
+      ],
+      "PARLIO": [
+        "PARLIO_CLK_SRC_DEFAULT",
+        "PARLIO_CLK_SRC_EXTERNAL",
+        "PARLIO_CLK_SRC_PLL_F240M",
+        "PARLIO_CLK_SRC_RC_FAST",
+        "PARLIO_CLK_SRC_XTAL"
+      ],
+      "I2S": [
+        "I2S_CLK_SRC_DEFAULT",
+        "I2S_CLK_SRC_EXTERNAL",
+        "I2S_CLK_SRC_PLL_160M",
+        "I2S_CLK_SRC_PLL_240M",
+        "I2S_CLK_SRC_XTAL"
+      ],
+      "Temperature": [
+        "TEMPERATURE_SENSOR_CLK_SRC_DEFAULT",
+        "TEMPERATURE_SENSOR_CLK_SRC_RC_FAST",
+        "TEMPERATURE_SENSOR_CLK_SRC_XTAL"
+      ],
+      "AnalogComparator": [
+        "ANA_CMPR_CLK_SRC_DEFAULT",
+        "ANA_CMPR_CLK_SRC_PLL_F80M",
+        "ANA_CMPR_CLK_SRC_RC_FAST",
+        "ANA_CMPR_CLK_SRC_XTAL"
+      ]
+    },
     "ioMux": {
       "FUNC_XTAL_32K_P_GPIO0": "1",
       "FUNC_XTAL_32K_P_GPIO0_0": "0",
@@ -4058,6 +4540,32 @@
       "FUNC_GPIO27_GPIO27_0": "0",
       "FUNC_GPIO28_GPIO28": "1",
       "FUNC_GPIO28_GPIO28_0": "0"
+    },
+    "fixedSignals": {
+      "AnalogComparator0_REF": [
+        8
+      ],
+      "AnalogComparator0_IN": [
+        9
+      ],
+      "SDIO0_CMD": [
+        10
+      ],
+      "SDIO0_CLK": [
+        9
+      ],
+      "SDIO0_D0": [
+        8
+      ],
+      "SDIO0_D1": [
+        7
+      ],
+      "SDIO0_D2": [
+        14
+      ],
+      "SDIO0_D3": [
+        13
+      ]
     }
   },
   "esp32c6": {
@@ -4065,8 +4573,10 @@
     "hashes": {
       "soc_caps.h": "5da5d4bb9eb589f2c4ff81976de51f6b4717a70a971de1b883dad3da5ad7f845",
       "adc_channel.h": "ee5655690b43b2ddc47fbf603c1ece108bd17edb70cf3bc21faf57c453780b47",
+      "rtc_io_channel.h": "4522409e47a690e5dea05051953ff72fcf0cb11faea3f4b579760b8932e789ef",
       "gpio_sig_map.h": "89ed58f0a156559d33ae133d6789c22a7eb002a401a6cd7c3da274a6e06f9314",
       "clk_tree_defs.h": "03a88f87296abe89481f5bc3cdd200888b8001dde3a37d61b8ffc04e40385615",
+      "sdio_slave_pins.h": "3d6fcb6f5036e6052e70a5d4600fd5a0ff54395773007b60ea9dfe99f22e0178",
       "io_mux_reg.h": "39f69175963855a7e30d6a02043d19c052086bf80febe8d25c295be2130897b4"
     },
     "caps": {
@@ -4558,6 +5068,26 @@
       }
     ],
     "touch": [],
+    "rtcPins": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "deepWakePins": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
     "matrix": {
       "U0RXD_IN_IDX": 6,
       "U0TXD_OUT_IDX": 6,
@@ -4648,6 +5178,73 @@
       "XTAL32K",
       "XTAL_D2"
     ],
+    "peripheralClocks": {
+      "UART": [
+        "UART_SCLK_DEFAULT",
+        "UART_SCLK_PLL_F80M",
+        "UART_SCLK_RTC",
+        "UART_SCLK_XTAL"
+      ],
+      "I2C": [
+        "I2C_CLK_SRC_DEFAULT",
+        "I2C_CLK_SRC_RC_FAST",
+        "I2C_CLK_SRC_XTAL"
+      ],
+      "GPTimer": [
+        "GPTIMER_CLK_SRC_DEFAULT",
+        "GPTIMER_CLK_SRC_PLL_F80M",
+        "GPTIMER_CLK_SRC_RC_FAST",
+        "GPTIMER_CLK_SRC_XTAL"
+      ],
+      "LEDC": [
+        "LEDC_AUTO_CLK",
+        "LEDC_USE_PLL_DIV_CLK",
+        "LEDC_USE_RC_FAST_CLK",
+        "LEDC_USE_RTC8M_CLK",
+        "LEDC_USE_XTAL_CLK"
+      ],
+      "RMTTX": [
+        "RMT_CLK_SRC_DEFAULT",
+        "RMT_CLK_SRC_PLL_F80M",
+        "RMT_CLK_SRC_RC_FAST",
+        "RMT_CLK_SRC_XTAL"
+      ],
+      "RMTRX": [
+        "RMT_CLK_SRC_DEFAULT",
+        "RMT_CLK_SRC_PLL_F80M",
+        "RMT_CLK_SRC_RC_FAST",
+        "RMT_CLK_SRC_XTAL"
+      ],
+      "MCPWM": [
+        "MCPWM_TIMER_CLK_SRC_DEFAULT",
+        "MCPWM_TIMER_CLK_SRC_PLL160M",
+        "MCPWM_TIMER_CLK_SRC_XTAL"
+      ],
+      "SDM": [
+        "SDM_CLK_SRC_DEFAULT",
+        "SDM_CLK_SRC_PLL_F80M",
+        "SDM_CLK_SRC_XTAL"
+      ],
+      "PARLIO": [
+        "PARLIO_CLK_SRC_DEFAULT",
+        "PARLIO_CLK_SRC_EXTERNAL",
+        "PARLIO_CLK_SRC_PLL_F240M",
+        "PARLIO_CLK_SRC_RC_FAST",
+        "PARLIO_CLK_SRC_XTAL"
+      ],
+      "I2S": [
+        "I2S_CLK_SRC_DEFAULT",
+        "I2S_CLK_SRC_EXTERNAL",
+        "I2S_CLK_SRC_PLL_160M",
+        "I2S_CLK_SRC_PLL_240M",
+        "I2S_CLK_SRC_XTAL"
+      ],
+      "Temperature": [
+        "TEMPERATURE_SENSOR_CLK_SRC_DEFAULT",
+        "TEMPERATURE_SENSOR_CLK_SRC_RC_FAST",
+        "TEMPERATURE_SENSOR_CLK_SRC_XTAL"
+      ]
+    },
     "ioMux": {
       "FUNC_XTAL_32K_P_GPIO0": "1",
       "FUNC_XTAL_32K_P_GPIO0_0": "0",
@@ -4722,6 +5319,26 @@
       "FUNC_SPICLK_SPICLK": "0",
       "FUNC_SPID_GPIO30": "1",
       "FUNC_SPID_SPID": "0"
+    },
+    "fixedSignals": {
+      "SDIO0_CMD": [
+        18
+      ],
+      "SDIO0_CLK": [
+        19
+      ],
+      "SDIO0_D0": [
+        20
+      ],
+      "SDIO0_D1": [
+        21
+      ],
+      "SDIO0_D2": [
+        22
+      ],
+      "SDIO0_D3": [
+        23
+      ]
     }
   },
   "esp32c61": {
@@ -4729,8 +5346,11 @@
     "hashes": {
       "soc_caps.h": "8e57803930c49085625cb8d7ea401ca4068ce2503f3154c5e9da6b0121429c96",
       "adc_channel.h": "64bbc6a770eb4e5c5c4ced4a4f845d5e9b59ea8319d00610206d7c0a75982fcd",
+      "rtc_io_channel.h": "14982edb017c3edf4ca1324bbe21445545a35170034181b8630fe0d986617c6d",
       "gpio_sig_map.h": "4c831f4f09f7f18dabcba189312763d93862e42d1c9356660420b419e199aed5",
       "clk_tree_defs.h": "06fedf151b59e7b5cc23f22ffa60e524714083a231b38c5270d41be9b88a5537",
+      "ana_cmpr_pins.h": "f09948f6e547ddf177c4567b1311dff6ab2c2c758e137592460cde7aac5d98be",
+      "sdio_slave_pins.h": "41c63f8ae819580e376ff9411c3e68d6a98eaa490b0993007b055803669476c6",
       "io_mux_reg.h": "d40f83e1f8791b0c8ac8875be830b0e2cf6362937eba04d95a74a9d21cbb5a38"
     },
     "caps": {
@@ -5131,6 +5751,24 @@
       }
     ],
     "touch": [],
+    "rtcPins": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+    ],
+    "deepWakePins": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+    ],
     "matrix": {
       "U0RXD_IN_IDX": 6,
       "U0TXD_OUT_IDX": 6,
@@ -5200,6 +5838,50 @@
       "XTAL",
       "XTAL32K"
     ],
+    "peripheralClocks": {
+      "UART": [
+        "UART_SCLK_DEFAULT",
+        "UART_SCLK_PLL_F80M",
+        "UART_SCLK_RTC",
+        "UART_SCLK_XTAL"
+      ],
+      "I2C": [
+        "I2C_CLK_SRC_DEFAULT",
+        "I2C_CLK_SRC_RC_FAST",
+        "I2C_CLK_SRC_XTAL"
+      ],
+      "GPTimer": [
+        "GPTIMER_CLK_SRC_DEFAULT",
+        "GPTIMER_CLK_SRC_PLL_F80M",
+        "GPTIMER_CLK_SRC_RC_FAST",
+        "GPTIMER_CLK_SRC_XTAL"
+      ],
+      "LEDC": [
+        "LEDC_AUTO_CLK",
+        "LEDC_USE_PLL_DIV_CLK",
+        "LEDC_USE_RC_FAST_CLK",
+        "LEDC_USE_RTC8M_CLK",
+        "LEDC_USE_XTAL_CLK"
+      ],
+      "I2S": [
+        "I2S_CLK_SRC_DEFAULT",
+        "I2S_CLK_SRC_EXTERNAL",
+        "I2S_CLK_SRC_PLL_120M",
+        "I2S_CLK_SRC_PLL_160M",
+        "I2S_CLK_SRC_XTAL"
+      ],
+      "Temperature": [
+        "TEMPERATURE_SENSOR_CLK_SRC_DEFAULT",
+        "TEMPERATURE_SENSOR_CLK_SRC_RC_FAST",
+        "TEMPERATURE_SENSOR_CLK_SRC_XTAL"
+      ],
+      "AnalogComparator": [
+        "ANA_CMPR_CLK_SRC_DEFAULT",
+        "ANA_CMPR_CLK_SRC_PLL_F80M",
+        "ANA_CMPR_CLK_SRC_RC_FAST",
+        "ANA_CMPR_CLK_SRC_XTAL"
+      ]
+    },
     "ioMux": {
       "FUNC_XTAL_32K_P_GPIO0": "1",
       "FUNC_XTAL_32K_P_GPIO0_0": "0",
@@ -5267,6 +5949,32 @@
       "FUNC_SDIO_DATA1_GPIO28": "1",
       "FUNC_GPIO29_GPIO29_0": "0",
       "FUNC_GPIO29_GPIO29": "1"
+    },
+    "fixedSignals": {
+      "AnalogComparator0_REF": [
+        8
+      ],
+      "AnalogComparator0_IN": [
+        9
+      ],
+      "SDIO0_CMD": [
+        25
+      ],
+      "SDIO0_CLK": [
+        26
+      ],
+      "SDIO0_D0": [
+        27
+      ],
+      "SDIO0_D1": [
+        28
+      ],
+      "SDIO0_D2": [
+        22
+      ],
+      "SDIO0_D3": [
+        23
+      ]
     }
   },
   "esp32h2": {
@@ -5274,8 +5982,10 @@
     "hashes": {
       "soc_caps.h": "9b899c2e91eb95cfa01fa05e9897f7cab51d843e4f3cf632011859fe4feed0f0",
       "adc_channel.h": "b185c2e84f5f23a286d8ecbcd289c13f7fa1aea15ef43baad8ecf40c0200416d",
+      "rtc_io_channel.h": "fc424d6e588744cdd75f8ecd83d07e1555d944a0ab1dc9bfad0adb2eb41f8f57",
       "gpio_sig_map.h": "fbfa62b4172ad066a6d9194967c639ca23a09b4d60014305a6c2f7418409a935",
       "clk_tree_defs.h": "be9b2489add537a96b3c2e064a010997b8f8487813780f4a932f48d72a7de612",
+      "ana_cmpr_pins.h": "4095990911aac41fee0c76247ad9a8fd1ebf463f00414ab554b8489419fbe181",
       "io_mux_reg.h": "ac928f35189fb6f3edc190bb73423dfe7a49b9c1a7be04318af33e848165fec9"
     },
     "caps": {
@@ -5736,6 +6446,17 @@
       }
     ],
     "touch": [],
+    "rtcPins": [
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14
+    ],
+    "deepWakePins": [],
     "matrix": {
       "U0RXD_IN_IDX": 6,
       "U0TXD_OUT_IDX": 6,
@@ -5829,6 +6550,76 @@
       "XTAL",
       "XTAL32K"
     ],
+    "peripheralClocks": {
+      "UART": [
+        "UART_SCLK_DEFAULT",
+        "UART_SCLK_PLL_F48M",
+        "UART_SCLK_RTC",
+        "UART_SCLK_XTAL"
+      ],
+      "I2C": [
+        "I2C_CLK_SRC_DEFAULT",
+        "I2C_CLK_SRC_RC_FAST",
+        "I2C_CLK_SRC_XTAL"
+      ],
+      "GPTimer": [
+        "GPTIMER_CLK_SRC_DEFAULT",
+        "GPTIMER_CLK_SRC_PLL_F48M",
+        "GPTIMER_CLK_SRC_RC_FAST",
+        "GPTIMER_CLK_SRC_XTAL"
+      ],
+      "LEDC": [
+        "LEDC_AUTO_CLK",
+        "LEDC_USE_PLL_DIV_CLK",
+        "LEDC_USE_RC_FAST_CLK",
+        "LEDC_USE_RTC8M_CLK",
+        "LEDC_USE_XTAL_CLK"
+      ],
+      "RMTTX": [
+        "RMT_CLK_SRC_DEFAULT",
+        "RMT_CLK_SRC_RC_FAST",
+        "RMT_CLK_SRC_XTAL"
+      ],
+      "RMTRX": [
+        "RMT_CLK_SRC_DEFAULT",
+        "RMT_CLK_SRC_RC_FAST",
+        "RMT_CLK_SRC_XTAL"
+      ],
+      "MCPWM": [
+        "MCPWM_TIMER_CLK_SRC_DEFAULT",
+        "MCPWM_TIMER_CLK_SRC_PLL96M",
+        "MCPWM_TIMER_CLK_SRC_XTAL"
+      ],
+      "SDM": [
+        "SDM_CLK_SRC_DEFAULT",
+        "SDM_CLK_SRC_PLL_F48M",
+        "SDM_CLK_SRC_XTAL"
+      ],
+      "PARLIO": [
+        "PARLIO_CLK_SRC_DEFAULT",
+        "PARLIO_CLK_SRC_EXTERNAL",
+        "PARLIO_CLK_SRC_PLL_F96M",
+        "PARLIO_CLK_SRC_RC_FAST",
+        "PARLIO_CLK_SRC_XTAL"
+      ],
+      "I2S": [
+        "I2S_CLK_SRC_DEFAULT",
+        "I2S_CLK_SRC_EXTERNAL",
+        "I2S_CLK_SRC_PLL_64M",
+        "I2S_CLK_SRC_PLL_96M",
+        "I2S_CLK_SRC_XTAL"
+      ],
+      "Temperature": [
+        "TEMPERATURE_SENSOR_CLK_SRC_DEFAULT",
+        "TEMPERATURE_SENSOR_CLK_SRC_RC_FAST",
+        "TEMPERATURE_SENSOR_CLK_SRC_XTAL"
+      ],
+      "AnalogComparator": [
+        "ANA_CMPR_CLK_SRC_DEFAULT",
+        "ANA_CMPR_CLK_SRC_PLL_F48M",
+        "ANA_CMPR_CLK_SRC_XTAL"
+      ]
+    },
     "ioMux": {
       "FUNC_GPIO0_FSPIQ": "2",
       "FUNC_GPIO0_GPIO0": "1",
@@ -5897,6 +6688,14 @@
       "FUNC_GPIO27_FSPICS5": "2",
       "FUNC_GPIO27_GPIO27": "1",
       "FUNC_GPIO27_GPIO27_0": "0"
+    },
+    "fixedSignals": {
+      "AnalogComparator0_REF": [
+        10
+      ],
+      "AnalogComparator0_IN": [
+        11
+      ]
     }
   },
   "esp32p4": {
@@ -5905,8 +6704,11 @@
       "soc_caps.h": "2684450ca1d993a21b24683a6086ee40b893c5a55aec191248a04d56642dea4b",
       "adc_channel.h": "5fc9ed3359c83e0110401cf16b987c4f2abc5c938d52e7b4fd4341a7ab6086ad",
       "touch_sensor_channel.h": "e205d00e0af8ae1ed15bfd8198b396957230f211461d2a4f434bbf5f8959beb5",
+      "rtc_io_channel.h": "a41c8e6cf65e4872609a6b1bb42bb95191a84f6638e2fa1ded6731525a53fba4",
       "gpio_sig_map.h": "d7c8203e9531efbfca9568e4f297057b19e613995e46d16be97cd0ba66f48a44",
-      "clk_tree_defs.h": "c4441e083ad43e4961bd76e09a0dd961a2e25a40002a3ee36f26a0d1fd1a1cdf"
+      "clk_tree_defs.h": "c4441e083ad43e4961bd76e09a0dd961a2e25a40002a3ee36f26a0d1fd1a1cdf",
+      "ana_cmpr_pins.h": "b1fb6a37199d22e6597bf64ae07a79680c69f99e5a507f087034a6b88dc909c9",
+      "emac_periph.c": "c38e433ff95e78d4b5bf571f768130a9a2e28d3bab9b2617a36d0d753d8aa581"
     },
     "caps": {
       "SOC_ADC_SUPPORTED": 1,
@@ -6662,6 +7464,42 @@
         "gpio": 14
       }
     ],
+    "rtcPins": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15
+    ],
+    "deepWakePins": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15
+    ],
     "matrix": {
       "SD_CARD_CCLK_2_PAD_OUT_IDX": 0,
       "SD_CARD_CCMD_2_PAD_IN_IDX": 1,
@@ -6998,13 +7836,149 @@
       "XTAL32K",
       "XTAL_D2"
     ],
-    "ioMux": {}
+    "peripheralClocks": {
+      "UART": [
+        "UART_SCLK_DEFAULT",
+        "UART_SCLK_PLL_F80M",
+        "UART_SCLK_RTC",
+        "UART_SCLK_XTAL"
+      ],
+      "I2C": [
+        "I2C_CLK_SRC_DEFAULT",
+        "I2C_CLK_SRC_RC_FAST",
+        "I2C_CLK_SRC_XTAL"
+      ],
+      "GPTimer": [
+        "GPTIMER_CLK_SRC_DEFAULT",
+        "GPTIMER_CLK_SRC_PLL_F80M",
+        "GPTIMER_CLK_SRC_RC_FAST",
+        "GPTIMER_CLK_SRC_XTAL"
+      ],
+      "LEDC": [
+        "LEDC_AUTO_CLK",
+        "LEDC_USE_PLL_DIV_CLK",
+        "LEDC_USE_RC_FAST_CLK",
+        "LEDC_USE_XTAL_CLK"
+      ],
+      "RMTTX": [
+        "RMT_CLK_SRC_DEFAULT",
+        "RMT_CLK_SRC_PLL_F80M",
+        "RMT_CLK_SRC_RC_FAST",
+        "RMT_CLK_SRC_XTAL"
+      ],
+      "RMTRX": [
+        "RMT_CLK_SRC_DEFAULT",
+        "RMT_CLK_SRC_PLL_F80M",
+        "RMT_CLK_SRC_RC_FAST",
+        "RMT_CLK_SRC_XTAL"
+      ],
+      "MCPWM": [
+        "MCPWM_TIMER_CLK_SRC_DEFAULT",
+        "MCPWM_TIMER_CLK_SRC_PLL160M",
+        "MCPWM_TIMER_CLK_SRC_XTAL"
+      ],
+      "SDM": [
+        "SDM_CLK_SRC_DEFAULT",
+        "SDM_CLK_SRC_PLL_F80M",
+        "SDM_CLK_SRC_XTAL"
+      ],
+      "PARLIO": [
+        "PARLIO_CLK_SRC_DEFAULT",
+        "PARLIO_CLK_SRC_EXTERNAL",
+        "PARLIO_CLK_SRC_PLL_F160M",
+        "PARLIO_CLK_SRC_RC_FAST",
+        "PARLIO_CLK_SRC_XTAL"
+      ],
+      "I2S": [
+        "I2S_CLK_SRC_APLL",
+        "I2S_CLK_SRC_DEFAULT",
+        "I2S_CLK_SRC_EXTERNAL",
+        "I2S_CLK_SRC_PLL_160M",
+        "I2S_CLK_SRC_XTAL"
+      ],
+      "Temperature": [
+        "TEMPERATURE_SENSOR_CLK_SRC_DEFAULT",
+        "TEMPERATURE_SENSOR_CLK_SRC_LP_PERI"
+      ],
+      "LCD": [
+        "LCD_CLK_SRC_APLL",
+        "LCD_CLK_SRC_DEFAULT",
+        "LCD_CLK_SRC_PLL160M",
+        "LCD_CLK_SRC_XTAL"
+      ],
+      "Camera": [
+        "CAM_CLK_SRC_APLL",
+        "CAM_CLK_SRC_DEFAULT",
+        "CAM_CLK_SRC_PLL160M",
+        "CAM_CLK_SRC_XTAL"
+      ],
+      "AnalogComparator": [
+        "ANA_CMPR_CLK_SRC_DEFAULT",
+        "ANA_CMPR_CLK_SRC_PLL_F80M",
+        "ANA_CMPR_CLK_SRC_XTAL"
+      ],
+      "ISP": [
+        "ISP_CLK_SRC_DEFAULT",
+        "ISP_CLK_SRC_PLL160",
+        "ISP_CLK_SRC_PLL240",
+        "ISP_CLK_SRC_XTAL"
+      ]
+    },
+    "ioMux": {},
+    "fixedSignals": {
+      "AnalogComparator0_REF": [
+        51
+      ],
+      "AnalogComparator0_IN": [
+        52
+      ],
+      "AnalogComparator1_REF": [
+        53
+      ],
+      "AnalogComparator1_IN": [
+        54
+      ],
+      "Ethernet0_REFCLK": [
+        32,
+        44,
+        50
+      ],
+      "Ethernet0_TXEN": [
+        33,
+        40,
+        49
+      ],
+      "Ethernet0_TXD0": [
+        34,
+        41
+      ],
+      "Ethernet0_TXD1": [
+        35,
+        42
+      ],
+      "Ethernet0_CRSDV": [
+        28,
+        45,
+        51
+      ],
+      "Ethernet0_RXD0": [
+        29,
+        46,
+        52
+      ],
+      "Ethernet0_RXD1": [
+        30,
+        47,
+        53
+      ]
+    }
   },
   "esp32h4": {
     "source": "v6.1.1",
     "hashes": {
       "soc_caps.h": "d64efb80dfc19fcbdc3c9feaa4d070e74862dc5b46cb9b5b66178d24ad0b4ced",
       "adc_channel.h": "60f7d8e074f3e4b4a932c863441017a94d33f203df2fdac767087dbe1ad9fc5a",
+      "rtc_io_channel.h": "0b41531482d6cdf96b9b5c590b99148a5203f89934d423edad41a2257543804d",
       "gpio_sig_map.h": "14e6d5ec6c8335ad29abb2f83493424cb8169ea1ba033803e091ad55a7e48056",
       "clk_tree_defs.h": "83676994cf2790386caaeab98d028d99bd21ebe38e2e80692db0236d5f71f765",
       "io_mux_reg.h": "e277517403f025189530b4b08534a4c07f886b0b6146c99343f6926862e67fdf"
@@ -7431,6 +8405,15 @@
       }
     ],
     "touch": [],
+    "rtcPins": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "deepWakePins": [],
     "matrix": {
       "TIMER_IN_IDX": 0,
       "U0RXD_IN_IDX": 8,
@@ -7550,6 +8533,77 @@
       "XTAL_X2_F32M",
       "XTAL_X2_F64M"
     ],
+    "peripheralClocks": {
+      "UART": [
+        "UART_SCLK_DEFAULT",
+        "UART_SCLK_PLL_F48M",
+        "UART_SCLK_RTC",
+        "UART_SCLK_XTAL"
+      ],
+      "I2C": [
+        "I2C_CLK_SRC_DEFAULT",
+        "I2C_CLK_SRC_RC_FAST",
+        "I2C_CLK_SRC_XTAL"
+      ],
+      "GPTimer": [
+        "GPTIMER_CLK_SRC_DEFAULT",
+        "GPTIMER_CLK_SRC_PLL_F48M",
+        "GPTIMER_CLK_SRC_RC_FAST",
+        "GPTIMER_CLK_SRC_XTAL"
+      ],
+      "LEDC": [
+        "LEDC_AUTO_CLK",
+        "LEDC_USE_PLL_DIV_CLK",
+        "LEDC_USE_RC_FAST_CLK",
+        "LEDC_USE_XTAL_CLK"
+      ],
+      "RMTTX": [
+        "RMT_CLK_SRC_DEFAULT",
+        "RMT_CLK_SRC_RC_FAST",
+        "RMT_CLK_SRC_XTAL"
+      ],
+      "RMTRX": [
+        "RMT_CLK_SRC_DEFAULT",
+        "RMT_CLK_SRC_RC_FAST",
+        "RMT_CLK_SRC_XTAL"
+      ],
+      "MCPWM": [
+        "MCPWM_TIMER_CLK_SRC_DEFAULT",
+        "MCPWM_TIMER_CLK_SRC_PLL96M",
+        "MCPWM_TIMER_CLK_SRC_RC_FAST",
+        "MCPWM_TIMER_CLK_SRC_XTAL"
+      ],
+      "SDM": [
+        "SDM_CLK_SRC_DEFAULT",
+        "SDM_CLK_SRC_PLL_F48M",
+        "SDM_CLK_SRC_XTAL"
+      ],
+      "PARLIO": [
+        "PARLIO_CLK_SRC_DEFAULT",
+        "PARLIO_CLK_SRC_EXTERNAL",
+        "PARLIO_CLK_SRC_PLL_F96M",
+        "PARLIO_CLK_SRC_RC_FAST",
+        "PARLIO_CLK_SRC_XTAL"
+      ],
+      "I2S": [
+        "I2S_CLK_SRC_DEFAULT",
+        "I2S_CLK_SRC_EXTERNAL",
+        "I2S_CLK_SRC_PLL_96M",
+        "I2S_CLK_SRC_XTAL",
+        "I2S_CLK_SRC_XTAL_X2"
+      ],
+      "Temperature": [
+        "TEMPERATURE_SENSOR_CLK_SRC_DEFAULT",
+        "TEMPERATURE_SENSOR_CLK_SRC_RC_FAST",
+        "TEMPERATURE_SENSOR_CLK_SRC_XTAL"
+      ],
+      "AnalogComparator": [
+        "ANA_CMPR_CLK_SRC_DEFAULT",
+        "ANA_CMPR_CLK_SRC_PLL_F48M",
+        "ANA_CMPR_CLK_SRC_RC_FAST",
+        "ANA_CMPR_CLK_SRC_XTAL"
+      ]
+    },
     "ioMux": {
       "FUNC_GPIO0_GPIO0": "1",
       "FUNC_GPIO0_GPIO0_0": "0",
@@ -7643,15 +8697,18 @@
       "FUNC_GPIO39_FSPICS0": "2",
       "FUNC_GPIO39_GPIO39": "1",
       "FUNC_GPIO39_GPIO39_0": "0"
-    }
+    },
+    "fixedSignals": {}
   },
   "esp32h21": {
     "source": "v6.1.1",
     "hashes": {
       "soc_caps.h": "8911b508fffb1f142865e6aa2e2443f56cd9f6d5c12748e7a6687dad4e1f7cac",
       "adc_channel.h": "75b52f601bdfca4b5e57213a8010bfdbc4c85f49cdda2eb30fe7be4d2527d846",
+      "rtc_io_channel.h": "17826ebcd437bf689b717e3f728b317120784ebda7b76124dcc6e4fd2c8a16f9",
       "gpio_sig_map.h": "24fa8b54394efaa450d60df499f28fc534c3afe7aaa3ae3f8e182efbb6dc5a52",
       "clk_tree_defs.h": "0c24e8830b63f6d1ef050eb60ac05fe146c2ca60df53cf36373140b2e0481363",
+      "ana_cmpr_pins.h": "d58e6f579737919fc8213621f49d7a54f47af68925f7e272e017ddfc73532d24",
       "io_mux_reg.h": "7378fea0c0828e378de29d2a903a58caf62f971a3b6b6d0b0e5a2e00eaef1b04"
     },
     "caps": {
@@ -7959,6 +9016,16 @@
     "inputOnly": [],
     "adc": [],
     "touch": [],
+    "rtcPins": [
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11
+    ],
+    "deepWakePins": [],
     "matrix": {
       "U0RXD_IN_IDX": 6,
       "U0TXD_OUT_IDX": 6,
@@ -8053,6 +9120,71 @@
       "XTAL32K",
       "XTAL_X2_F64M"
     ],
+    "peripheralClocks": {
+      "UART": [
+        "UART_SCLK_DEFAULT",
+        "UART_SCLK_PLL_F48M",
+        "UART_SCLK_RTC",
+        "UART_SCLK_XTAL"
+      ],
+      "I2C": [
+        "I2C_CLK_SRC_DEFAULT",
+        "I2C_CLK_SRC_RC_FAST",
+        "I2C_CLK_SRC_XTAL"
+      ],
+      "GPTimer": [
+        "GPTIMER_CLK_SRC_DEFAULT",
+        "GPTIMER_CLK_SRC_PLL_F48M",
+        "GPTIMER_CLK_SRC_RC_FAST",
+        "GPTIMER_CLK_SRC_XTAL"
+      ],
+      "LEDC": [
+        "LEDC_AUTO_CLK",
+        "LEDC_USE_PLL_DIV_CLK",
+        "LEDC_USE_RC_FAST_CLK",
+        "LEDC_USE_XTAL_CLK"
+      ],
+      "RMTTX": [
+        "RMT_CLK_SRC_DEFAULT",
+        "RMT_CLK_SRC_RC_FAST",
+        "RMT_CLK_SRC_XTAL"
+      ],
+      "RMTRX": [
+        "RMT_CLK_SRC_DEFAULT",
+        "RMT_CLK_SRC_RC_FAST",
+        "RMT_CLK_SRC_XTAL"
+      ],
+      "MCPWM": [
+        "MCPWM_TIMER_CLK_SRC_DEFAULT",
+        "MCPWM_TIMER_CLK_SRC_PLL96M",
+        "MCPWM_TIMER_CLK_SRC_RC_FAST",
+        "MCPWM_TIMER_CLK_SRC_XTAL"
+      ],
+      "SDM": [
+        "SDM_CLK_SRC_DEFAULT",
+        "SDM_CLK_SRC_PLL_F48M",
+        "SDM_CLK_SRC_XTAL"
+      ],
+      "PARLIO": [
+        "PARLIO_CLK_SRC_DEFAULT",
+        "PARLIO_CLK_SRC_EXTERNAL",
+        "PARLIO_CLK_SRC_PLL_F96M",
+        "PARLIO_CLK_SRC_RC_FAST",
+        "PARLIO_CLK_SRC_XTAL"
+      ],
+      "I2S": [
+        "I2S_CLK_SRC_DEFAULT",
+        "I2S_CLK_SRC_EXTERNAL",
+        "I2S_CLK_SRC_PLL_96M",
+        "I2S_CLK_SRC_XTAL",
+        "I2S_CLK_SRC_XTAL_X2"
+      ],
+      "AnalogComparator": [
+        "ANA_CMPR_CLK_SRC_DEFAULT",
+        "ANA_CMPR_CLK_SRC_PLL_F48M",
+        "ANA_CMPR_CLK_SRC_XTAL"
+      ]
+    },
     "ioMux": {
       "FUNC_MTMS_FSPIWP": "2",
       "FUNC_MTMS_GPIO0": "1",
@@ -8112,6 +9244,14 @@
       "FUNC_SPICLK_SPICLK": "0",
       "FUNC_SPID_GPIO25": "1",
       "FUNC_SPID_SPID": "0"
+    },
+    "fixedSignals": {
+      "AnalogComparator0_REF": [
+        6
+      ],
+      "AnalogComparator0_IN": [
+        7
+      ]
     }
   },
   "esp32s31": {
@@ -8119,6 +9259,7 @@
     "hashes": {
       "soc_caps.h": "7cde720978d6dc7a55fcb7512b192359f6fef12f1444c35840c8aaa01784eacf",
       "adc_channel.h": "31d815fc776c7b324d8236b473bb40dab95b2f6a632d5d9871a79a2804d0b28d",
+      "rtc_io_channel.h": "f179c6fff21f3d5ba5590939a7cf8f2909d6060f58f0121fde5edf6746dbda00",
       "gpio_sig_map.h": "ca243f793258cfd274f68ddeb1c29743575360c2420e6598cc61bbbb39253531",
       "clk_tree_defs.h": "0e48b9697821c95a27e64bf26c2548b7552e498633cd435e6abd0a4039a07d94",
       "io_mux_reg.h": "e0d2aae6a9d56a701cc29b6ce5a0b6eb872b52636843fe14e3b81736e0ea237a"
@@ -8746,6 +9887,17 @@
       }
     ],
     "touch": [],
+    "rtcPins": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "deepWakePins": [],
     "matrix": {
       "SD_CARD_CDATA4_1_PAD_IN_IDX": 0,
       "SD_CARD_CDATA4_1_PAD_OUT_IDX": 0,
@@ -9078,6 +10230,90 @@
       "XTAL32K",
       "XTAL_D2"
     ],
+    "peripheralClocks": {
+      "UART": [
+        "UART_SCLK_DEFAULT",
+        "UART_SCLK_REF_F80M",
+        "UART_SCLK_RTC",
+        "UART_SCLK_XTAL"
+      ],
+      "I2C": [
+        "I2C_CLK_SRC_DEFAULT",
+        "I2C_CLK_SRC_RC_FAST",
+        "I2C_CLK_SRC_XTAL"
+      ],
+      "GPTimer": [
+        "GPTIMER_CLK_SRC_DEFAULT",
+        "GPTIMER_CLK_SRC_RC_FAST",
+        "GPTIMER_CLK_SRC_REF_F80M",
+        "GPTIMER_CLK_SRC_XTAL"
+      ],
+      "LEDC": [
+        "LEDC_AUTO_CLK",
+        "LEDC_USE_PLL_DIV_CLK",
+        "LEDC_USE_RC_FAST_CLK",
+        "LEDC_USE_XTAL_CLK"
+      ],
+      "RMTTX": [
+        "RMT_CLK_SRC_DEFAULT",
+        "RMT_CLK_SRC_RC_FAST",
+        "RMT_CLK_SRC_REF_F80M",
+        "RMT_CLK_SRC_XTAL"
+      ],
+      "RMTRX": [
+        "RMT_CLK_SRC_DEFAULT",
+        "RMT_CLK_SRC_RC_FAST",
+        "RMT_CLK_SRC_REF_F80M",
+        "RMT_CLK_SRC_XTAL"
+      ],
+      "MCPWM": [
+        "MCPWM_TIMER_CLK_SRC_DEFAULT",
+        "MCPWM_TIMER_CLK_SRC_PLL160M",
+        "MCPWM_TIMER_CLK_SRC_RC_FAST",
+        "MCPWM_TIMER_CLK_SRC_XTAL"
+      ],
+      "SDM": [
+        "SDM_CLK_SRC_DEFAULT",
+        "SDM_CLK_SRC_REF_F80M",
+        "SDM_CLK_SRC_XTAL"
+      ],
+      "PARLIO": [
+        "PARLIO_CLK_SRC_DEFAULT",
+        "PARLIO_CLK_SRC_EXTERNAL",
+        "PARLIO_CLK_SRC_PLL_F160M",
+        "PARLIO_CLK_SRC_RC_FAST",
+        "PARLIO_CLK_SRC_XTAL"
+      ],
+      "I2S": [
+        "I2S_CLK_SRC_APLL",
+        "I2S_CLK_SRC_DEFAULT",
+        "I2S_CLK_SRC_EXTERNAL",
+        "I2S_CLK_SRC_RC_FAST",
+        "I2S_CLK_SRC_XTAL"
+      ],
+      "Temperature": [
+        "TEMPERATURE_SENSOR_CLK_SRC_DEFAULT",
+        "TEMPERATURE_SENSOR_CLK_SRC_LP_PERI"
+      ],
+      "LCD": [
+        "LCD_CLK_SRC_APLL",
+        "LCD_CLK_SRC_DEFAULT",
+        "LCD_CLK_SRC_PLL160M",
+        "LCD_CLK_SRC_XTAL"
+      ],
+      "Camera": [
+        "CAM_CLK_SRC_APLL",
+        "CAM_CLK_SRC_DEFAULT",
+        "CAM_CLK_SRC_PLL160M",
+        "CAM_CLK_SRC_XTAL"
+      ],
+      "AnalogComparator": [
+        "ANA_CMPR_CLK_SRC_DEFAULT",
+        "ANA_CMPR_CLK_SRC_RC_FAST",
+        "ANA_CMPR_CLK_SRC_REF_F80M",
+        "ANA_CMPR_CLK_SRC_XTAL"
+      ]
+    },
     "ioMux": {
       "FUNC_XTAL_32K_N_GPIO0_0": "0",
       "FUNC_XTAL_32K_N_GPIO0": "1",
@@ -9305,6 +10541,7 @@
       "FUNC_GPIO61_GPIO61": "1",
       "FUNC_GPIO62_GPIO62_0": "0",
       "FUNC_GPIO62_GPIO62": "1"
-    }
+    },
+    "fixedSignals": {}
   }
 }

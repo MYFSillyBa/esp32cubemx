@@ -27,6 +27,8 @@ public sealed class ProjectConfig
     public PowerConfig Power { get; set; } = new();
     public WirelessConfig Wireless { get; set; } = new();
     public bool EnableNvs { get; set; }
+    public int GpioInterruptPriority { get; set; }
+    public WatchdogConfig Watchdog { get; set; } = new();
     public Dictionary<string, string> Kconfig { get; set; } = [];
 }
 
@@ -48,6 +50,7 @@ public sealed class PeripheralConfig
 {
     public string Kind { get; set; } = "";
     public string Instance { get; set; } = "";
+    public string ClockSource { get; set; } = "";
     public Dictionary<string, string> Parameters { get; set; } = [];
     public List<BusDeviceConfig> Devices { get; set; } = [];
 }
@@ -87,6 +90,9 @@ public sealed class RtosObjectConfig
     public int Length { get; set; } = 8;
     public int ItemSize { get; set; } = 4;
     public int InitialCount { get; set; }
+    public int PeriodMs { get; set; } = 1000;
+    public bool AutoReload { get; set; } = true;
+    public bool StartImmediately { get; set; }
 }
 
 public sealed class ComponentDependency
@@ -104,10 +110,22 @@ public sealed class PowerConfig
     public long WakeupMicroseconds { get; set; } = 1000000;
     public int WakeupGpio { get; set; } = -1;
     public bool WakeOnHigh { get; set; }
+    public int MipiLdoChannel { get; set; } = -1;
+    public int MipiLdoVoltageMv { get; set; } = 2500;
     public double ActiveMa { get; set; } = 100;
     public double SleepMa { get; set; } = 0.01;
     public double DutyPercent { get; set; } = 10;
     public double BatteryMah { get; set; } = 1000;
+}
+
+public sealed class WatchdogConfig
+{
+    public bool Configure { get; set; }
+    public bool InterruptEnabled { get; set; } = true;
+    public int InterruptTimeoutMs { get; set; } = 300;
+    public bool TaskEnabled { get; set; } = true;
+    public int TaskTimeoutSeconds { get; set; } = 5;
+    public bool TaskPanic { get; set; }
 }
 
 public sealed class WirelessConfig

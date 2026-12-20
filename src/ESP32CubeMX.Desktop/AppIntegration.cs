@@ -53,22 +53,13 @@ internal static class AppIntegration
 
         async Task InstallDownloadedUpdate(MainWindow w,ReleaseUpdate release,string installerPath)
         {
-            if(w.IsDirty)
-            {
-                await w.SaveProjectAsync();
-                if(w.IsDirty)
-                {
-                    updater.Schedule(release);
-                    await w.ConfirmAsync("更新已安排","工程尚未保存，已安排下次启动安装。");
-                    return;
-                }
-            }
-            updater.Install(release,installerPath);w.Close();
+            if(!await w.PrepareForCloseAsync("更新软件"))return;
+            updater.Install(release,installerPath);w.CloseAfterPreparation();
         }
 
         async Task CheckAutomaticUpdate(MainWindow w,bool startup)
         {
-            if(lifetimeToken.IsCancellationRequested||settingsOpen||!w.IsEnabled)return;
+            if(lifetimeToken.IsCancellationRequested||settingsOpen||!w.IsEnabled||w.IsAiBusy)return;
             if(!startup&&(!updater.StartupCheckEnabled||updater.Scheduled is not null))return;
             if(!updateGate.Wait(0))return;
             bool presented=false;

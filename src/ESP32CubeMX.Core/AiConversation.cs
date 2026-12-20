@@ -7,7 +7,7 @@ public sealed record AiActivity(string Kind,string Message,bool? Success=null);
 /// <summary>A conversation with the model. Only application-provided tool functions are executed.</summary>
 public sealed class AiConversation : IDisposable
 {
-    private readonly AiApiClient api;
+    private AiApiClient api;
     private readonly JsonArray tools=AiToolCatalog.CreateDefinitions();
     private readonly List<JsonObject> history=[new JsonObject{{"role","system"},{"content",AiToolCatalog.SystemPrompt}}];
     private readonly Func<AiToolCall,CancellationToken,Task<AiProjectResult>> execute;
@@ -18,6 +18,7 @@ public sealed class AiConversation : IDisposable
 
     public AiConversation(AiConnectionSettings settings,Func<AiToolCall,CancellationToken,Task<AiProjectResult>> execute,HttpMessageHandler? handler=null)
     {
+        settings.Validate();
         api=new AiApiClient(settings,handler);this.execute=execute;
     }
 
@@ -84,6 +85,14 @@ public sealed class AiConversation : IDisposable
     {
         if(IsBusy)throw new InvalidOperationException("请先停止当前请求。");
         history.RemoveRange(1,history.Count-1);Usage=new();UsageChanged?.Invoke(Usage);
+    }
+
+    public void Reconfigure(AiConnectionSettings settings,HttpMessageHandler? handler=null)
+    {
+        if(IsBusy)throw new InvalidOperationException("请先停止当前请求。");
+        settings.Validate();
+        var next=new AiApiClient(settings,handler);
+        api.Dispose();api=next;
     }
 
     public void Dispose()=>api.Dispose();

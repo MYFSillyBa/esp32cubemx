@@ -14,6 +14,7 @@ public static class ResourceAllocation
             int N(string key,int fallback=0)=>ConfigValidator.Number(p,key,fallback);
             switch(p.Kind)
             {
+                case "UART" when N("DmaMode")>0:tx++;rx++;break;
                 case "SPI" when N("Dma",1)==1:tx++;rx++;break;
                 case "ADC" when N("Continuous")==1:rx++;break;
                 case "RMTTX" when N("Dma")==1:tx++;break;
@@ -37,6 +38,12 @@ public static class ResourceAllocation
             string irq=config.Kind is "LEDC" or "DAC" or "ULP" or "LP_UART" or "LP_I2C"?"—":config.Parameters.ContainsKey("InterruptPriority")||PeripheralCatalog.Definitions.GetValueOrDefault(config.Kind)?.Parameters.Any(p=>p.Key=="InterruptPriority")==true?Priority(N("InterruptPriority")):"驱动管理";
             switch(config.Kind)
             {
+                case "UART" when N("DmaMode")>0:
+                    dma=N("DmaMode") switch {1=>"UHCI TX",2=>"UHCI RX",_=>"UHCI TX / RX"};
+                    detail=$"驱动分配 1 对通道 · TX {N("DmaMaxTransmit",4096)} B / RX {N("DmaReceiveMemory",8192)} B";
+                    irq="UHCI 驱动分配";break;
+                case "UART":
+                    detail=$"FIFO 缓冲 TX {N("TxBuffer")} B / RX {N("RxBuffer",1024)} B";break;
                 case "SPI" when N("Dma",1)==1:dma="TX / RX 自动";detail=$"最大传输 {N("TransferSize",4096)} B";break;
                 case "ADC" when N("Continuous")==1:dma="RX";detail=$"数据池 {N("PoolBytes",4096)} B / 帧 {N("FrameBytes",256)} B";break;
                 case "RMTTX" when N("Dma")==1:dma="TX";break;

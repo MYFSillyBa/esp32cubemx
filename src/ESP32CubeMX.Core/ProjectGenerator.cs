@@ -229,6 +229,7 @@ public static class ProjectGenerator
             string id = p.Instance.ToLowerInvariant();
             switch (p.Kind)
             {
+                case "UART": UartDmaGenerator.Header(p,includes,declarations);break;
                 case "I2C":
                     if(ConfigValidator.Number(p,"Role",0)==1){includes.Add("driver/i2c_slave.h");declarations.Add($"extern i2c_slave_dev_handle_t mx_{id};");}
                     else {includes.Add("driver/i2c_master.h"); declarations.Add($"extern i2c_master_bus_handle_t mx_{id};"); declarations.Add($"extern i2c_master_dev_handle_t mx_{id}_device;");foreach(var device in p.Devices)declarations.Add($"extern i2c_master_dev_handle_t mx_{id}_dev_{device.Name};");}
@@ -394,8 +395,15 @@ public static class ProjectGenerator
                     Add($"uart_config_t {id}_cfg = {{ .baud_rate = {Param(p,"BaudRate",115200)}, .data_bits = UART_DATA_{Param(p,"DataBits",8)}_BITS, .parity = {parity}, .stop_bits = UART_STOP_BITS_{Param(p,"StopBits",1)}, .flow_ctrl = {flow}, .rx_flow_ctrl_thresh = 64, .source_clk = {ClockCatalog.Resolve(project,p,"UART_SCLK_DEFAULT")} }};");
                     Add($"ESP_ERROR_CHECK(uart_param_config(UART_NUM_{index}, &{id}_cfg));");
                     Add($"ESP_ERROR_CHECK(uart_set_pin(UART_NUM_{index}, {Pin(p.Instance,"TX")}, {Pin(p.Instance,"RX")}, {Pin(p.Instance,"RTS")}, {Pin(p.Instance,"CTS")}));");
-                    Add($"ESP_ERROR_CHECK(uart_driver_install(UART_NUM_{index}, {Param(p,"RxBuffer",1024)}, {Param(p,"TxBuffer",0)}, 0, NULL, 0));");
-                    if(Param(p,"Rs485",0)==1)Add($"ESP_ERROR_CHECK(uart_set_mode(UART_NUM_{index}, UART_MODE_RS485_HALF_DUPLEX));");
+                    if(Param(p,"DmaMode",0)>0)
+                        UartDmaGenerator.Render(p,index,includes,declarations,Add);
+                    else
+                    {
+                        int priority=Param(p,"InterruptPriority",0);
+                        if(priority>0)includes.Add("esp_intr_alloc.h");
+                        Add($"ESP_ERROR_CHECK(uart_driver_install(UART_NUM_{index}, {Param(p,"RxBuffer",1024)}, {Param(p,"TxBuffer",0)}, 0, NULL, {(priority==0?"0":$"ESP_INTR_FLAG_LEVEL{priority}")}));");
+                        if(Param(p,"Rs485",0)==1)Add($"ESP_ERROR_CHECK(uart_set_mode(UART_NUM_{index}, UART_MODE_RS485_HALF_DUPLEX));");
+                    }
                     break;
                 case "I2C":
                     if(Param(p,"Role",0)==1)

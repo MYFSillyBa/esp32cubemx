@@ -9,10 +9,16 @@ public sealed partial class MainWindow
     internal event Func<MainWindow,Task>? AiSettingsRequested;
 
     internal Task RequestAiSettingsAsync()=>InvokeAction(AiSettingsRequested);
+    internal bool IsAiBusy=>aiWindow?.IsBusy==true;
+    private Task StopAiAsync()=>aiWindow?.StopAndWaitAsync()??Task.CompletedTask;
 
     private Task OpenAiChatAsync()
     {
-        if(aiWindow is not null){aiWindow.Activate();return Task.CompletedTask;}
+        if(aiWindow is not null)
+        {
+            if(!aiWindow.IsVisible)aiWindow.Show(this);
+            aiWindow.Activate();return Task.CompletedTask;
+        }
         var window=new AiChatWindow(this);
         aiWindow=window;
         window.Closed+=(_,_)=>aiWindow=null;
@@ -50,7 +56,13 @@ public sealed partial class MainWindow
         {
             string? instance=peripheral["instance"]?.GetValue<string>();
             var configured=project.Peripherals.FirstOrDefault(p=>p.Instance==instance);
-            if(configured is not null){activeResource=configured.Kind;activeInstance=configured.Instance;}
+            if(configured is not null)
+            {
+                activeResource=configured.Kind;activeInstance=configured.Instance;
+                var parameters=peripheral["parameters"] as JsonObject;
+                activePeripheralSection=parameters?.Any(p=>IsDmaParameter(configured.Kind,p.Key))==true?1:
+                    parameters?.ContainsKey("InterruptPriority")==true?2:0;
+            }
             inspectorTabs.SelectedIndex=1;SelectWorkspace(0);DrawPeripherals();DrawPins();
         }
         else if(args["pins"] is not null||args["autoReassign"] is not null)NavigateAiPage("pins");

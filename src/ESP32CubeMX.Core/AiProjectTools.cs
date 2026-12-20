@@ -116,7 +116,7 @@ public static class AiProjectTools
         {
             if(!PeripheralCatalog.Definitions.TryGetValue(kind,out var schema))return new(false,"未知外设类型，请查询芯片外设列表。");
             var instances=PeripheralCatalog.Names(target,kind);
-            return new(true,$"{kind} 配置定义。",new{schema,instances,canGenerate=profile is not null&&PeripheralCatalog.CanGenerate(target,kind,profile),clockSources=ClockCatalog.Options(context,kind),configured=ConfigValidator.EffectivePeripherals(context).Where(p=>p.Kind==kind)});
+            return new(true,$"{kind} 配置定义。",new{schema,instances,canGenerate=profile is not null&&PeripheralCatalog.CanGenerate(target,kind,profile),clockSources=ClockCatalog.Options(context,kind),uartDmaSupported=kind=="UART"&&PeripheralCatalog.SupportsUartDma(context),uhciControllers=kind=="UART"?PeripheralCatalog.UartDmaControllers(target):0,configured=ConfigValidator.EffectivePeripherals(context).Where(p=>p.Kind==kind)});
         }
         return new(true,"芯片硬件资源。",new{chip.Target,chip.Name,package=PackageInfo(package),chip.CpuFrequenciesMHz,chip.CoreCount,chip.Wifi,chip.Bluetooth,pins=package.Pins.Select(p=>new{p.Number,p.Name,p.Gpio,p.Category,note=p.Gpio is int n?chip.Pins.FirstOrDefault(c=>c.Number==n)?.Note:null}),peripherals=PeripheralCatalog.Instances(target).Select(p=>new{kind=p.Key,instances=PeripheralCatalog.Names(target,p.Key),mode=PeripheralCatalog.Definitions[p.Key].Mode,canGenerate=profile is not null&&PeripheralCatalog.CanGenerate(target,p.Key,profile)})});
     }

@@ -76,6 +76,17 @@ public static class ConfigValidator
                     CheckNumber(peripheral, "DataBits", 8, 5, 8, Error);
                     CheckNumber(peripheral, "Parity", 0, 0, 2, Error);
                     CheckNumber(peripheral, "StopBits", 1, 1, 2, Error);
+                    int dmaMode=Number(peripheral,"DmaMode",0);
+                    if(dmaMode>0)
+                    {
+                        if(!PeripheralCatalog.SupportsUartDma(project))Error($"{peripheral.Instance} UART DMA 需要支持 UHCI 的芯片及 ESP-IDF 5.5 或更高版本。");
+                        if((dmaMode&1)!=0&&!Has("TX"))Error($"{peripheral.Instance} DMA 发送需要 TX 引脚。");
+                        if((dmaMode&2)!=0&&!Has("RX"))Error($"{peripheral.Instance} DMA 接收需要 RX 引脚。");
+                        if(Number(peripheral,"Rs485",0)==1)Error($"{peripheral.Instance} 当前 UHCI 生成模式不支持 RS485 半双工。");
+                        if(Number(peripheral,"InterruptPriority",0)!=0)Error($"{peripheral.Instance} UHCI DMA 的中断由驱动分配，请选择自动优先级。");
+                        if(Number(peripheral,"DmaBurstSize",32) is not (0 or 4 or 8 or 16 or 32))Error($"{peripheral.Instance} DMA 突发大小应为 0、4、8、16 或 32 字节。");
+                        if(project.EnableBluetooth)Error($"{peripheral.Instance} UART DMA 与蓝牙共享 HCI 硬件，请停用其中一项。");
+                    }
                     break;
                 case "I2C":
                     if (!chip.Peripherals.Contains(peripheral.Instance) || !Has("SDA") || !Has("SCL")) Error($"{peripheral.Instance} 需要 SDA 和 SCL。");
@@ -192,6 +203,9 @@ public static class ConfigValidator
             if (pair.Select(p => (Number(p,"FrequencyHz",1000), Number(p,"ResolutionBits",10),p.ClockSource)).Distinct().Count() > 1) Error($"LEDC 定时器 {pair.Key} 的通道必须有相同频率、分辨率及时钟源。");
         int rmtChannels=HardwareDatabase.Get(project.Target).Count("RMT_CHANNELS_PER_GROUP")*HardwareDatabase.Get(project.Target).Count("RMT_GROUPS");
         if(rmtChannels>0&&EffectivePeripherals(project).Count(p=>p.Kind is "RMTTX" or "RMTRX")>rmtChannels)Error("RMT 发送与接收通道共享硬件资源，当前配置超出总通道数。");
+        var uartDmaCount=EffectivePeripherals(project).Count(p=>p.Kind=="UART"&&Number(p,"DmaMode",0)>0);
+        int uhciControllers=PeripheralCatalog.UartDmaControllers(project.Target);
+        if(uhciControllers>0&&uartDmaCount>uhciControllers)Error("UART DMA 请求超过芯片可用 UHCI 控制器数量。");
         foreach (var task in project.Tasks)
         {
             if (!Regex.IsMatch(task.Name, @"^[A-Za-z_][A-Za-z0-9_]{0,30}$") || task.Priority is < 0 or > 24 || task.StackSize < 1024 || task.Core < -1 || task.Core >= chip.CoreCount) Error($"FreeRTOS 任务参数无效: {task.Name}。");

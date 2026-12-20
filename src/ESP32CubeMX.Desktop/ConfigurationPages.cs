@@ -209,10 +209,10 @@ public sealed partial class MainWindow
         }
     }
 
-    private void DrawBusDevices(PeripheralConfig bus)
+    private void DrawBusDevices(PeripheralConfig bus,StackPanel parent)
     {
-        peripherals.Children.Add(Heading("总线附加设备"));
-        peripherals.Children.Add(QuietButton("添加设备",()=>
+        parent.Children.Add(Heading("总线附加设备"));
+        parent.Children.Add(QuietButton("添加设备",()=>
         {
             var stored=project.Peripherals.FirstOrDefault(p=>p.Instance==bus.Instance);
             if(stored is null){stored=bus;project.Peripherals.Add(stored);}
@@ -240,7 +240,7 @@ public sealed partial class MainWindow
             if(bus.Kind=="I2C"){box.Children.Add(Labeled("设备地址（十进制）",address));box.Children.Add(tenBit);}else{box.Children.Add(Sub("片选信号：CS"+device.ChipSelect));box.Children.Add(Labeled("SPI 模式",mode));}
             box.Children.Add(Button("应用设备参数",()=>{if(!int.TryParse(speed.Text,out int hz)||!int.TryParse(address.Text,out int addr)){SetStatus("设备参数无效。");return Task.CompletedTask;}device.Name=name.Text??"";device.SpeedHz=hz;device.Address=addr;device.TenBitAddress=tenBit.IsChecked==true;device.Mode=mode.SelectedIndex;MarkChanged();Validate();return Task.CompletedTask;}));
             box.Children.Add(QuietButton("移除设备",()=>{if(bus.Kind=="SPI"&&project.Pins.Any(p=>p.Function==bus.Instance+"_CS"+device.ChipSelect&&p.Locked)){SetStatus("请先解除片选引脚锁定。");return Task.CompletedTask;}bus.Devices.Remove(device);if(bus.Kind=="SPI")project.Pins.RemoveAll(p=>p.Function==bus.Instance+"_CS"+device.ChipSelect);MarkChanged();DrawPins();DrawPeripherals();Validate();return Task.CompletedTask;}));
-            peripherals.Children.Add(Card(box));
+            parent.Children.Add(Card(box));
         }
     }
 

@@ -42,6 +42,7 @@ public sealed partial class MainWindow : Window
     private readonly TabControl inspectorTabs = new(), managerTabs = new(), toolTabs = new();
     private string activeResource="GPIO";
     private string activeInstance="";
+    private int activePeripheralSection;
     private readonly TextBox previewCode = new(){AcceptsReturn=true,IsReadOnly=true,FontFamily=new("Cascadia Mono, Consolas"),FontSize=12,TextWrapping=TextWrapping.NoWrap};
     private readonly ComboBox previewFiles = new(){HorizontalAlignment=HorizontalAlignment.Stretch};
     private readonly Dictionary<string,string> previewContents=[];
@@ -51,7 +52,7 @@ public sealed partial class MainWindow : Window
     private Button? undoButton,redoButton;
     private readonly Stack<string> undoHistory=new(),redoHistory=new();
     private string snapshot="",savedSnapshot="";
-    public bool IsDirty => dirty;
+    public bool IsDirty => hasProject&&(dirty||projectFile is null);
     public bool HasProject => hasProject;
     internal string CurrentChipName => ChipCatalog.Get(project.Target).Name;
     internal void OpenCurrentChipDocumentation() => Ui.OpenUrl(ChipCatalog.Get(project.Target).Documentation);
@@ -73,7 +74,9 @@ public sealed partial class MainWindow : Window
         Content = BuildLayout();
         Closing += async (_, e) =>
         {
-            if (hasProject && dirty) { e.Cancel = true; if (await ConfirmAsync("退出工程", "有未保存的配置，是否直接退出？")) { dirty = false; Close(); } }
+            if(closeApproved||(!IsDirty&&!IsAiBusy&&!preparingToClose))return;
+            e.Cancel=true;
+            if(await PrepareForCloseAsync("退出软件"))CloseAfterPreparation();
         };
         ShowWelcome();
     }
@@ -384,7 +387,7 @@ public sealed partial class MainWindow : Window
             if(!PinAllocator.TryReassign(project,out string reason)){SetStatus(reason);return Task.CompletedTask;}
             MarkChanged();DrawPins();EditPin();DrawPeripherals();Validate();SetStatus("自动分配完成，保留了锁定引脚。既有 GPIO 配置仍可编辑。");return Task.CompletedTask;
         }));
-        var definitions=PeripheralCatalog.Instances(chip.Target).Keys.Select(k=>PeripheralCatalog.Definitions[k]);
+        var definitions=PeripheralCatalog.Instances(chip.Target).Keys.Where(k=>k!="DMA").Select(k=>PeripheralCatalog.Definitions[k]);
         var families=new[]{("系统",new[]{"GPIO","FreeRTOS"}),("无线",new[]{chip.Wifi?"Wi-Fi":"",chip.Bluetooth?"Bluetooth":""}.Where(p=>p.Length>0).ToArray())}
             .Concat(definitions.GroupBy(d=>d.Category).Select(g=>(g.Key,g.Select(d=>d.Kind).ToArray())));
         foreach(var family in families.GroupBy(f=>f.Item1).Select(g=>(g.Key,g.SelectMany(f=>f.Item2).ToArray())))
@@ -401,7 +404,7 @@ public sealed partial class MainWindow : Window
                 row.Children.Add(new TextBlock{Text=resource,FontSize=13,VerticalAlignment=VerticalAlignment.Center,Foreground=enabled?Accent:available?Ink:Muted,FontWeight=enabled?FontWeight.SemiBold:FontWeight.Normal});
                 var state=new TextBlock{Text=enabled?"●":available?"○":"—",Foreground=enabled?Brush.Parse("#268D78"):Muted,VerticalAlignment=VerticalAlignment.Center};Grid.SetColumn(state,1);row.Children.Add(state);
                 var button=new Button{Content=row,HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch,Background=resource==activeResource?Brush.Parse("#DDEEF3"):enabled?Brush.Parse("#E9F5F0"):Brushes.Transparent,BorderThickness=new Thickness(0),Padding=new Thickness(7,3),MinHeight=25,CornerRadius=new CornerRadius(2)};
-                button.Click+=(_,_)=>{if(activeResource!=resource)activeInstance="";activeResource=resource; if(resource is "Wi-Fi" or "Bluetooth"){managerTabs.SelectedIndex=4;SelectWorkspace(2);}else if(resource=="FreeRTOS")inspectorTabs.SelectedIndex=2;else if(resource=="GPIO")inspectorTabs.SelectedIndex=0;else{inspectorTabs.SelectedIndex=1;DrawPeripherals();}DrawPins();};
+                button.Click+=(_,_)=>{if(activeResource!=resource){activeInstance="";activePeripheralSection=0;}activeResource=resource; if(resource is "Wi-Fi" or "Bluetooth"){managerTabs.SelectedIndex=4;SelectWorkspace(2);}else if(resource=="FreeRTOS")inspectorTabs.SelectedIndex=2;else if(resource=="GPIO")inspectorTabs.SelectedIndex=0;else{inspectorTabs.SelectedIndex=1;DrawPeripherals();}DrawPins();};
                 if(!available)ToolTip.SetTip(button,"芯片具备该资源，当前配置或 SDK 的生成适配待完善");
                 resourceList.Children.Add(button);
             }
@@ -485,12 +488,14 @@ public sealed partial class MainWindow : Window
         var initial = new CheckBox{Content="初始高电平",IsChecked=existing?.InitialHigh??false,IsEnabled=pin.CanOutput};
         var drive = new ComboBox{ItemsSource=new[]{"默认","0","1","2","3"},SelectedIndex=(existing?.DriveStrength??-1)+1,IsEnabled=pin.CanOutput,HorizontalAlignment=HorizontalAlignment.Stretch};
         var interrupt = new ComboBox{ItemsSource=new[]{"Both","Rising","Falling","Low","High"},SelectedItem=existing?.InterruptMode??"Both",HorizontalAlignment=HorizontalAlignment.Stretch};
+        var priority=new ComboBox{ItemsSource=new[]{"自动","Level 1","Level 2","Level 3"},SelectedIndex=Math.Clamp(project.GpioInterruptPriority,0,3),HorizontalAlignment=HorizontalAlignment.Stretch};
         var hold = new CheckBox{Content="保持引脚电平",IsChecked=existing?.Hold??false};
         pinEditor.Children.Add(Labeled("功能",choice)); pinEditor.Children.Add(Labeled("信号标签",label));
         var pullOptions=new WrapPanel{Children={up,down}};pinEditor.Children.Add(pullOptions);pinEditor.Children.Add(locked);
         var driveField=Labeled("驱动强度",drive);var interruptField=Labeled("中断触发方式",interrupt);
-        pinEditor.Children.Add(initial);pinEditor.Children.Add(driveField);pinEditor.Children.Add(interruptField);pinEditor.Children.Add(hold);
-        void UpdatePinFields(){string selected=choice.SelectedItem?.ToString()??"";bool gpioOutput=selected is "GPIO_Output" or "GPIO_OpenDrain" or "GPIO_InputOutput" or "GPIO_RTC_Output" or "GPIO_RTC_OpenDrain" or "GPIO_RTC_InputOutput";initial.IsEnabled=initial.IsVisible=gpioOutput&&pin.CanOutput;drive.IsEnabled=driveField.IsVisible=gpioOutput&&pin.CanOutput;interrupt.IsEnabled=interruptField.IsVisible=selected=="GPIO_Interrupt";hold.IsEnabled=hold.IsVisible=selected.StartsWith("GPIO_");pullOptions.IsVisible=pin.HasPull&&!selected.StartsWith("ADC")&&!selected.StartsWith("DAC")&&!selected.StartsWith("Touch");}
+        var priorityField=Labeled("GPIO ISR 优先级（所有 GPIO 共用）",priority);
+        pinEditor.Children.Add(initial);pinEditor.Children.Add(driveField);pinEditor.Children.Add(interruptField);pinEditor.Children.Add(priorityField);pinEditor.Children.Add(hold);
+        void UpdatePinFields(){string selected=choice.SelectedItem?.ToString()??"";bool gpioOutput=selected is "GPIO_Output" or "GPIO_OpenDrain" or "GPIO_InputOutput" or "GPIO_RTC_Output" or "GPIO_RTC_OpenDrain" or "GPIO_RTC_InputOutput";initial.IsEnabled=initial.IsVisible=gpioOutput&&pin.CanOutput;drive.IsEnabled=driveField.IsVisible=gpioOutput&&pin.CanOutput;interrupt.IsEnabled=interruptField.IsVisible=priorityField.IsVisible=selected=="GPIO_Interrupt";hold.IsEnabled=hold.IsVisible=selected.StartsWith("GPIO_");pullOptions.IsVisible=pin.HasPull&&!selected.StartsWith("ADC")&&!selected.StartsWith("DAC")&&!selected.StartsWith("Touch");}
         choice.SelectionChanged+=(_,_)=>UpdatePinFields();UpdatePinFields();
         var apply=Button("应用引脚配置", () =>
         {
@@ -498,6 +503,7 @@ public sealed partial class MainWindow : Window
             project.Pins.RemoveAll(p => p.Pin == pin.Number);
             if (choice.SelectedItem?.ToString() is string function && function != "未分配")
                 project.Pins.Add(new() { Pin = pin.Number, Function = function, Label = label.Text ?? "", PullUp = pullOptions.IsVisible&&up.IsChecked == true, PullDown = pullOptions.IsVisible&&down.IsChecked == true, Locked = locked.IsChecked == true, InitialHigh=initial.IsEnabled&&initial.IsChecked==true,DriveStrength=drive.IsEnabled?drive.SelectedIndex-1:-1,InterruptMode=interrupt.SelectedItem?.ToString()??"Both",Hold=hold.IsEnabled&&hold.IsChecked==true });
+            if(priorityField.IsVisible)project.GpioInterruptPriority=priority.SelectedIndex;
             MarkChanged(); DrawPins(); EditPin(); DrawPeripherals(); Validate(); return Task.CompletedTask;
         });
         apply.Background=Accent;apply.Foreground=Brushes.White;apply.HorizontalAlignment=HorizontalAlignment.Stretch;
@@ -548,30 +554,98 @@ public sealed partial class MainWindow : Window
         });
         peripherals.Children.Add(Labeled("工作模式",mode));
         if(!enabled)return;
-        peripherals.Children.Add(Heading("参数设置"));
+        var general=new StackPanel{Spacing=9};
+        var dma=new StackPanel{Spacing=9};
+        var interrupts=new StackPanel{Spacing=9};
+        var signals=new StackPanel{Spacing=9};
+        var usage=ResourceAllocation.Describe(project).FirstOrDefault(r=>r.Instance==instance);
+        dma.Children.Add(ResourceSection("DMA 资源",usage?.Dma??"—",usage?.Detail??""));
+        interrupts.Children.Add(ResourceSection("中断资源",usage?.Interrupt??"驱动管理",""));
+        bool uartDmaAvailable=kind=="UART"&&PeripheralCatalog.SupportsUartDma(project);
+        if(kind=="UART")dma.Children.Add(Sub(uartDmaAvailable?"UHCI 自动分配共享的 TX/RX DMA 通道，选择所需方向即可生成接口。串口 DMA 与蓝牙、RS485 半双工互斥。":"UART DMA 需要芯片支持 UHCI，并选择 ESP-IDF 5.5 或更高版本。"));
         string[] sources=ClockCatalog.Options(project,kind).ToArray();
         var sourcePicker=new ComboBox{ItemsSource=new[]{"SDK 自动选择"}.Concat(sources).ToArray(),SelectedItem=item!.ClockSource.Length>0?item.ClockSource:"SDK 自动选择",HorizontalAlignment=HorizontalAlignment.Stretch};
-        if(sources.Length>0)peripherals.Children.Add(Labeled("外设时钟源",sourcePicker));
+        if(sources.Length>0)general.Children.Add(Labeled("外设时钟源",sourcePicker));
         var editors=new List<(string Key,Func<string> Read)>();
+        var uartDmaFields=new List<Control>();
+        var uartBufferFields=new List<Control>();
+        ComboBox? uartDmaMode=null,uartPriority=null;
         foreach(var parameter in schema.Parameters)
         {
             int value=ConfigValidator.Number(item!,parameter.Key,parameter.Default);
-            if(parameter.Minimum==0&&parameter.Maximum==1&&parameter.Key!="Role")
+            var panel=parameter.Key=="InterruptPriority"?interrupts:IsDmaParameter(kind,parameter.Key)?dma:general;
+            Control field;
+            if(kind=="UART"&&parameter.Key=="DmaMode")
+            {
+                uartDmaMode=new ComboBox{ItemsSource=uartDmaAvailable?new[]{"关闭","发送 TX","接收 RX","发送与接收 TX/RX"}:new[]{"关闭"},SelectedIndex=uartDmaAvailable?Math.Clamp(value,0,3):0,IsEnabled=uartDmaAvailable,HorizontalAlignment=HorizontalAlignment.Stretch};
+                editors.Add((parameter.Key,()=>uartDmaMode.SelectedIndex.ToString()));
+                field=Labeled("DMA 传输方向",uartDmaMode);
+            }
+            else if(parameter.Key=="InterruptPriority")
+            {
+                var priority=new ComboBox{ItemsSource=new[]{"自动","Level 1","Level 2","Level 3"},SelectedIndex=Math.Clamp(value,0,3),HorizontalAlignment=HorizontalAlignment.Stretch};
+                if(kind=="UART")uartPriority=priority;
+                editors.Add((parameter.Key,()=>kind=="UART"&&uartDmaMode?.SelectedIndex>0?"0":priority.SelectedIndex.ToString()));
+                field=Labeled("中断优先级",priority);
+            }
+            else if(kind=="UART"&&parameter.Key=="DmaRxEnd")
+            {
+                var ending=new ComboBox{ItemsSource=new[]{"空闲结束 Idle","Break 结束","固定长度"},SelectedIndex=Math.Clamp(value,0,2),HorizontalAlignment=HorizontalAlignment.Stretch};
+                editors.Add((parameter.Key,()=>ending.SelectedIndex.ToString()));
+                field=Labeled("接收结束条件",ending);
+            }
+            else if(kind=="UART"&&parameter.Key=="DmaBurstSize")
+            {
+                var burst=new ComboBox{ItemsSource=new[]{0,4,8,16,32},SelectedItem=value,HorizontalAlignment=HorizontalAlignment.Stretch};
+                if(burst.SelectedIndex<0)burst.SelectedItem=32;
+                editors.Add((parameter.Key,()=>burst.SelectedItem?.ToString()??"32"));
+                field=Labeled("DMA 突发大小 (B，0 禁用)",burst);
+            }
+            else if(parameter.Minimum==0&&parameter.Maximum==1&&parameter.Key!="Role")
             {
                 var toggle=new CheckBox{Content=parameter.Label,IsChecked=value==1};
-                editors.Add((parameter.Key,()=>toggle.IsChecked==true?"1":"0"));peripherals.Children.Add(toggle);
+                if(parameter.Key=="Dma"&&kind is "RMTTX" or "RMTRX"&&HardwareDatabase.Get(project.Target).Count("RMT_SUPPORT_DMA")==0)
+                {
+                    toggle.IsEnabled=value==1;
+                    ToolTip.SetTip(toggle,"当前芯片不支持 RMT DMA。");
+                }
+                editors.Add((parameter.Key,()=>toggle.IsChecked==true?"1":"0"));field=toggle;
             }
             else if(parameter.Key=="Role")
             {
                 var role=new ComboBox{ItemsSource=new[]{"主机 Master","从机 Slave"},SelectedIndex=Math.Clamp(value,0,1),HorizontalAlignment=HorizontalAlignment.Stretch};
-                editors.Add((parameter.Key,()=>role.SelectedIndex.ToString()));peripherals.Children.Add(Labeled("工作角色",role));
+                editors.Add((parameter.Key,()=>role.SelectedIndex.ToString()));field=Labeled("工作角色",role);
             }
             else
             {
                 var box=new NumericUpDown{Value=value,Minimum=parameter.Minimum,Maximum=parameter.Maximum,Increment=1,FormatString="0",HorizontalAlignment=HorizontalAlignment.Stretch};
-                editors.Add((parameter.Key,()=>box.Value?.ToString("0",System.Globalization.CultureInfo.InvariantCulture)??""));peripherals.Children.Add(Labeled(parameter.Label,box));
+                editors.Add((parameter.Key,()=>box.Value?.ToString("0",System.Globalization.CultureInfo.InvariantCulture)??""));field=Labeled(parameter.Label,box);
             }
+            panel.Children.Add(field);
+            if(kind=="UART"&&parameter.Key.StartsWith("Dma")&&parameter.Key!="DmaMode")uartDmaFields.Add(field);
+            if(kind=="UART"&&parameter.Key is "RxBuffer" or "TxBuffer")uartBufferFields.Add(field);
         }
+        if(uartDmaMode is not null)
+        {
+            var irqNote=Sub("启用 UHCI 时 DMA 中断由驱动自动分配。");interrupts.Children.Add(irqNote);
+            void UpdateUartMode()
+            {
+                bool useDma=uartDmaMode.SelectedIndex>0;
+                foreach(var field in uartDmaFields)field.IsEnabled=useDma;
+                foreach(var field in uartBufferFields)field.IsEnabled=!useDma;
+                if(uartPriority is not null)uartPriority.IsEnabled=!useDma;
+                irqNote.IsVisible=useDma;
+            }
+            uartDmaMode.SelectionChanged+=(_,_)=>UpdateUartMode();UpdateUartMode();
+        }
+        if(general.Children.Count==0)general.Children.Add(Sub("使用 SDK 默认参数。"));
+        if(dma.Children.Count==1)dma.Children.Add(Sub("该外设的 DMA 资源由驱动管理，当前没有可单独设置的参数。"));
+        if(interrupts.Children.Count==1)interrupts.Children.Add(Sub("当前外设的中断资源由驱动管理。"));
+        if(kind is "I2C" or "SPI" && ConfigValidator.Number(item!, "Role",0)==0)DrawBusDevices(item!,general);
+        var sections=new TabControl();
+        sections.Items.Add(Tab("参数",general));sections.Items.Add(Tab("DMA",dma));sections.Items.Add(Tab("中断",interrupts));sections.Items.Add(Tab("引脚",signals));
+        sections.SelectedIndex=Math.Clamp(activePeripheralSection,0,3);
+        sections.SelectionChanged+=(_,e)=>{if(ReferenceEquals(e.Source,sections)&&sections.SelectedIndex>=0)activePeripheralSection=sections.SelectedIndex;};
         if(editors.Count>0||sources.Length>0)peripherals.Children.Add(Button("应用参数",()=>
         {
             var config=project.Peripherals.FirstOrDefault(p=>p.Instance==instance);
@@ -581,9 +655,9 @@ public sealed partial class MainWindow : Window
             if(!PinAllocator.TryAssign(project,PeripheralCatalog.RequiredSignals(config),out var reason))SetStatus(reason);
             MarkChanged();DrawPins();EditPin();DrawPeripherals();DrawClocks();Validate();return Task.CompletedTask;
         }));
-        if(kind is "I2C" or "SPI" && ConfigValidator.Number(item!,"Role",0)==0)DrawBusDevices(item!);
+        peripherals.Children.Add(sections);
         var assignedSignals=chip.Pins.SelectMany(p=>p.Functions).Where(f=>f.StartsWith(instance+"_")).Distinct().Order().ToArray();
-        if(assignedSignals.Length>0)peripherals.Children.Add(Heading("引脚信号"));
+        if(assignedSignals.Length==0)signals.Children.Add(Sub("此外设无可重映射的 GPIO 信号。"));
         foreach(string signal in assignedSignals)
         {
             var old=project.Pins.FirstOrDefault(p=>p.Function==signal);
@@ -596,7 +670,7 @@ public sealed partial class MainWindow : Window
                 if(value!="未分配"&&int.TryParse(value[4..],out int gpio))project.Pins.Add(new(){Pin=gpio,Function=signal,PullUp=old?.PullUp??false,PullDown=old?.PullDown??false,Label=old?.Label??""});
                 MarkChanged();DrawPins();DrawPeripherals();Validate();return Task.CompletedTask;
             });
-            peripherals.Children.Add(Labeled(signal,combo));
+            signals.Children.Add(Labeled(signal,combo));
         }
     }
 
@@ -843,14 +917,16 @@ public sealed partial class MainWindow : Window
         if(toolTabs.SelectedIndex==3)DrawResources();
     }
 
-    public async Task SaveProjectAsync()
+    public async Task<bool> SaveProjectAsync()
     {
-        if (projectFile is null)
+        string? path=projectFile;
+        if (path is null)
         {
             var file=await StorageProvider.SaveFilePickerAsync(new() { Title="保存工程配置", SuggestedFileName=project.Name+".espmx", DefaultExtension="espmx",FileTypeChoices=[new("ESP32CubeMX 工程"){Patterns=["*.espmx"]}] });
-            if(file?.TryGetLocalPath() is not string path)return;projectFile=path;
+            path=file?.TryGetLocalPath();
+            if(path is null)return false;
         }
-        ProjectStore.Save(project,projectFile);dirty=false;savedSnapshot=SerializeProject();Title=$"ESP32CubeMX — {project.Name}";SetStatus("工程已保存");
+        ProjectStore.Save(project,path);projectFile=path;dirty=false;savedSnapshot=SerializeProject();Title=$"ESP32CubeMX — {project.Name}";SetStatus("工程已保存");return true;
     }
 
     public void OpenProject(string path)

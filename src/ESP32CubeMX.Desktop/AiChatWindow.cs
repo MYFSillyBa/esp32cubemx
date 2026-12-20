@@ -20,11 +20,13 @@ internal sealed class AiChatWindow : Window
     private readonly TextBlock status=new(){Foreground=Ui.Muted,FontSize=12,TextWrapping=TextWrapping.Wrap};
     private readonly TextBlock cache=new(){Foreground=Ui.Muted,FontSize=11.5,TextWrapping=TextWrapping.Wrap};
     private readonly TextBox input=new(){AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,MinHeight=76,MaxHeight=150,Watermark="描述您想要的 ESP32 配置…"};
-    private readonly Button send=ActionButton("发送",true),stop=ActionButton("停止"),settings=ActionButton("AI 配置"),clear=ActionButton("新会话");
+    private readonly Button send=ActionButton("发送",true),stop=ActionButton("停止"),settings=ActionButton("AI 配置"),clear=ActionButton("清空对话");
     private AiConnectionSettings? sessionSettings;
     private AiConversation? conversation;
     private CancellationTokenSource? request;
+    private TaskCompletionSource? requestFinished;
     private bool closed;
+    internal bool IsBusy=>request is not null;
 
     public AiChatWindow(MainWindow owner)
     {
@@ -65,6 +67,10 @@ internal sealed class AiChatWindow : Window
         settings.Click+=async(_,_)=>{await owner.RequestAiSettingsAsync();RefreshConnection();};
         input.KeyDown+=async(_,e)=>{if(e.Key==Key.Enter&&e.KeyModifiers.HasFlag(KeyModifiers.Control)){e.Handled=true;await SendAsync();}};
         Activated+=(_,_)=>{if(request is null)RefreshConnection();};
+        Closing+=(_,e)=>
+        {
+            if(e.CloseReason==WindowCloseReason.WindowClosing&&!e.IsProgrammatic){e.Cancel=true;Hide();}
+        };
         Closed+=(_,_)=>{closed=true;request?.Cancel();if(request is null)conversation?.Dispose();};
         RefreshConnection();Reset();
     }
@@ -81,6 +87,7 @@ internal sealed class AiChatWindow : Window
         if(request is not null)return;
         conversation?.Dispose();conversation=null;sessionSettings=null;
         messages.Children.Clear();
+        input.Text="";
         AddMessage("助手","请告诉我您要配置的芯片或外设。我会在主窗口中实时应用设置。\n例如：帮我创建 ESP32-S3 工程，配置 UART1 和 I2C0。",false);
         UpdateUsage(new());status.Text="就绪";stop.IsVisible=false;
     }
@@ -94,19 +101,27 @@ internal sealed class AiChatWindow : Window
         if(!configured.IsConfigured){RefreshConnection();return;}
         if(conversation is null||configured!=sessionSettings)
         {
-            if(conversation is not null){Reset();AddActivity("连接配置已改变，已开始新会话。",null);}
             try
             {
-                conversation=new AiConversation(configured,owner.ExecuteAiToolAsync);
+                if(conversation is null)
+                {
+                    conversation=new AiConversation(configured,owner.ExecuteAiToolAsync);
+                    conversation.Activity+=OnActivity;
+                    conversation.UsageChanged+=UpdateUsage;
+                }
+                else
+                {
+                    conversation.Reconfigure(configured);
+                    AddActivity("已切换 AI 服务配置，继续当前对话。",null);
+                }
                 sessionSettings=configured;
-                conversation.Activity+=OnActivity;
-                conversation.UsageChanged+=UpdateUsage;
             }
             catch(Exception ex){AddActivity(ex.Message,false);return;}
         }
         var current=conversation;
         AddMessage("您",text,true);input.Text="";
         var cancellation=new CancellationTokenSource();request=cancellation;
+        var finished=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);requestFinished=finished;
         send.IsEnabled=false;clear.IsEnabled=false;settings.IsEnabled=false;stop.IsVisible=true;stop.IsEnabled=true;
         try
         {
@@ -123,10 +138,21 @@ internal sealed class AiChatWindow : Window
         }
         finally
         {
-            request=null;cancellation.Dispose();
-            if(closed)current.Dispose();
-            else{clear.IsEnabled=true;settings.IsEnabled=true;stop.IsVisible=false;RefreshConnection();}
+            request=null;requestFinished=null;cancellation.Dispose();
+            try
+            {
+                if(closed)current.Dispose();
+                else{clear.IsEnabled=true;settings.IsEnabled=true;stop.IsVisible=false;RefreshConnection();}
+            }
+            finally{finished.TrySetResult();}
         }
+    }
+
+    internal async Task StopAndWaitAsync()
+    {
+        var pending=requestFinished;
+        request?.Cancel();
+        if(pending is not null)await pending.Task;
     }
 
     private void OnActivity(AiActivity activity)

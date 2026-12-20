@@ -11,7 +11,7 @@ public static class PeripheralCatalog
     private static PeripheralSignal S(string name, bool output, bool required = true) => new(name,output,required);
     public static IReadOnlyDictionary<string, PeripheralDefinition> Definitions { get; } = new PeripheralDefinition[]
     {
-        new("UART","通信","异步 UART","uart",[P("BaudRate","波特率",115200,300,5000000),P("DataBits","数据位",8,5,8),P("Parity","校验 (0 无 / 1 偶 / 2 奇)",0,0,2),P("StopBits","停止位",1,1,2),P("RxBuffer","接收缓冲区 (B)",1024,256,65536),P("TxBuffer","发送缓冲区 (B，0 禁用)",0,0,65536),P("Rs485","RS485 半双工",0,0,1)],[S("TX",true),S("RX",false),S("RTS",true,false),S("CTS",false,false)]),
+        new("UART","通信","异步 UART","uart",[P("BaudRate","波特率",115200,300,5000000),P("DataBits","数据位",8,5,8),P("Parity","校验 (0 无 / 1 偶 / 2 奇)",0,0,2),P("StopBits","停止位",1,1,2),P("RxBuffer","接收缓冲区 (B)",1024,256,65536),P("TxBuffer","发送缓冲区 (B，0 禁用)",0,0,65536),P("Rs485","RS485 半双工",0,0,1),P("DmaMode","DMA 方向 (0 关闭 / 1 TX / 2 RX / 3 TX+RX)",0,0,3),P("DmaTxQueueDepth","DMA 发送事务队列",4,1,32),P("DmaMaxTransmit","DMA 单次最大发送 (B)",4096,64,65536),P("DmaReceiveMemory","DMA 接收内部内存 (B)",8192,256,65536),P("DmaBurstSize","DMA 突发大小 (B，0/4/8/16/32)",32,0,32),P("DmaRxEnd","DMA 接收结束条件 (0 空闲 / 1 Break / 2 长度)",0,0,2),P("DmaRxPacketSize","DMA 定长接收字节数",256,1,4095),P("InterruptPriority","UART 中断优先级 (0 自动)",0,0,3)],[S("TX",true),S("RX",false),S("RTS",true,false),S("CTS",false,false)]),
         new("I2C","通信","I²C 主机 / 从机","i2c",[P("Role","角色 (0 主机 / 1 从机)",0,0,1),P("SpeedHz","总线频率 (Hz)",100000,10000,400000),P("DeviceAddress","设备地址",80,8,119),P("GlitchFilter","毛刺滤波周期",7,0,15),P("SlaveBuffer","从机发送缓冲区 (B)",128,16,4096)],[S("SDA",true),S("SCL",true)]),
         new("SPI","通信","SPI 主机 / 从机","spi",[P("Role","角色 (0 主机 / 1 从机)",0,0,1),P("ClockHz","时钟频率 (Hz)",1000000,1000,40000000),P("Mode","SPI 模式",0,0,3),P("QueueSize","事务队列",4,1,64),P("TransferSize","最大传输 (B)",4096,64,65536),P("Dma","自动 DMA (0/1)",1,0,1)],[S("SCLK",true),S("MOSI",true),S("MISO",false),S("CS",true),S("CS1",true,false),S("CS2",true,false),S("CS3",true,false)]),
         new("ADC","模拟","单次 / 连续采样","adc",[P("Attenuation","衰减 (0 / 1 / 2 / 3)",3,0,3),P("Continuous","连续采样 (0/1)",0,0,1),P("SampleRate","采样率 (Hz)",20000,100,2000000),P("Calibration","启用电压校准 (0/1)",0,0,1),P("PoolBytes","DMA 数据池 (B)",4096,256,65536),P("FrameBytes","DMA 帧 (B)",256,16,4096)],[]),
@@ -86,6 +86,15 @@ public static class PeripheralCatalog
     }
 
     public static bool IsAvailable(string target, string kind, string instance) => Names(target,kind).Contains(instance);
+
+    public static bool SupportsUartDma(ProjectConfig project)=>
+        HardwareDatabase.Get(project.Target).Supports("UHCI")&&IdfVersionSupport.TryResolve(project,out var profile,out _)&&profile.Numeric>=new Version(5,5);
+
+    public static int UartDmaControllers(string target)
+    {
+        var hardware=HardwareDatabase.Get(target);
+        return hardware.Supports("UHCI")?Math.Max(1,hardware.Count("UHCI_NUM")):0;
+    }
     public static IReadOnlyList<string> RequiredSignals(PeripheralConfig config)
     {
         if(!Definitions.TryGetValue(config.Kind,out var definition))return [];
@@ -94,6 +103,12 @@ public static class PeripheralCatalog
         if(config.Kind=="AnalogComparator"&&N("ExternalReference",0)==1)signals.Add("REF");
         if(config.Kind=="MCPWM"&&N("Complementary",0)==1)signals.Add("PWM_B");
         if(config.Kind=="UART"&&N("Rs485",0)==1)signals.Add("RTS");
+        if(config.Kind=="UART"&&N("DmaMode",0)>0)
+        {
+            signals.Remove("TX");signals.Remove("RX");
+            if((N("DmaMode",0)&1)!=0)signals.Add("TX");
+            if((N("DmaMode",0)&2)!=0)signals.Add("RX");
+        }
         if(config.Kind=="PCNT"&&N("Quadrature",0)==1)signals.Add("LEVEL");
         if(config.Kind=="I2S")
         {

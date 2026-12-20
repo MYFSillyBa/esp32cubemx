@@ -149,6 +149,12 @@ var zigbeeProject=new ProjectConfig{Target="esp32c6",CpuFrequencyMHz=160,SdkPath
 Check(!Errors(zigbeeProject)&&ProjectGenerator.Render(zigbeeProject)["partitions.csv"].Contains("zb_storage"),"Zigbee default partition and dependency generation");
 var aiConnection=new AiConnectionSettings("https://example.invalid/v1","mock-tool-model");
 Check(aiConnection.CompletionUri().AbsoluteUri=="https://example.invalid/v1/chat/completions"&&new AiConnectionSettings("https://example.invalid/v1/chat/completions","mock").CompletionUri()==aiConnection.CompletionUri(),"AI compatible endpoint normalization");
+var modelProvider=new FakeModelListProvider();
+using(var modelClient=new AiApiClient(new("https://example.invalid/v1/chat/completions","","test-model-key"),modelProvider))
+{
+    var models=await modelClient.ListModelsAsync();
+    Check(modelProvider.ValidRequest&&models.SequenceEqual(["alpha","beta"]),"AI lists models before model selection with normalized address and Bearer key");
+}
 ProjectConfig? aiProject=null;
 var aiProvider=new FakeAiProvider(fake55);
 using(var ai=new AiConversation(aiConnection,(call,token)=>
@@ -170,7 +176,25 @@ using(var ai=new AiConversation(aiConnection,(call,token)=>
     aiProject.Wireless.StaPassword="temporary-test-secret";
     string described=AiProjectTools.Execute("get_project","{}",aiProject).ToToolOutput();
     Check(!described.Contains("temporary-test-secret"),"AI project snapshot hides stored password");
+    var continued=new FakeAiContinuationProvider();
+    ai.Reconfigure(aiConnection with {Model="another-model"},continued);
+    Check(await ai.SendAsync("继续刚才的配置")=="继续完成"&&continued.HadHistory&&ai.Usage.Requests==4,"AI retains tool results, conversation context and usage after connection change");
+    ai.Clear();
+    Check(ai.Usage.Requests==0,"AI explicit clear resets conversation usage");
 }
+var uartDmaResult=AiProjectTools.Execute("apply_configuration","""{"peripherals":[{"kind":"UART","instance":"UART1","parameters":{"DmaMode":"3","DmaRxEnd":"2","DmaRxPacketSize":"512"}}]}""",new ProjectConfig{Name="mx_uart_dma",SdkPath=fake55});
+Check(uartDmaResult.Ok&&uartDmaResult.ChangedProject is not null,"UART UHCI TX/RX configuration and automatic pin allocation");
+var uartDmaProject=uartDmaResult.ChangedProject!;
+var uartDmaFiles=ProjectGenerator.Render(uartDmaProject);
+string uartDmaCode=uartDmaFiles["components/esp32mx_config/esp32mx.c"],uartDmaHeader=uartDmaFiles["components/esp32mx_config/include/esp32mx.h"];
+Check(uartDmaCode.Contains("uhci_new_controller")&&uartDmaCode.Contains("uhci_register_event_callbacks")&&uartDmaCode.Contains(".rx_eof_flags.length_eof = 1")&&uartDmaCode.Contains("uhci_receive")&&uartDmaCode.Contains("uhci_transmit")&&!uartDmaCode.Contains("uart_driver_install")&&uartDmaHeader.Contains("mx_uart1_dma_transmit")&&uartDmaHeader.Contains("mx_uart1_dma_receive"),"UART DMA code and public handle and callbacks");
+Check(ResourceAllocation.GdmaDemand(uartDmaProject) is {Tx:1,Rx:1}&&ResourceAllocation.Describe(uartDmaProject).Any(r=>r.Dma=="UHCI TX / RX"),"UART DMA accounts for shared allocated channel pair");
+uartDmaProject.SdkPath=fake52;Check(Errors(uartDmaProject),"UART DMA rejects unsupported SDK");uartDmaProject.SdkPath=fake55;
+uartDmaProject.EnableBluetooth=true;Check(Errors(uartDmaProject),"UART DMA blocks shared Bluetooth HCI");uartDmaProject.EnableBluetooth=false;
+var duplicateDma=AiProjectTools.Execute("apply_configuration","""{"peripherals":[{"kind":"UART","instance":"UART2","parameters":{"DmaMode":"1"}}]}""",uartDmaProject);
+Check(!duplicateDma.Ok&&duplicateDma.ChangedProject is null,"UART DMA rejects second allocation of shared UHCI controller");
+var legacyUart=AiProjectTools.Execute("apply_configuration","""{"peripherals":[{"kind":"UART","instance":"UART1","parameters":{"DmaMode":"0","InterruptPriority":"1"}}]}""",uartDmaProject).ChangedProject!;
+Check(!Errors(legacyUart)&&ProjectGenerator.Render(legacyUart)["components/esp32mx_config/esp32mx.c"].Contains("NULL, ESP_INTR_FLAG_LEVEL1"),"UART normal interrupt priority generates correct driver flag");
 byte[] payload=Encoding.UTF8.GetBytes("mock installer");string hash=Convert.ToHexString(SHA256.HashData(payload));
 using(var manager=new UpdateManager(new(0,1,0),Path.Combine(output,"update"),new FakeHttp(payload,hash)))
 {
@@ -203,6 +227,15 @@ if(args.Contains("--idf-next"))
     ProjectGenerator.Generate(lowPower,directory);
     int exit=await SdkRunner.RunAsync(actualSdk,directory,["build"],Console.WriteLine);
     Check(exit==0,"ESP-IDF C6 LP Core, SDIO, Thread and RTC firmware compile");
+}
+if(args.Contains("--idf-uart-dma"))
+{
+    var actual=SdkRunner.DiscoverAll().First(s=>IdfVersionSupport.TryGetProfile(s.Version,out var p)&&p.Numeric>=new Version(5,5)&&IdfVersionSupport.SupportsTarget(s.Version,"esp32s3"));
+    uartDmaProject.SdkPath=actual.Path;
+    string directory=Path.Combine(output,"uart-dma-firmware");
+    ProjectGenerator.Generate(uartDmaProject,directory);
+    int exit=await SdkRunner.RunAsync(actual.Path,directory,["build"],Console.WriteLine);
+    Check(exit==0,"ESP32-S3 generated UART DMA firmware compile");
 }
 
 sealed class RecordingProgress<T>:IProgress<T>
@@ -250,5 +283,27 @@ sealed class FakeAiProvider(string sdkPath):HttpMessageHandler
         }
         else raw="""{"choices":[{"message":{"role":"assistant","content":"配置完成"},"finish_reason":"stop"}]}""";
         return new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent(raw,Encoding.UTF8,"application/json")};
+    }
+}
+
+sealed class FakeModelListProvider:HttpMessageHandler
+{
+    public bool ValidRequest {get;private set;}
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
+    {
+        ValidRequest=request.Method==HttpMethod.Get&&request.RequestUri?.AbsoluteUri=="https://example.invalid/v1/models"&&request.Headers.Authorization?.Scheme=="Bearer"&&request.Headers.Authorization.Parameter=="test-model-key";
+        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent("""{"data":[{"id":"beta"},{"id":"alpha"},{"id":"alpha"},{"id":""}]}""",Encoding.UTF8,"application/json")});
+    }
+}
+
+sealed class FakeAiContinuationProvider:HttpMessageHandler
+{
+    public bool HadHistory {get;private set;}
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
+    {
+        using var doc=JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
+        var messages=doc.RootElement.GetProperty("messages");
+        HadHistory=doc.RootElement.GetProperty("model").GetString()=="another-model"&&messages.EnumerateArray().Any(m=>m.GetProperty("role").GetString()=="tool")&&messages.EnumerateArray().Any(m=>m.GetProperty("role").GetString()=="assistant"&&m.GetProperty("content").ValueKind==JsonValueKind.String&&m.GetProperty("content").GetString()=="配置完成");
+        return new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent("""{"choices":[{"message":{"role":"assistant","content":"继续完成"},"finish_reason":"stop"}]}""",Encoding.UTF8,"application/json")};
     }
 }

@@ -7,11 +7,12 @@
     <AssemblyName>ESP32CubeMX</AssemblyName>
     <RootNamespace>ESP32CubeMX.Desktop</RootNamespace>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
-    <Version>0.4.0</Version>
+    <Version>0.4.1</Version>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>
   <ItemGroup>
     <AvaloniaResource Include="Assets\app.png" />
+    <AvaloniaResource Include="Assets\package-photos.json" />
     <PackageReference Include="Avalonia" Version="11.3.24" />
     <PackageReference Include="Avalonia.Desktop" Version="11.3.24" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.24" />

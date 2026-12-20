@@ -23,8 +23,11 @@ public static class ProjectGenerator
             ? JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(manifestPath)) ?? []
             : new Dictionary<string, string>();
         var files = Render(project);
+        string defaultsPath=Path.Combine(directory,"sdkconfig.defaults");
+        bool defaultsChanged=previous.TryGetValue("sdkconfig.defaults",out string? oldDefaults)&&oldDefaults!=Hash(files["sdkconfig.defaults"])&&
+            (!File.Exists(defaultsPath)||DefaultsValues(File.ReadAllText(defaultsPath))!=DefaultsValues(files["sdkconfig.defaults"]));
         // Any generated file edited by the user is preserved and requires explicit reconciliation.
-        foreach (var (relative, contents) in files)
+        foreach (var (relative, contents) in files.Where(pair => !IsEditableFile(pair.Key)))
         {
             string path = Path.Combine(directory, relative);
             if (File.Exists(path) && (!previous.TryGetValue(relative, out string? known) || Hash(File.ReadAllText(path)) != known) && File.ReadAllText(path) != contents)
@@ -33,35 +36,77 @@ public static class ProjectGenerator
         foreach (var (relative, contents) in files)
         {
             string path = Path.Combine(directory, relative);
+            if (IsEditableFile(relative) && File.Exists(path))
+            {
+                // Only upgrade an untouched entry template from a previous ESP32CubeMX project.
+                if (!File.Exists(manifestPath) || !IsLegacyTemplate(relative, File.ReadAllText(path))) continue;
+            }
             if (!File.Exists(path) || File.ReadAllText(path) != contents) ProjectStore.WriteAtomically(path, contents);
         }
-        foreach (var (relative, known) in previous.Where(pair => !files.ContainsKey(pair.Key)))
+        foreach (var (relative, known) in previous.Where(pair => !files.ContainsKey(pair.Key) && !IsEditableFile(pair.Key)))
         {
             string path = Path.Combine(directory, relative);
             if (File.Exists(path) && Hash(File.ReadAllText(path)) == known) File.Delete(path);
         }
-        var preserved = new Dictionary<string, string>
-        {
-            ["main/CMakeLists.txt"] = "idf_component_register(SRCS \"main.c\" INCLUDE_DIRS \".\" REQUIRES esp32mx_config)\n",
-            ["main/main.c"] = "#include \"esp32mx.h\"\n\nvoid app_main(void)\n{\n    esp32mx_init();\n    // Add application logic here. This file is preserved on regeneration.\n}\n"
-        };
-        if(ConfigValidator.EffectivePeripherals(project).Any(p=>p.Kind=="ULP")&&PeripheralCatalog.UlpArchitecture(project.Target)!="FSM")
-            preserved["components/esp32mx_config/ulp/user.c"]="/* User low-power application code. Preserved on regeneration. */\nvoid esp32mx_ulp_step(void)\n{\n    // Add low-power application logic here.\n}\n";
-        foreach (var (relative, contents) in preserved)
-        {
-            string path = Path.Combine(directory, relative);
-            if (!File.Exists(path)) ProjectStore.WriteAtomically(path, contents);
-        }
         // ESP-IDF defaults are re-evaluated by the next build using an app-owned config.
         // Delete only when our managed defaults changed, keeping external sdkconfig files untouched.
         string configFile = Path.Combine(directory, ".esp32mx", "sdkconfig");
-        if (previous.TryGetValue("sdkconfig.defaults", out string? oldDefaults) && oldDefaults != Hash(files["sdkconfig.defaults"]) && File.Exists(configFile))
+        if (defaultsChanged && File.Exists(configFile))
             File.Delete(configFile);
-        ProjectStore.WriteAtomically(manifestPath, JsonSerializer.Serialize(files.ToDictionary(p => p.Key, p => Hash(p.Value)), ProjectStore.Json));
+        ProjectStore.WriteAtomically(manifestPath, JsonSerializer.Serialize(files.Where(pair => !IsEditableFile(pair.Key)).ToDictionary(p => p.Key, p => Hash(p.Value)), ProjectStore.Json));
         ProjectStore.Save(project, projectPath);
     }
 
     private static string Hash(string contents) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(contents)));
+    private static string DefaultsValues(string contents)=>string.Join('\n',contents.Split('\n').Select(line=>line.Trim()).Where(line=>line.Length>0&&!line.StartsWith('#')));
+
+    public static bool IsEditableFile(string path) => path is "main/main.c" or "main/CMakeLists.txt" or "components/esp32mx_config/ulp/user.c";
+
+    private static bool IsLegacyTemplate(string path,string text)
+    {
+        string? legacy=path switch
+        {
+            "main/main.c"=>"#include \"esp32mx.h\"\n\nvoid app_main(void)\n{\n    esp32mx_init();\n    // Add application logic here. This file is preserved on regeneration.\n}\n",
+            "main/CMakeLists.txt"=>"idf_component_register(SRCS \"main.c\" INCLUDE_DIRS \".\" REQUIRES esp32mx_config)\n",
+            "components/esp32mx_config/ulp/user.c"=>"/* User low-power application code. Preserved on regeneration. */\nvoid esp32mx_ulp_step(void)\n{\n    // Add low-power application logic here.\n}\n",
+            _=>null
+        };
+        return legacy is not null && text.Replace("\r\n","\n")==legacy;
+    }
+
+    private static string FileHeader(string path,string purpose)
+    {
+        string protection=IsEditableFile(path)?"User changes are preserved on regeneration. / 重新生成时保留用户修改。":"Generated configuration; update it in ESP32CubeMX. / 自动生成的配置，请通过 ESP32CubeMX 更新。";
+        string[] lines=["Generated by ESP32CubeMX / 由 ESP32CubeMX 生成",$"File / 文件: {Path.GetFileName(path)}",purpose,protection];
+        if(Path.GetExtension(path) is ".c" or ".h" or ".S")return "/*\n"+string.Join('\n',lines.Select(line=>" * "+line))+"\n */\n\n";
+        string prefix=Path.GetExtension(path)==".ini"?"; ":"# ";
+        return string.Join('\n',lines.Select(line=>prefix+line))+"\n\n";
+    }
+
+    private const string MainSource="""
+        #include "esp32mx.h"
+
+        /* USER CODE BEGIN Includes / 用户头文件 */
+        /* USER CODE END Includes */
+
+        /* USER CODE BEGIN Declarations / 用户变量和函数 */
+        /* USER CODE END Declarations */
+
+        // ESP-IDF application entry point / ESP-IDF 应用程序入口
+        void app_main(void)
+        {
+            /* USER CODE BEGIN BeforeInit / 初始化前的用户代码 */
+            /* USER CODE END BeforeInit */
+
+            // Initialize configured GPIO, peripherals and system services.
+            // 初始化 GPIO、外设以及已配置的系统服务。
+            esp32mx_init();
+
+            /* USER CODE BEGIN Application / 应用业务代码 */
+            // Add your application logic here. / 在此编写业务逻辑。
+            /* USER CODE END Application */
+        }
+        """+"\n";
 
     public static Dictionary<string, string> Render(ProjectConfig project)
     {
@@ -102,6 +147,8 @@ public static class ProjectGenerator
             throw new InvalidOperationException("PlatformIO 官方平台暂未提供当前芯片的开发板定义，请改用 ESP-IDF。");
         var files = new Dictionary<string,string>
         {
+            ["main/main.c"] = MainSource,
+            ["main/CMakeLists.txt"] = "idf_component_register(SRCS \"main.c\" INCLUDE_DIRS \".\" REQUIRES esp32mx_config)\n",
             ["CMakeLists.txt"] = project.Framework == ProjectFrameworks.PlatformIO
                 ? "cmake_minimum_required(VERSION 3.16)\n" +
                   "include($ENV{IDF_PATH}/tools/cmake/project.cmake)\n" +
@@ -122,6 +169,7 @@ public static class ProjectGenerator
             bool fsm=PeripheralCatalog.UlpArchitecture(project.Target)=="FSM";
             string source=fsm?"ulp/main.S":"ulp/main.c";
             files["components/esp32mx_config/"+source]=UlpGenerator.Source(project,ulp);
+            if(!fsm)files["components/esp32mx_config/ulp/user.c"]="void esp32mx_ulp_step(void)\n{\n    // Add low-power application logic here. / 在此编写低功耗业务逻辑。\n}\n";
             files["components/esp32mx_config/CMakeLists.txt"]+=$"\nulp_embed_binary(ulp_esp32mx \"{source}{(fsm?"":";ulp/user.c")}\" \"esp32mx.c\")\n";
         }
         if (project.Framework == ProjectFrameworks.PlatformIO)
@@ -150,6 +198,24 @@ public static class ProjectGenerator
         if(peripherals.Any(p=>p.Kind=="USBDevice"))components.TryAdd("espressif/esp_tinyusb","^2.0.0");
         if(profile.IsSixOrNewer&&peripherals.Any(p=>p.Kind=="USB"))components.TryAdd("espressif/usb","^1.7.0");
         if(components.Count>0)files["components/esp32mx_config/idf_component.yml"]="dependencies:\n"+string.Join('\n',components.OrderBy(c=>c.Key).Select(c=>$"  {c.Key}: \"{c.Value}\""))+"\n";
+        foreach(string path in files.Keys.ToArray())
+        {
+            string purpose=path switch
+            {
+                "main/main.c"=>"Application entry point and user code / 主程序入口与用户业务代码",
+                "main/CMakeLists.txt"=>"Application component build configuration / 应用组件构建配置",
+                "components/esp32mx_config/esp32mx.c"=>"Hardware and system initialization / 硬件与系统初始化",
+                "components/esp32mx_config/include/esp32mx.h"=>"Public initialization API and peripheral handles / 初始化接口和外设句柄",
+                "components/esp32mx_config/ulp/user.c"=>"Low-power application extension / 低功耗用户程序扩展",
+                "components/esp32mx_config/ulp/main.c" or "components/esp32mx_config/ulp/main.S"=>"Low-power processor entry point / 低功耗处理器程序入口",
+                "sdkconfig.defaults"=>"ESP-IDF project defaults / ESP-IDF 默认工程配置",
+                "partitions.csv"=>"Flash partition layout / Flash 分区布局",
+                "platformio.ini"=>"PlatformIO project configuration / PlatformIO 工程配置",
+                "components/esp32mx_config/idf_component.yml"=>"Managed component dependencies / 组件依赖",
+                _=>"Project build configuration / 工程构建配置"
+            };
+            files[path]=FileHeader(path,purpose)+files[path];
+        }
         files["configuration-report.md"]=ConfigurationReport.Render(project);
         return files;
     }
@@ -460,8 +526,7 @@ public static class ProjectGenerator
             declarations.AppendLine($"__attribute__((weak)) void mx_task_{task.Name}(void *arg) {{ (void)arg; for (;;) vTaskDelay(pdMS_TO_TICKS(1000)); }}");
             Add($"ESP_ERROR_CHECK(xTaskCreatePinnedToCore(mx_task_{task.Name}, \"{task.Name}\", {task.StackSize}, NULL, {task.Priority}, NULL, {(task.Core < 0 ? "tskNO_AFFINITY" : task.Core.ToString())}) == pdPASS ? ESP_OK : ESP_FAIL);");
         }
-        return "/* Generated by ESP32CubeMX. Application logic belongs in main/main.c. */\n" +
-            string.Join('\n', includes.Select(header => "#include \"" + header + "\"")) + "\n\n" +
+        return string.Join('\n', includes.Select(header => "#include \"" + header + "\"")) + "\n\n" +
             declarations + "\nvoid esp32mx_init(void)\n{\n" + initialization + "}\n";
     }
 

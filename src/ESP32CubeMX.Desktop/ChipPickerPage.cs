@@ -35,7 +35,8 @@ internal sealed class ChipPickerPage : UserControl
     };
     private readonly TextBlock summary = new() { FontSize = 12, Foreground = Muted, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock notice = new() { FontSize = 12, Foreground = Muted, TextWrapping = TextWrapping.Wrap, IsVisible = false };
-    private readonly ScrollViewer editorScroll;
+    private readonly Grid editorPanel;
+    private readonly PackagePreview packagePreview=new();
     private readonly Control emptyPanel;
     private ChipDefinition? selectedChip;
     private string? selectedPackage;
@@ -64,7 +65,8 @@ internal sealed class ChipPickerPage : UserControl
         };
         Secondary(installSdkButton);
 
-        var chipStack = new StackPanel { Spacing = 14 };
+        // Selection hierarchy: family, exact model, then preview and toolchain. Only the final action is prominent.
+        var chipStack = new Grid { RowDefinitions=new("Auto,Auto,*"),RowSpacing = 10 };
         chipStack.Children.Add(new StackPanel
         {
             Spacing = 3,
@@ -74,16 +76,12 @@ internal sealed class ChipPickerPage : UserControl
                 chipDescription
             }
         });
-        chipStack.Children.Add(new StackPanel
-        {
-            Spacing = 6,
-            Children =
-            {
-                new TextBlock { Text = "封装", FontSize = 14, FontWeight = FontWeight.SemiBold, Foreground = Ink },
-                packageList
-            }
-        });
-        chipStack.Children.Add(new StackPanel
+        var packageHeading=new TextBlock { Text = "具体型号与封装", FontSize = 14, FontWeight = FontWeight.SemiBold, Foreground = Ink };
+        Grid.SetRow(packageHeading,1);chipStack.Children.Add(packageHeading);
+        var packageScroll=new ScrollViewer{Content=packageList,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled};
+        Grid.SetRow(packageScroll,2);chipStack.Children.Add(packageScroll);
+        var previewStack=new StackPanel{Spacing=12,Children={packagePreview,new Border{Height=1,Background=Edge}}};
+        previewStack.Children.Add(new StackPanel
         {
             Spacing = 6,
             Children =
@@ -97,12 +95,10 @@ internal sealed class ChipPickerPage : UserControl
                 frameworkNote
             }
         });
-        chipStack.Children.Add(sdkPanel);
-        editorScroll = new ScrollViewer
-        {
-            Content = chipStack, IsVisible = false,
-            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled
-        };
+        previewStack.Children.Add(sdkPanel);
+        var previewCard=new Border{Background=Subtle,BorderBrush=Edge,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(10),Padding=new Thickness(12),Child=new ScrollViewer{Content=previewStack,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled}};
+        editorPanel=new Grid{ColumnDefinitions=new("*,340"),ColumnSpacing=16,IsVisible=false};
+        editorPanel.Children.Add(chipStack);Grid.SetColumn(previewCard,1);editorPanel.Children.Add(previewCard);
         emptyPanel = new StackPanel
         {
             Spacing = 8, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,
@@ -113,7 +109,7 @@ internal sealed class ChipPickerPage : UserControl
                 new TextBlock { Text = "可以按芯片型号、架构或无线能力搜索。选择芯片后，这里会显示对应封装、开发框架和 ESP-IDF 版本。", FontSize = 12.5, Foreground = Muted, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, MaxWidth = 420 }
             }
         };
-        var rightBody = new Grid { Children = { emptyPanel, editorScroll } };
+        var rightBody = new Grid { Children = { emptyPanel, editorPanel } };
         var rightFooter = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 14 };
         rightFooter.Children.Add(summary);
         Grid.SetColumn(startButton, 1);
@@ -146,7 +142,7 @@ internal sealed class ChipPickerPage : UserControl
             Background = Panel, BorderBrush = Edge, BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(12), Padding = new Thickness(18), Child = leftContent
         };
-        var body = new Grid { ColumnDefinitions = new("360,*"), ColumnSpacing = 16 };
+        var body = new Grid { ColumnDefinitions = new("280,*"), ColumnSpacing = 16 };
         body.Children.Add(leftCard);
         Grid.SetColumn(rightCard, 1);
         body.Children.Add(rightCard);
@@ -271,16 +267,17 @@ internal sealed class ChipPickerPage : UserControl
         if (selectedChip is null)
         {
             emptyPanel.IsVisible = true;
-            editorScroll.IsVisible = false;
+            editorPanel.IsVisible = false;
             summary.Text = "请选择芯片和封装";
             startButton.IsEnabled = false;
             return;
         }
         emptyPanel.IsVisible = false;
-        editorScroll.IsVisible = true;
+        editorPanel.IsVisible = true;
         chipTitle.Text = selectedChip.Name;
         chipDescription.Text = $"{selectedChip.Description} · {selectedChip.CoreCount} 核心";
         RenderPackages();
+        _=packagePreview.ShowAsync(selectedPackage is null?null:PackageCatalog.ForTarget(selectedChip.Target).FirstOrDefault(p=>p.Id==selectedPackage));
         platformIoRadio.IsEnabled = ProjectFrameworks.SupportsPlatformIO(selectedChip.Target);
         UpdateFrameworkUi();
     }
@@ -303,7 +300,7 @@ internal sealed class ChipPickerPage : UserControl
                     new TextBlock
                     {
                         Text = $"{package.PackageType} · {package.Pins.Count} 引脚 · {geometry.WidthMm:0.##} × {geometry.HeightMm:0.##} mm"+(package.IntegratedFlashMb>0?$" · {package.IntegratedFlashMb} MB Flash":"")+(package.IntegratedPsramMb>0?$" · {package.IntegratedPsramMb} MB PSRAM":""),
-                        FontSize = 11.5, Foreground = Muted
+                        FontSize = 11.5, Foreground = Muted,TextWrapping=TextWrapping.Wrap
                     }
                 }
             };
@@ -319,6 +316,7 @@ internal sealed class ChipPickerPage : UserControl
             {
                 selectedPackage = package.Id;
                 RenderPackages();
+                _=packagePreview.ShowAsync(package);
                 UpdateStartState();
             };
             packageList.Children.Add(button);

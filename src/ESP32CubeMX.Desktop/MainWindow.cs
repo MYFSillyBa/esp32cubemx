@@ -1,10 +1,12 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using ESP32CubeMX.Core;
+using ESP32CubeMX.Updater;
 
 namespace ESP32CubeMX.Desktop;
 
@@ -18,13 +20,11 @@ public sealed partial class MainWindow : Window
     private ProjectConfig project = new() { SdkPath = SdkRunner.Discover() ?? "" };
     private string? projectFile;
     private string? generatedDirectory;
-    private bool refreshing, dirty, hasProject, refreshingPreview;
+    private bool dirty, hasProject, refreshingPreview;
     private readonly ContentControl pageHost = new();
     private Control? workspacePage;
     private int selectedPin = -1;
     private PhysicalPin? selectedPhysical;
-    private readonly ComboBox chips = new() { Width = 170 };
-    private readonly ComboBox packages = new() { Width = 250 };
     private readonly TextBlock status = new() { Text = "就绪", Foreground = Muted };
     private readonly TextBlock counts = new() { Foreground = Accent };
     private readonly TextBlock targetTitle = new() { FontSize = 20, FontWeight = FontWeight.SemiBold };
@@ -37,7 +37,8 @@ public sealed partial class MainWindow : Window
     private readonly TextBlock packageLabel = new(){FontSize=16,FontWeight=FontWeight.SemiBold,Foreground=Ink};
     private readonly TextBlock packageSpec = new(){FontSize=12,Foreground=Muted};
     private readonly TextBlock pinUsage = new(){Foreground=Muted,FontSize=12};
-    private readonly TabControl workspaceTabs = new();
+    private readonly ContentControl workspaceBody = new();
+    private readonly List<(Button Button,Control Page,IBrush Fill,IBrush Ink,IBrush Active)> workspaceNavigation=[];
     private readonly TabControl inspectorTabs = new(), managerTabs = new(), toolTabs = new();
     private string activeResource="GPIO";
     private string activeInstance="";
@@ -63,9 +64,6 @@ public sealed partial class MainWindow : Window
         Width = 1500; Height = 900; MinWidth = 1080; MinHeight = 700;
         Background = Page; Foreground = Ink;
         FontFamily = new("Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI");
-        chips.ItemsSource = ChipCatalog.All.Select(c => c.Name).ToArray();
-        chips.SelectionChanged += (_, _) => SwitchChip();
-        packages.SelectionChanged += (_, _) => SwitchPackage();
         search.TextChanged += (_, _) => DrawPins();
         resourceSearch.TextChanged += (_,_) => {if(hasProject)DrawPins();};
         diagram.PinSelected+=SelectPhysicalPin;
@@ -100,7 +98,7 @@ public sealed partial class MainWindow : Window
         var logo = new Border
         {
             Width = 36, Height = 36, CornerRadius = new CornerRadius(9), Background = Ui.BrandYellow,
-            Child = new TextBlock { Text = "MX", FontSize = 16, FontWeight = FontWeight.Bold, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
+            Child = new Image { Source=Ui.AppBitmap,Stretch=Stretch.Uniform },ClipToBounds=true
         };
         var mark = new StackPanel
         {
@@ -125,46 +123,83 @@ public sealed partial class MainWindow : Window
         settings.FontSize = 12.5; settings.Padding = new Thickness(14, 6); settings.MinHeight = 30; settings.CornerRadius = new CornerRadius(9);
         settings.VerticalAlignment = VerticalAlignment.Center;
         ToolTip.SetTip(settings, "软件更新、芯片资料与项目链接");
-        Grid.SetColumn(settings,1); brand.Children.Add(settings);
+        // Brand symbols from Simple Icons (CC0), https://simpleicons.org/.
+        var links=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,VerticalAlignment=VerticalAlignment.Center};
+        links.Children.Add(RepositoryButton("GitHub",UpdateManager.GitHub,"M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12Z",Brush.Parse("#24292F")));
+        links.Children.Add(RepositoryButton("Gitee",UpdateManager.Gitee,"M11.984 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.016 0zm6.09 5.333c.328 0 .593.266.592.593v1.482a.594.594 0 0 1-.593.592H9.777c-.982 0-1.778.796-1.778 1.778v5.63c0 .327.266.592.593.592h5.63c.982 0 1.778-.796 1.778-1.778v-.296a.593.593 0 0 0-.592-.593h-4.15a.592.592 0 0 1-.592-.592v-1.482a.593.593 0 0 1 .593-.592h6.815c.327 0 .593.265.593.592v3.408a4 4 0 0 1-4 4H5.926a.593.593 0 0 1-.593-.593V9.778a4.444 4.444 0 0 1 4.445-4.444h8.296Z",Brush.Parse("#C71D23")));
+        links.Children.Add(settings);Grid.SetColumn(links,1);brand.Children.Add(links);
         return new Border { Background = Brush.Parse("#F7FBFC"), BorderBrush = Brush.Parse("#E4EDF0"), BorderThickness = new Thickness(0, 0, 0, 1), Child = brand };
+    }
+
+    private Button RepositoryButton(string name,string url,string path,IBrush fill)
+    {
+        var button=QuietButton(name,()=>{Ui.OpenUrl(url);return Task.CompletedTask;});
+        button.Content=new PathIcon{Data=Geometry.Parse(path),Width=22,Height=22,Foreground=fill};
+        button.Width=38;button.Height=36;button.Padding=new Thickness(6);
+        button.Background=Brushes.Transparent;button.HorizontalContentAlignment=HorizontalAlignment.Center;button.VerticalContentAlignment=VerticalAlignment.Center;
+        AutomationProperties.SetName(button,"打开 "+name+" 项目仓库");ToolTip.SetTip(button,"打开 "+name+" 项目仓库");return button;
     }
 
     private Control BuildWorkspace()
     {
-        var view = new Grid { RowDefinitions = new("Auto,*") };
+        var view = new Grid { RowDefinitions = new("Auto,Auto,*") };
         var toolbar=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=16};
         var bar = new WrapPanel { Orientation = Orientation.Horizontal };
         void Tool(Control c) { c.Margin = new Thickness(0,0,6,0); bar.Children.Add(c); }
         Tool(QuietButton("＋ 新建", NewProject));Tool(QuietButton("打开", Open));Tool(QuietButton("保存", SaveProjectAsync));
         undoButton=QuietButton("撤销",()=>{RestoreHistory(undoHistory,redoHistory);return Task.CompletedTask;});redoButton=QuietButton("重做",()=>{RestoreHistory(redoHistory,undoHistory);return Task.CompletedTask;});Tool(undoButton);Tool(redoButton);
-        Tool(new Border{Width=1,Height=26,Background=Edge,VerticalAlignment=VerticalAlignment.Center});
-        Tool(new TextBlock { Text = "目标", VerticalAlignment = VerticalAlignment.Center, Foreground = Muted,FontSize=12 });Tool(chips);Tool(packages);
         toolbar.Children.Add(bar);
         generateButton.Background=Accent;generateButton.Foreground=Brushes.White;generateButton.Padding=new Thickness(16,7);generateButton.FontWeight=FontWeight.SemiBold;generateButton.CornerRadius=new CornerRadius(8);
         Grid.SetColumn(generateButton,1);toolbar.Children.Add(generateButton);
         view.Children.Add(new Border{Background=Panel,Padding=new Thickness(12,8),BorderBrush=Edge,BorderThickness=new Thickness(0,0,0,1),Child=toolbar});
 
-        workspaceTabs.Margin=new Thickness(6,2,6,2);
-        workspaceTabs.Items.Add(Tab("引脚与配置", BuildPinPage()));
-        workspaceTabs.Items.Add(Tab("时钟配置", PageCard(clocks)));
+        var navigation=new Grid{ColumnDefinitions=new("*,*,*,*,*,*"),ColumnSpacing=7,Margin=new Thickness(10,8,10,8)};
+        void AddPage(string title,Control page,bool violet,string tip)
+        {
+            int index=workspaceNavigation.Count;
+            var button=new Button{Content=title,MinHeight=42,Padding=new Thickness(8,8),CornerRadius=new CornerRadius(6),BorderThickness=new Thickness(0),FontSize=14,FontWeight=FontWeight.SemiBold,HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center};
+            workspaceNavigation.Add((button,page,Brush.Parse(violet?"#EEE8FB":"#E2EDFA"),Brush.Parse(violet?"#5A389B":"#23558B"),Brush.Parse(violet?"#6944AE":"#2662A8")));
+            button.Click+=(_,_)=>SelectWorkspace(index);ToolTip.SetTip(button,tip);AutomationProperties.SetName(button,title);
+            Grid.SetColumn(button,index);navigation.Children.Add(button);
+        }
+        AddPage("引脚与配置",BuildPinPage(),false,"分配 GPIO、选择外设和设置 FreeRTOS");
+        AddPage("时钟配置",PageCard(clocks),false,"CPU 与外设时钟源");
         managerTabs.Items.Add(Tab("工程设置",PageCard(system)));
         managerTabs.Items.Add(Tab("Flash 分区",PageCard(partitions)));
         managerTabs.Items.Add(Tab("代码预览",BuildPreviewPage()));
         managerTabs.Items.Add(Tab("SDK 配置", PageCard(sdkSettings)));
         managerTabs.Items.Add(Tab("无线通信", PageCard(wirelessSettings)));
         managerTabs.SelectionChanged+=(_,e)=>{if(ReferenceEquals(e.Source,managerTabs)&&managerTabs.SelectedIndex==2)RefreshPreview();};
-        workspaceTabs.Items.Add(Tab("工程管理",managerTabs));
+        AddPage("工程管理",managerTabs,true,"工程设置、分区、代码预览、SDK 和无线通信");
         toolTabs.Items.Add(Tab("引脚总览",PageCard(pinTable)));
         toolTabs.Items.Add(Tab("配置检查",PageCard(diagnostics)));
         toolTabs.Items.Add(Tab("芯片数据库",PageCard(hardwareDetails)));
         toolTabs.Items.Add(Tab("DMA 与中断",PageCard(resourceSettings)));
         toolTabs.SelectionChanged+=(_,e)=>{if(ReferenceEquals(e.Source,toolTabs)&&toolTabs.SelectedIndex==3&&hasProject)DrawResources();};
-        workspaceTabs.Items.Add(Tab("工具",toolTabs));
-        workspaceTabs.Items.Add(Tab("电源配置",PageCard(powerSettings)));
-        workspaceTabs.Items.Add(Tab("组件管理",PageCard(componentSettings)));
-        workspaceTabs.SelectionChanged+=(_,e)=>{if(!ReferenceEquals(e.Source,workspaceTabs)||!hasProject)return;if(workspaceTabs.SelectedIndex==1)DrawClocks();if(workspaceTabs.SelectedIndex==3&&toolTabs.SelectedIndex==3)DrawResources();if(workspaceTabs.SelectedIndex==4)DrawPower();};
-        Grid.SetRow(workspaceTabs, 1); view.Children.Add(workspaceTabs);
+        AddPage("工具",toolTabs,true,"引脚总览、配置检查、芯片数据库、DMA 与中断");
+        AddPage("电源配置",PageCard(powerSettings),false,"低功耗与唤醒设置");
+        AddPage("组件管理",PageCard(componentSettings),true,"组件库和中间件依赖");
+        Grid.SetRow(navigation,1);view.Children.Add(navigation);
+        workspaceBody.Margin=new Thickness(8,0,8,5);Grid.SetRow(workspaceBody,2);view.Children.Add(workspaceBody);
+        SelectWorkspace(0);
         return view;
+    }
+
+    private void SelectWorkspace(int index)
+    {
+        for(int i=0;i<workspaceNavigation.Count;i++)
+        {
+            var entry=workspaceNavigation[i];bool selected=i==index;
+            entry.Button.Background=selected?entry.Active:entry.Fill;
+            entry.Button.Foreground=selected?Brushes.White:entry.Ink;
+            entry.Button.FontWeight=selected?FontWeight.Bold:FontWeight.SemiBold;
+        }
+        workspaceBody.Content=workspaceNavigation[index].Page;
+        if(!hasProject)return;
+        if(index==1)DrawClocks();
+        if(index==2&&managerTabs.SelectedIndex==2)RefreshPreview();
+        if(index==3&&toolTabs.SelectedIndex==3)DrawResources();
+        if(index==4)DrawPower();
     }
 
     private void ShowWelcome()
@@ -222,6 +257,7 @@ public sealed partial class MainWindow : Window
     {
         hasProject = true;
         pageHost.Content = workspacePage;
+        SelectWorkspace(0);
         Title = $"ESP32CubeMX — {project.Name}";
         RefreshAll();
         undoHistory.Clear();redoHistory.Clear();snapshot=SerializeProject();savedSnapshot=snapshot;UpdateHistoryButtons();
@@ -255,44 +291,6 @@ public sealed partial class MainWindow : Window
         var centerCard=new Border{Background=Panel,BorderBrush=Edge,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(3),ClipToBounds=true,Child=center};
         Grid.SetColumn(centerCard,4);grid.Children.Add(centerCard);
         return grid;
-    }
-
-    private async void SwitchChip()
-    {
-        if (refreshing || chips.SelectedIndex < 0) return;
-        var chip = ChipCatalog.All[chips.SelectedIndex];
-        if (chip.Target == project.Target) return;
-        if (chip.Target is not ("esp32h4" or "esp32h21") && project.Framework == ProjectFrameworks.EspIdf && IdfVersionSupport.TryGetProfile(SdkRunner.ReadVersion(project.SdkPath) ?? "", out var profile)
-            && !IdfVersionSupport.SupportsTarget(profile.Version, chip.Target))
-        {
-            RefreshAll();
-            SetStatus($"当前 ESP-IDF {profile.Version} 不支持 {chip.Name}，请先在工程设置中更换 SDK 版本。");
-            return;
-        }
-        if (project.Framework == ProjectFrameworks.PlatformIO && !ProjectFrameworks.SupportsPlatformIO(chip.Target))
-        {
-            RefreshAll();
-            SetStatus($"PlatformIO 官方平台不支持 {chip.Name}，请先在工程设置中改用 ESP-IDF。");
-            return;
-        }
-        if (project.Pins.Count > 0 && !await ConfirmAsync("更换芯片", "更换芯片将清除当前硬件引脚及外设分配。继续？"))
-        {
-            RefreshAll(); return;
-        }
-        project.Target = chip.Target;
-        project.PackageId = "";
-        project.CpuFrequencyMHz = chip.CpuFrequenciesMHz.Max();
-        project.EnableWifi = project.EnableWifi && chip.Wifi; project.EnableBluetooth = project.EnableBluetooth && chip.Bluetooth;
-        project.Pins.Clear(); project.Peripherals.Clear(); project.Tasks.Clear(); project.RtosObjects.Clear();project.Power=new();project.OctalMemory = false;project.EnablePsram=false; selectedPin = -1; selectedPhysical=null; generatedDirectory = null;activeResource="GPIO";
-        MarkChanged(); RefreshAll();
-    }
-
-    private void SwitchPackage()
-    {
-        if(refreshing||packages.SelectedItem is not DevicePackage selected||selected.Id==project.PackageId)return;
-        project.PackageId=selected.Id;ApplySelectedMemory(selected);selectedPin=-1;selectedPhysical=null;
-        SelectInitialPin();
-        MarkChanged();DrawPins();EditPin();DrawSystem();DrawPower();Validate();
     }
 
     private void ApplySelectedMemory(DevicePackage package)
@@ -342,12 +340,8 @@ public sealed partial class MainWindow : Window
 
     private void RefreshAll()
     {
-        refreshing = true;
         var chip = ChipCatalog.Get(project.Target);
-        chips.SelectedIndex = ChipCatalog.All.ToList().FindIndex(c => c.Target == project.Target);
-        packages.ItemsSource=PackageCatalog.ForTarget(project.Target);packages.SelectedItem=PackageCatalog.ForProject(project);
         targetTitle.Text = chip.Name; targetInfo.Text = $"{chip.Description}\n{chip.CoreCount} 核心 · {project.CpuFrequencyMHz} MHz";
-        refreshing = false;
         SelectInitialPin();
         DrawPins(); EditPin(); DrawPeripherals(); DrawClocks(); DrawPartitions(); DrawSystem(); DrawTasks(); Validate();
         DrawPower();DrawComponents();DrawWireless();DrawSdkSettings();DrawHardwareDetails();DrawResources();
@@ -396,7 +390,7 @@ public sealed partial class MainWindow : Window
                 row.Children.Add(new TextBlock{Text=resource,FontSize=13,VerticalAlignment=VerticalAlignment.Center,Foreground=enabled?Accent:available?Ink:Muted,FontWeight=enabled?FontWeight.SemiBold:FontWeight.Normal});
                 var state=new TextBlock{Text=enabled?"●":available?"○":"—",Foreground=enabled?Brush.Parse("#268D78"):Muted,VerticalAlignment=VerticalAlignment.Center};Grid.SetColumn(state,1);row.Children.Add(state);
                 var button=new Button{Content=row,HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch,Background=resource==activeResource?Brush.Parse("#DDEEF3"):enabled?Brush.Parse("#E9F5F0"):Brushes.Transparent,BorderThickness=new Thickness(0),Padding=new Thickness(7,3),MinHeight=25,CornerRadius=new CornerRadius(2)};
-                button.Click+=(_,_)=>{if(activeResource!=resource)activeInstance="";activeResource=resource; if(resource is "Wi-Fi" or "Bluetooth"){workspaceTabs.SelectedIndex=2;managerTabs.SelectedIndex=4;}else if(resource=="FreeRTOS")inspectorTabs.SelectedIndex=2;else if(resource=="GPIO")inspectorTabs.SelectedIndex=0;else{inspectorTabs.SelectedIndex=1;DrawPeripherals();}DrawPins();};
+                button.Click+=(_,_)=>{if(activeResource!=resource)activeInstance="";activeResource=resource; if(resource is "Wi-Fi" or "Bluetooth"){managerTabs.SelectedIndex=4;SelectWorkspace(2);}else if(resource=="FreeRTOS")inspectorTabs.SelectedIndex=2;else if(resource=="GPIO")inspectorTabs.SelectedIndex=0;else{inspectorTabs.SelectedIndex=1;DrawPeripherals();}DrawPins();};
                 if(!available)ToolTip.SetTip(button,"芯片具备该资源，当前配置或 SDK 的生成适配待完善");
                 resourceList.Children.Add(button);
             }
@@ -417,7 +411,7 @@ public sealed partial class MainWindow : Window
             var land=package.GetPadGeometry(pin);
             var row=TableRow([pin.Number.ToString(),pin.Name,pin.Gpio?.ToString()??"—",assignment?.Function??"—",PhysicalCategory(pin),$"{land.Xmm:0.###}, {land.Ymm:0.###}"],false);
             row.Background=pin.Number%2==0?Subtle:Panel;
-            row.PointerPressed+=(_,_)=>{SelectPhysicalPin(pin);workspaceTabs.SelectedIndex=0;};
+            row.PointerPressed+=(_,_)=>{SelectPhysicalPin(pin);SelectWorkspace(0);};
             pinTable.Children.Add(row);
         }
     }
@@ -871,7 +865,7 @@ public sealed partial class MainWindow : Window
     public async Task Generate()
     {
         var errors=ConfigValidator.Validate(project).Where(d=>d.Severity=="错误").ToArray();
-        if(errors.Length!=0){SetStatus("请先解决配置检查中的错误。");workspaceTabs.SelectedIndex=3;toolTabs.SelectedIndex=1;return;}
+        if(errors.Length!=0){SetStatus("请先解决配置检查中的错误。");toolTabs.SelectedIndex=1;SelectWorkspace(3);return;}
         if(generatedDirectory is null)
         {
             var dirs=await StorageProvider.OpenFolderPickerAsync(new(){Title="选择生成工程的目录"});
@@ -929,7 +923,14 @@ public sealed partial class MainWindow : Window
             {
                 previewFiles.ItemsSource=Array.Empty<string>();previewCode.Text="请先在配置检查页面解决错误。";return;
             }
-            try{foreach(var pair in ProjectGenerator.Render(project))previewContents[pair.Key]=pair.Value;}
+            try
+            {
+                foreach(var pair in ProjectGenerator.Render(project))
+                {
+                    string? existing=generatedDirectory is not null&&ProjectGenerator.IsEditableFile(pair.Key)?System.IO.Path.Combine(generatedDirectory,pair.Key):null;
+                    previewContents[pair.Key]=existing is not null&&File.Exists(existing)?File.ReadAllText(existing):pair.Value;
+                }
+            }
             catch(Exception ex){previewCode.Text=ex.Message;return;}
             previewFiles.ItemsSource=previewContents.Keys.ToArray();previewFiles.SelectedIndex=previewContents.Count>0?0:-1;
         }

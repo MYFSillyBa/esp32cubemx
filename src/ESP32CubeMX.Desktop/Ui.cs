@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 
 namespace ESP32CubeMX.Desktop;
@@ -17,6 +18,9 @@ internal static class Ui
     public static readonly IBrush BrandYellowSoft = Brush.Parse("#FFF6DD");
     public static readonly IBrush BrandYellowInk = Brush.Parse("#8A6416");
     private static WindowIcon? appIcon;
+    private static Bitmap? appBitmap;
+
+    public static Bitmap AppBitmap => appBitmap ??= new Bitmap(AssetLoader.Open(new Uri("avares://ESP32CubeMX/Assets/app.png")));
 
     public static WindowIcon AppIcon => appIcon ??= new WindowIcon(
         AssetLoader.Open(new Uri("avares://ESP32CubeMX/Assets/app.png")));

@@ -2,7 +2,13 @@
 
 面向 ESP32 的独立可视化配置工具。C# / .NET 10 + Avalonia 构建桌面界面，生成 ESP-IDF C 工程，也可生成 PlatformIO 工程。
 
-## 当前版本 v0.4.0
+## 当前版本 v0.4.1
+
+- 新建工程使用芯片系列、具体型号和型号预览三栏布局。选择型号后立即显示实际封装图，联网时按匹配型号加载乐鑫官方网站的产品图片。
+- 工作台取消重复型号选择框，六个主导航等宽排列，顶部增加 GitHub / Gitee 仓库入口，应用与安装图标使用黄底 E 标识。
+- 代码预览和工程生成包含完整应用入口 `main/main.c`，C 源码、头文件、ULP 程序及构建配置添加中英文文件说明；保留已有用户代码。
+
+## v0.4.0 功能
 
 - 新增 SDIO 从机、模拟比较器、RMII 以太网、低功耗协处理器及 LP UART/I²C、USB CDC Device、Thread、Zigbee 和 DVP/MIPI/ISP/H.264 初始化模板，按芯片和 SDK 提供相应配置。
 - 导入固定外设信号与 RTC IO 数据，增加可选外设时钟源、IOMUX 优先的自动引脚匹配、RTC GPIO、Deep Sleep GPIO/ULP 唤醒及 FreeRTOS 软件定时器。
@@ -45,7 +51,7 @@ dotnet run --project src/ESP32CubeMX.Desktop
 
 PlatformIO 工程使用 `[platformio] src_dir = main`，可直接由 PlatformIO 打开。ESP-IDF 工程可切换到其他已安装且受支持的 ESP-IDF 版本重新生成并构建。
 
-Windows 安装程序默认勾选创建桌面快捷方式，并在安装完成页提供打开 ESP32CubeMX 的选项。顶栏只保留“设置”入口；软件采用浅色 Fluent 风格，更新下载窗口显示进度条、百分比、已下载大小和总大小，并支持取消。应用、窗口、安装程序和快捷方式统一使用黄底 MX 图标。发布输出为包含完整运行文件的多文件目录，安装包仍打包为一个 Setup.exe。
+Windows 安装程序默认勾选创建桌面快捷方式，并在安装完成页提供打开 ESP32CubeMX 的选项。顶栏提供 GitHub、Gitee 和设置入口；软件采用浅色 Fluent 风格，更新下载窗口显示进度条、百分比、已下载大小和总大小，并支持取消。应用、窗口、安装程序和快捷方式统一使用黄底 E 图标。发布输出为包含完整运行文件的多文件目录，安装包仍打包为一个 Setup.exe。
 
 ## CLI
 
@@ -74,6 +80,7 @@ dotnet run --project tests/ESP32CubeMX.Smoke -- artifacts/idf-smoke --idf
 
 - [ESP-IDF SoC 源码](https://github.com/espressif/esp-idf/tree/v5.5.4/components/soc)
 - [Espressif 官方 KiCad 符号数据](https://github.com/espressif/kicad-libraries/tree/d5b68fd9269c639b3a60681e00b91df33b4db4a3/symbols)
+- [Espressif SoC 产品图片](https://www.espressif.com/en/products/socs/) 与 [模组产品图片](https://www.espressif.com/en/products/modules)
 - [STM32CubeMX 工作流参考](https://dev.st.com/stm32cube-docs/stm32cubemx/6.19.0/en/docs/markup/CubeMX_UserManual/chapters/04_4_stm32cubemx_user_interface.html)
 - [ESP-IDF GPIO 官方手册](https://docs.espressif.com/projects/esp-idf/en/release-v5.5/esp32/api-reference/peripherals/gpio.html)
 - [ESP-IDF 工程构建系统](https://docs.espressif.com/projects/esp-idf/en/release-v5.5/esp32/api-guides/build-system.html)

@@ -30,11 +30,7 @@ internal sealed class WelcomePage : UserControl
         {
             Width = 76, Height = 76, CornerRadius = new CornerRadius(18), Background = Ui.BrandYellow,
             HorizontalAlignment = HorizontalAlignment.Center,
-            Child = new TextBlock
-            {
-                Text = "MX", FontSize = 30, FontWeight = FontWeight.Bold, Foreground = Brushes.White,
-                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
-            }
+            Child = new Image { Source=Ui.AppBitmap,Stretch=Stretch.Uniform },ClipToBounds=true
         });
         stack.Children.Add(new TextBlock
         {

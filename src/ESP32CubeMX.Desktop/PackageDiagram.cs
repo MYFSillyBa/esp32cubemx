@@ -25,15 +25,18 @@ public sealed class PackageDiagram : Control
     private Point origin;
     private Vector pan;
     private Point? dragStart;
+    private readonly bool previewOnly;
     public event Action<PhysicalPin>? PinSelected;
     public event Action<PhysicalPin>? PinMenuRequested;
     public event Action<double>? ZoomChanged;
 
-    public PackageDiagram()
+    public PackageDiagram(bool previewOnly=false)
     {
-        Focusable=true;
+        this.previewOnly=previewOnly;
+        Focusable=!previewOnly;
+        IsHitTestVisible=!previewOnly;
         ClipToBounds=true;
-        MinHeight=280;
+        MinHeight=previewOnly?150:280;
         Cursor=new Cursor(StandardCursorType.Arrow);
     }
 
@@ -76,9 +79,9 @@ public sealed class PackageDiagram : Control
         double bodyHeight=geometry.HeightMm*unitsPerMm;
         double antennaHeight=geometry.AntennaMm*unitsPerMm;
         int LabelLength(PhysicalPin pin)=>pin.Number.ToString().Length+2+(project.Pins.FirstOrDefault(a=>a.Pin==pin.Gpio) is { } configured?$"IO{pin.Gpio} {configured.Function}".Length:pin.Name.Length);
-        labelSide=Math.Max(186,package.Pins.Where(p=>p.Side is 0 or 2).Select(LabelLength).DefaultIfEmpty(0).Max()*7.2+28);
-        labelTop=sides[3]>0?Math.Max(150,package.Pins.Where(p=>p.Side==3).Select(LabelLength).DefaultIfEmpty(0).Max()*7.2+27):32;
-        labelBottom=sides[1]>0?Math.Max(158,package.Pins.Where(p=>p.Side==1).Select(LabelLength).DefaultIfEmpty(0).Max()*7.2+27):34;
+        labelSide=previewOnly?20:Math.Max(186,package.Pins.Where(p=>p.Side is 0 or 2).Select(LabelLength).DefaultIfEmpty(0).Max()*7.2+28);
+        labelTop=previewOnly?20:sides[3]>0?Math.Max(150,package.Pins.Where(p=>p.Side==3).Select(LabelLength).DefaultIfEmpty(0).Max()*7.2+27):32;
+        labelBottom=previewOnly?20:sides[1]>0?Math.Max(158,package.Pins.Where(p=>p.Side==1).Select(LabelLength).DefaultIfEmpty(0).Max()*7.2+27):34;
         double sideMargin=labelSide,topMargin=labelTop,bottomMargin=labelBottom;
         double totalWidth=bodyWidth+sideMargin*2,totalHeight=bodyHeight+topMargin+bottomMargin;
         scale=Math.Min((Bounds.Width-20)/totalWidth,(Bounds.Height-16)/totalHeight)*zoom;
@@ -96,12 +99,12 @@ public sealed class PackageDiagram : Control
             {
                 var pad=new Rect(body.X+(land.Xmm-land.WidthMm/2)*unitsPerMm,body.Y+(land.Ymm-land.HeightMm/2)*unitsPerMm,land.WidthMm*unitsPerMm,land.HeightMm*unitsPerMm);
                 context.DrawRectangle(PinColor(pin,assignment,false,false),new Pen(selected?.Number==pin.Number?Selected:Graphite,selected?.Number==pin.Number?2:0.7),pad,1,1);
-                if(pad.Width>14&&pad.Height>12)Text(context,pin.Number.ToString(),pad.Center.X,pad.Center.Y-6,9,Ink,true,Align.Center);
+                if(!previewOnly&&pad.Width>14&&pad.Height>12)Text(context,pin.Number.ToString(),pad.Center.X,pad.Center.Y-6,9,Ink,true,Align.Center);
                 hits.Add((pad,pin));
             }
         }
         var center=package.Pins.FirstOrDefault(p=>p.Side==4);
-        if(center is not null)
+        if(center is not null&&!previewOnly)
         {
             var pad=new Rect(body.Center.X-53,body.Bottom-39,106,24);
             context.DrawRectangle(Brush.Parse("#455D69"),new Pen(Brush.Parse("#81909C"),1),pad,3,3);
@@ -139,8 +142,10 @@ public sealed class PackageDiagram : Control
         }
         ctx.DrawEllipse(Brush.Parse("#A9BACB"),null,new Point(body.X+16,body.Y+(module?antennaHeight+17:16)),4,4);
         double middle=body.Center.Y+antennaHeight/2;
+        if(module&&package.Pins.Any(pin=>pin.Side==5))middle=body.Top+antennaHeight+Math.Min(60,(body.Height-antennaHeight)*.21);
         string title=package.Name;
-        Text(ctx,title,body.Center.X,middle-35,title.Length>20?17:25,Brush.Parse("#F1F5FA"),true,Align.Center);
+        double titleSize=Math.Min(title.Length>20?17:25,body.Width/Math.Max(1,title.Length*.65));
+        Text(ctx,title,body.Center.X,middle-35,titleSize,Brush.Parse("#F1F5FA"),true,Align.Center);
         Text(ctx,module?"RF MODULE":package.PackageType,body.Center.X,middle-1,13,Brush.Parse("#C3D0DD"),false,Align.Center);
         Text(ctx,$"{package.Geometry.WidthMm:0.##} × {package.Geometry.HeightMm:0.##} mm",body.Center.X,middle+21,11,Brush.Parse("#B5C4CC"),false,Align.Center);
     }
@@ -164,6 +169,7 @@ public sealed class PackageDiagram : Control
         double x=body.X+land.Xmm*unitsPerMm,y=body.Y+land.Ymm*unitsPerMm;
         double width=land.WidthMm*unitsPerMm,height=land.HeightMm*unitsPerMm;
         Rect pad=new(x-width/2,y-height/2,width,height),hit;
+        if(previewOnly){ctx.DrawRectangle(color,new Pen(Brush.Parse("#8D9CAA"),.7),pad,1.5,1.5);return;}
         double labelSize=12;
         var pen=new Pen(active?Selected:hot?Accent:Brush.Parse("#8D9CAA"),active?2.1:0.7);
         switch(pin.Side)

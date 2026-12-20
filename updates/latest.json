@@ -1,7 +1,7 @@
 {
-  "tag": "v0.3.0",
-  "size": 33351906,
-  "sha256": "fad79d08709ba9974f3a9d81c63c01879a66dd8d8878d974d0716654c14070b1",
-  "notes": "## v0.3.0\n\n- 建立 ESP32 全系列数据库基础，覆盖 13 个 SoC 系列，新增 ESP32-S31，并开放 H4 / H21 官方封装预览。导入官方 GPIO Matrix、IO MUX、ADC、Touch、时钟源及外设能力资料。\n- 新增官方 KiCad 封装、模组、开发板和 35 个订货型号，保存真实焊盘几何、内置 Flash / PSRAM 参数及已知内存引脚约束。\n- 完善引脚分配与实时配置检查，提供全局自动分配、锁定引脚保护、撤销重做、外设搜索及按硬件能力生成的资源菜单。\n- 扩展外设初始化支持，包括 I2C/SPI 主从模式、多设备、UART RS485、ADC 连续采样及校准、DAC、温度传感器、PCNT、RMT、MCPWM、I2S、TWAI、LEDC、GPTimer、SDM、Touch、SDMMC、PARLIO、ETM、USB Host/Serial-JTAG、RGB LCD、PPA、JPEG 和 IEEE 802.15.4。\n- 增加 Wi-Fi 工作模式、BLE 广播、自定义 GATT 读写服务、经典蓝牙 SPP、FreeRTOS 队列和同步对象、电源与功耗配置、时钟资源浏览、SDK 参数浏览、组件依赖、OTA 双分区模板及工程报告。\n- 优化原生桌面配置区的布局、标签、参数编辑控件、功能状态及封装浏览，继续保留自动更新、安装快捷方式与安装后启动功能。\n\n本版本为分阶段完善版本。H4 / H21 的实际引脚功能待官方资料核实。部分协议栈、高级专用外设和 SDK 适配仍需继续完善，界面会显示相应的适配状态。本次完成 240 项基础检查及 ESP-IDF 5.5.4 混合外设示例工程编译，后续新增的高级驱动还需进行相应的固件和硬件验证。",
+  "tag": "v0.4.0",
+  "size": 33378111,
+  "sha256": "425d51e401f7f395d1161ec8f1d690d287659845032a9a8f1093eba765cef6dd",
+  "notes": "## v0.4.0\n\n- 继续完善 13 个 ESP32 SoC 系列数据库，导入官方 RTC IO、固定 SDIO / 模拟比较器 / RMII 信号及时钟源资料，改进自动分配时的 IOMUX 优先级和动态外设信号约束。\n- 新增模拟比较器、SDIO 从机、RMII Ethernet、USB Device CDC ACM、Thread 和 Zigbee HA On/Off 初始化配置，关联所需 SDK 组件和分区模板。\n- 新增 ULP/LP Core 协处理器子工程、LP UART/I²C、RTC GPIO、Deep Sleep GPIO 与 ULP 唤醒等低功耗配置，生成可保留的低功耗用户代码。\n- 新增 DVP Camera、MIPI CSI/DSI、ISP、H.264 硬件编码初始化模板及 MIPI LDO 供电配置，提供控制器句柄供具体面板和传感器的业务代码使用。\n- 支持外设时钟源选择，增加 ADC、I²S、RMT 等 DMA 缓冲参数、GPIO 中断优先级、FreeRTOS 软件定时器、看门狗配置及 DMA/中断资源页和工程报告。\n- 保留 Windows 桌面快捷方式与安装后启动选项，支持 GitHub/Gitee 自动更新。\n\n本版本为分阶段完善版本。H4 / H21 的具体物理引脚功能待官方资料核实，部分专用外设仍待开放生成。外部 PHY、图像传感器、面板及无线协议应用需结合具体硬件和业务逻辑继续开发，额外 SDK 版本与实机功能仍需验证。\n\n本轮冒烟测试通过 251 项检查，并使用 ESP-IDF v5.5.4 成功编译包含 LP Core、LP UART/I²C、SDIO、Thread、RTC GPIO、FreeRTOS 软件定时器及 GPIO 中断的 ESP32-C6 示例固件。",
   "force_update": false
 }

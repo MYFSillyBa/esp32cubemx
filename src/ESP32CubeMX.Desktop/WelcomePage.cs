@@ -10,6 +10,8 @@ internal sealed class WelcomePage : UserControl
 {
     public event Action? NewRequested;
     public event Action? OpenRequested;
+    public event Action? ImportRequested;
+    public event Action? ImportFileRequested;
 
     public WelcomePage()
     {
@@ -62,12 +64,26 @@ internal sealed class WelcomePage : UserControl
         };
         open.Click += (_, _) => OpenRequested?.Invoke();
         actions.Children.Add(open);
+        var import = new Button
+        {
+            Content = "从嘉立创EDA导入", Background = Brush.Parse("#EAF6FA"), BorderBrush = Ui.Accent, BorderThickness = new Thickness(1),
+            Foreground = Ui.Accent, Padding = new Thickness(20, 10), CornerRadius = new CornerRadius(9), FontSize = 14, FontWeight = FontWeight.SemiBold
+        };
+        import.Click += (_, _) => ImportRequested?.Invoke();
+        actions.Children.Add(import);
         stack.Children.Add(actions);
         stack.Children.Add(new TextBlock
         {
-            Text = "也可以直接打开已保存的 .espmx 工程文件", Foreground = Ui.Muted, FontSize = 11.5,
+            Text = "从嘉立创EDA导入需要专业版中已安装并启用 ESP32CubeMX Connector 扩展；也可以直接打开已保存的 .espmx 工程文件", Foreground = Ui.Muted, FontSize = 11.5,
             HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center
         });
+        var importFile = new Button
+        {
+            Content = "导入原理图快照 JSON…", Background = Brushes.Transparent, BorderThickness = new Thickness(0),
+            Foreground = Ui.Accent, FontSize = 11.5, Padding = new Thickness(6, 0), HorizontalAlignment = HorizontalAlignment.Center
+        };
+        importFile.Click += (_, _) => ImportFileRequested?.Invoke();
+        stack.Children.Add(importFile);
         var features = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 12, 0, 0) };
         foreach (string text in new[]
         {

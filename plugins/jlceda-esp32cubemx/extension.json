@@ -1,0 +1,79 @@
+{
+	"name": "esp32cubemx-connector",
+	"uuid": "27fd731f116f4aec9b3f1918695b1bef",
+	"displayName": "ESP32CubeMX Connector",
+	"description": "把当前嘉立创EDA专业版原理图同步到 ESP32CubeMX：识别 ESP32 主控、引脚与常用外设，支持首次导入及随时更新配置。",
+	"version": "0.1.0",
+	"publisher": "MYFSillyBa",
+	"engines": {
+		"eda": "^3.2.0"
+	},
+	"license": "Apache-2.0",
+	"repository": {
+		"type": "github",
+		"url": "https://github.com/MYFSillyBa/esp32cubemx"
+	},
+	"categories": "Schematic",
+	"keywords": [
+		"ESP32",
+		"ESP32CubeMX",
+		"Schematic",
+		"原理图"
+	],
+	"images": {
+		"logo": "./images/logo.png"
+	},
+	"homepage": "https://github.com/MYFSillyBa/esp32cubemx",
+	"bugs": "https://github.com/MYFSillyBa/esp32cubemx/issues",
+	"activationEvents": {},
+	"entry": "./dist/index",
+	"dependentExtensions": {},
+	"headerMenus": {
+		"home": [
+			{
+				"id": "esp32cubemx-connector-home",
+				"title": "ESP32CubeMX Connector",
+				"menuItems": [
+					{
+						"id": "esp32cubemx-connector-connect-home",
+						"title": "开始连接 ESP32CubeMX",
+						"registerFn": "connectToEsp32CubeMX"
+					},
+					{
+						"id": "esp32cubemx-connector-disconnect-home",
+						"title": "断开连接",
+						"registerFn": "disconnectFromEsp32CubeMX"
+					},
+					{
+						"id": "esp32cubemx-connector-guide-home",
+						"title": "使用说明与软件下载",
+						"registerFn": "showGuide"
+					}
+				]
+			}
+		],
+		"sch": [
+			{
+				"id": "esp32cubemx-connector-sch",
+				"title": "ESP32CubeMX Connector",
+				"menuItems": [
+					{
+						"id": "esp32cubemx-connector-connect-sch",
+						"title": "开始连接 ESP32CubeMX",
+						"registerFn": "connectToEsp32CubeMX"
+					},
+					{
+						"id": "esp32cubemx-connector-disconnect-sch",
+						"title": "断开连接",
+						"registerFn": "disconnectFromEsp32CubeMX"
+					},
+					{
+						"id": "esp32cubemx-connector-guide-sch",
+						"title": "使用说明与软件下载",
+						"registerFn": "showGuide"
+					}
+				]
+			}
+		]
+	}
+}

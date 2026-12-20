@@ -4,7 +4,7 @@
 
 **Goal:** 交付真正的嘉立创EDA专业版扩展插件 ESP32CubeMX Connector，并让 ESP32CubeMX 可以从嘉立创EDA首次导入原理图、之后随时点“从嘉立创更新”做增量同步。
 
-**Architecture:** 嘉立创EDA专业版扩展通过 `sch_PrimitiveComponent` / 引脚 / 网络 API 读取当前编辑器的全部原理图页，生成版本化快照 JSON；扩展导出只读函数和说明菜单。ESP32CubeMX 通过专业版内置本地 CLI/桥接定位编辑器会话并调用该扩展函数，把快照交给 Core 识别引擎；识别结果在预览窗口确认后，以三方合并写入现有 `ProjectConfig`，同步基准也持久化在工程文件的可选字段中。
+**Architecture:** 嘉立创EDA专业版扩展通过 `sch_Netlist.getNetlist` 读取当前编辑器的全部原理图页，生成版本化快照 JSON；扩展菜单启动后通过 `sys_ClientUrl.request` 扫描本机回环端口。用户点击 ESP32CubeMX 的导入/更新时，软件才临时监听 127.0.0.1:41720–41729，插件轮询到读取命令后上传快照；识别结果在预览窗口确认后，以三方合并写入现有 `ProjectConfig`，同步基准持久化在工程文件的可选字段中。
 
 **Tech Stack:** TypeScript + `@jlceda/pro-api-sdk` / `.eext`；C# .NET 10 Core + Avalonia Desktop；现有 `ProjectConfig`、`PinAllocator`、`ConfigValidator`、`ProjectGenerator`；PowerShell 发布脚本。
 
@@ -25,9 +25,9 @@
 ### Task 1: 建立可安装的嘉立创EDA专业版插件并打通只读快照
 
 **Files:**
-- Create `extensions/jlceda-esp32cubemx/` from `artifacts/research/pro-api-sdk/` template（不带 `.git`、`node_modules`）
-- Create/modify `extensions/jlceda-esp32cubemx/extension.json`, `src/index.ts`, `src/snapshot.ts`
-- Create `extensions/jlceda-esp32cubemx/README.md`
+- Create `plugins/jlceda-esp32cubemx/` from `artifacts/research/pro-api-sdk/` template（不带 `.git`、`node_modules`）
+- Create/modify `plugins/jlceda-esp32cubemx/extension.json`, `src/index.ts`, `src/snapshot.ts`
+- Create `plugins/jlceda-esp32cubemx/README.md`
 
 **Steps:**
 - [ ] 把模板源码与构建配置复制进仓库，填写 `extension.json` 的 name=`esp32cubemx-connector`、displayName=`ESP32CubeMX Connector`、固定 UUID、版本 `0.1.0`、中文描述、分类 `Schematic`，启用 `sch` 菜单。
@@ -40,7 +40,7 @@
 **Interfaces:**
 - Plugin export: `async function readSchematicSnapshot(): Promise<string>`（JSON 字符串）。
 - Plugin export: `function showGuide(): void`。
-- 扩展 UUID 固定后写入 ESP32CubeMX 的桥接常量。
+- 扩展 UUID 固定后仅作为安装标识；本次连接协议不需要CLI调用扩展函数。
 
 ### Task 2: 快照模型、解析、指纹
 
@@ -111,22 +111,22 @@ public static SchematicUpdatePlan PlanUpdate(ProjectConfig current, SchematicRec
 - [ ] 实现“无变化”判断和快照哈希未变时快速路径。
 - [ ] 运行冒烟并提交。
 
-### Task 5: 软件侧本地桥与插件函数调用
+### Task 5: 软件侧按需回环服务与插件HTTP连接
 
 **Files:**
-- Create `src/ESP32CubeMX.Core/JlcEdaBridge.cs`（或 Desktop 中类似职责文件）
-- Modify `AppSettings.cs`（可选的用户配置 EDA CLI 路径）
-- Modify `tests/ESP32CubeMX.Smoke/Program.cs`（可注入假 CLI 的运行器测试）
+- Create `src/ESP32CubeMX.Core/SchematicConnectorServer.cs`
+- Change `plugins/jlceda-esp32cubemx/src/bridge.ts`（插件端轮询与上传）
+- Modify `tests/ESP32CubeMX.Smoke/SchematicSyncTests.cs`
 
 **Interfaces:**
-- `Task<IReadOnlyList<JlcEdaSession>> ListSessionsAsync(CancellationToken)`：定位 `lceda-pro`（PATH、注册路径、设置中的自定义路径），解析 `session list` 的统一 JSON 结果。
-- `Task<SchematicSnapshot> ReadSchematicAsync(string sessionId, CancellationToken)`：调用 `functions --session` 找到插件，或是直接用 `invoke --session <id> --ext-uuid <uuid> --fn readSchematicSnapshot --timeout <ms>`，解析返回的 JSON。
-- `JlcEdaBridgeException` 带中文用户可操作错误（未安装/未启动/无窗口/未装插件/多窗口/超时/格式错误）。
+- `SchematicConnectorServer.Start(CancellationToken)`：只在用户点击导入/更新后启动；绑定127.0.0.1的41720–41729首个空闲端口。
+- `Task<string> WaitForSnapshotAsync(CancellationToken)`：等待插件上传一份快照，结束后随服务器释放。
+- 协议：`GET /esp32cubemx/ping` 返回 service/protocol；`GET /esp32cubemx/poll` 返回 `{"command":"read","requestId":"…"}`；`POST /esp32cubemx/snapshot` 只接受一次快照。
 
 **Steps:**
-- [ ] 封装一个只负责运行 CLI 并解析 JSON 的小型进程适配器，便于测试注入；不要把用户特定安装盘符硬编码。
-- [ ] 实现进程超时、取消、路径自动发现和错误消息；只传只读函数名，不传任意脚本。
-- [ ] 写测试：用假 CLI 输出验证多会话解析、插件缺失提示、快照 JSON 解析、超时；实机测试会话调用由 Task 1 的 CLI 探针完成。
+- [ ] 实现只绑定回环地址的轻量HTTP端点、请求大小上限、超时、取消与一次性快照应答。
+- [ ] 插件菜单“开始连接 ESP32CubeMX”才启动轮询，调用 ping/poll/snapshot；“断开连接”立刻结束；轮询失败自动回到等待状态。
+- [ ] 写测试：用 HttpClient 验证 ping、poll、snapshot 与重复上传拒绝，并在界面点击后验证安全提示关闭后的实机快照读取。
 - [ ] 提交。
 
 ### Task 6: 软件界面：导入、更新预览、应用与撤销
@@ -146,7 +146,7 @@ public static SchematicUpdatePlan PlanUpdate(ProjectConfig current, SchematicRec
 ### Task 7: 插件详情页、使用说明与下载入口
 
 **Files:**
-- Create/Modify `extensions/jlceda-esp32cubemx/README.md`
+- Create/Modify `plugins/jlceda-esp32cubemx/README.md`
 - Modify `README.md`、`ReleaseNotes.md`、`src/ESP32CubeMX.Desktop/ESP32CubeMX.Desktop.csproj`、`installer/ESP32CubeMX.nsi`
 - Possibly add `docs/jlceda-plugin-guide.md`
 
@@ -164,7 +164,7 @@ dotnet build ESP32CubeMX.sln -c Release --nologo -v minimal
 dotnet run --project tests/ESP32CubeMX.Smoke -c Release --no-build -- artifacts/smoke-jlc
 dotnet run --project tests/ESP32CubeMX.Smoke -c Release --no-build -- artifacts/smoke-jlc-idf --idf
 # 插件
-cd extensions/jlceda-esp32cubemx
+cd plugins/jlceda-esp32cubemx
 npm install
 npm run lint
 npm run build

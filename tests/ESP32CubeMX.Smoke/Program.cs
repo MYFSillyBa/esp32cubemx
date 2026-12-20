@@ -195,6 +195,7 @@ var duplicateDma=AiProjectTools.Execute("apply_configuration","""{"peripherals":
 Check(!duplicateDma.Ok&&duplicateDma.ChangedProject is null,"UART DMA rejects second allocation of shared UHCI controller");
 var legacyUart=AiProjectTools.Execute("apply_configuration","""{"peripherals":[{"kind":"UART","instance":"UART1","parameters":{"DmaMode":"0","InterruptPriority":"1"}}]}""",uartDmaProject).ChangedProject!;
 Check(!Errors(legacyUart)&&ProjectGenerator.Render(legacyUart)["components/esp32mx_config/esp32mx.c"].Contains("NULL, ESP_INTR_FLAG_LEVEL1"),"UART normal interrupt priority generates correct driver flag");
+checks += await SchematicSyncTests.RunAsync(output, fake55);
 byte[] payload=Encoding.UTF8.GetBytes("mock installer");string hash=Convert.ToHexString(SHA256.HashData(payload));
 using(var manager=new UpdateManager(new(0,1,0),Path.Combine(output,"update"),new FakeHttp(payload,hash)))
 {

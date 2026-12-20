@@ -154,7 +154,7 @@ public sealed partial class MainWindow : Window
         var toolbar=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=16};
         var bar = new WrapPanel { Orientation = Orientation.Horizontal };
         void Tool(Control c) { c.Margin = new Thickness(0,0,6,0); bar.Children.Add(c); }
-        Tool(QuietButton("＋ 新建", NewProject));Tool(QuietButton("打开", Open));Tool(QuietButton("保存", SaveProjectAsync));
+        Tool(QuietButton("＋ 新建", NewProject));Tool(QuietButton("打开", Open));Tool(QuietButton("保存", SaveProjectAsync));Tool(QuietButton("从嘉立创更新配置", UpdateFromEasyEdaAsync));
         undoButton=QuietButton("撤销",()=>{RestoreHistory(undoHistory,redoHistory);return Task.CompletedTask;});redoButton=QuietButton("重做",()=>{RestoreHistory(redoHistory,undoHistory);return Task.CompletedTask;});Tool(undoButton);Tool(redoButton);
         toolbar.Children.Add(bar);
         generateButton.Background=Accent;generateButton.Foreground=Brushes.White;generateButton.Padding=new Thickness(16,7);generateButton.FontWeight=FontWeight.SemiBold;generateButton.CornerRadius=new CornerRadius(8);
@@ -223,6 +223,8 @@ public sealed partial class MainWindow : Window
         var page = new WelcomePage();
         page.NewRequested += () => _ = RunGuarded(NewProject);
         page.OpenRequested += () => _ = RunGuarded(Open);
+        page.ImportRequested += () => _ = RunGuarded(ImportFromEasyEdaAsync);
+        page.ImportFileRequested += () => _ = RunGuarded(ImportSnapshotFileAsync);
         pageHost.Content = page;
         SetStatus("就绪");
     }

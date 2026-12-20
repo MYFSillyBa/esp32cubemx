@@ -2,7 +2,15 @@
 
 面向 ESP32 的独立可视化配置工具。C# / .NET 10 + Avalonia 构建桌面界面，生成 ESP-IDF C 工程，也可生成 PlatformIO 工程。
 
-## 当前版本 v0.5.1
+## 当前版本 v0.6.0
+
+- 新增嘉立创EDA专业版扩展插件 **ESP32CubeMX Connector**（`plugins/jlceda-esp32cubemx`）：在嘉立创EDA绘制完原理图后，可以从 ESP32CubeMX 的“从嘉立创EDA导入”直接读取，再通过“从嘉立创更新配置”随时同步后续修改。
+- 软件只在用户点击导入/更新时临时监听 `127.0.0.1` 的回环端口，由用户已开启的插件接入读取；不会自动启动嘉立创EDA、不会常驻端口，也不依赖云端。插件读取当前编辑器中的最新原理图，无需先手动保存或导出。
+- 本地识别 ESP32 主控与封装，将引脚网络映射为 GPIO，并识别 UART（含 CH340 等 USB 转串口桥连接）、I²C、SPI、按键、LED 和 ADC 的常见连接。每条建议显示“确定 / 推测 / 冲突”及依据，默认只勾选确定项。
+- 再次更新时只显示真实差异；软件中手动修改或锁定的字段不会被自动覆盖，标为冲突供选择。应用更新可撤销，取消或读取失败不修改工程。
+- 保留相同快照格式的 JSON 文件导入作为离线兜底；插件源码、构建说明和详情页位于 [插件目录](plugins/jlceda-esp32cubemx/README.md)。
+
+## v0.5.1 功能
 
 - AI 配置根据兼容地址和 API 密钥自动请求模型列表，支持下拉选择及键盘搜索，也可手动填写模型 ID。
 - 关闭 AI 窗口后可随时重新打开，当前应用运行期间保留对话、输入内容、上下文及缓存统计；点击清空对话时重置。
@@ -72,6 +80,10 @@ dotnet run --project src/ESP32CubeMX.Desktop
 PlatformIO 工程使用 `[platformio] src_dir = main`，可直接由 PlatformIO 打开。ESP-IDF 工程可切换到其他已安装且受支持的 ESP-IDF 版本重新生成并构建。
 
 Windows 安装程序默认勾选创建桌面快捷方式，并在安装完成页提供打开 ESP32CubeMX 的选项。顶栏提供 GitHub、Gitee 和设置入口；软件采用浅色 Fluent 风格，更新下载窗口显示进度条、百分比、已下载大小和总大小，并支持取消。应用、窗口、安装程序和快捷方式统一使用黄底 E 图标。发布输出为包含完整运行文件的多文件目录，安装包仍打包为一个 Setup.exe。
+
+### 嘉立创EDA插件
+
+插件源码、构建产物和使用说明位于 [plugins/jlceda-esp32cubemx](plugins/jlceda-esp32cubemx/README.md)。使用前须在嘉立创EDA专业版扩展管理中导入 `.eext` 并开启 **允许外部交互**；插件只读取当前原理图，通过本机回环 HTTP 将快照传给 ESP32CubeMX。插件工程用 `npm install && npm run build` 构建。
 
 ## CLI
 

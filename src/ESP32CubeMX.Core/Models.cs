@@ -30,6 +30,7 @@ public sealed class ProjectConfig
     public int GpioInterruptPriority { get; set; }
     public WatchdogConfig Watchdog { get; set; } = new();
     public Dictionary<string, string> Kconfig { get; set; } = [];
+    public SchematicSyncState? SchematicSync { get; set; }
 }
 
 public sealed class PinAssignment

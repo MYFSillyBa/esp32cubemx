@@ -1,6 +1,7 @@
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using ESP32CubeMX.Core;
 using ESP32CubeMX.Updater;
 
@@ -146,6 +147,30 @@ Check(!Errors(deepC3)&&ProjectGenerator.Render(deepC3)["components/esp32mx_confi
 deepC3.Power.WakeupGpio=10;Check(Errors(deepC3),"deep sleep capability validation");
 var zigbeeProject=new ProjectConfig{Target="esp32c6",CpuFrequencyMHz=160,SdkPath=fake55,Peripherals=[new(){Kind="Zigbee",Instance="Zigbee0"}]};
 Check(!Errors(zigbeeProject)&&ProjectGenerator.Render(zigbeeProject)["partitions.csv"].Contains("zb_storage"),"Zigbee default partition and dependency generation");
+var aiConnection=new AiConnectionSettings("https://example.invalid/v1","mock-tool-model");
+Check(aiConnection.CompletionUri().AbsoluteUri=="https://example.invalid/v1/chat/completions"&&new AiConnectionSettings("https://example.invalid/v1/chat/completions","mock").CompletionUri()==aiConnection.CompletionUri(),"AI compatible endpoint normalization");
+ProjectConfig? aiProject=null;
+var aiProvider=new FakeAiProvider(fake55);
+using(var ai=new AiConversation(aiConnection,(call,token)=>
+{
+    var result=AiProjectTools.Execute(call.Name,call.Arguments,aiProject);
+    if(result.ChangedProject is not null)aiProject=result.ChangedProject;
+    return Task.FromResult(result);
+},aiProvider))
+{
+    string reply=await ai.SendAsync("新建 ESP32-S3 工程配置 UART1 和 GPIO4");
+    Check(reply=="配置完成"&&aiProject is {Target:"esp32s3",Name:"ai_smoke"},"AI tool conversation creates live project");
+    Check(aiProject!.Peripherals.Any(p=>p.Instance=="UART1"&&p.Parameters["BaudRate"]=="9600")&&aiProject.Pins.Any(p=>p.Function=="UART1_TX")&&aiProject.Pins.Any(p=>p.Pin==4&&p.Function=="GPIO_Output")&&!Errors(aiProject),"AI applies validated GPIO and peripheral allocation");
+    Check(ai.Usage.Requests==3&&ai.Usage.MeasuredRequests==2&&ai.Usage.CacheRate==43.75&&ai.Usage.Last?.CachedTokens is null,"AI real cache usage with OpenAI and DeepSeek formats and omitted usage");
+    Check(aiProvider.ValidMessages,"AI requests contain tool definitions and tool results");
+    var invalidAi=AiProjectTools.Execute("apply_configuration","""{"pins":[{"pin":999,"function":"GPIO_Output"}]}""",aiProject);
+    Check(!invalidAi.Ok&&invalidAi.ChangedProject is null&&aiProject.Pins.All(p=>p.Pin!=999),"AI rejected configuration leaves project unchanged");
+    var locked=AiProjectTools.Execute("apply_configuration","""{"pins":[{"pin":4,"remove":true}]}""",aiProject);
+    Check(!locked.Ok&&locked.ChangedProject is null,"AI respects locked pin");
+    aiProject.Wireless.StaPassword="temporary-test-secret";
+    string described=AiProjectTools.Execute("get_project","{}",aiProject).ToToolOutput();
+    Check(!described.Contains("temporary-test-secret"),"AI project snapshot hides stored password");
+}
 byte[] payload=Encoding.UTF8.GetBytes("mock installer");string hash=Convert.ToHexString(SHA256.HashData(payload));
 using(var manager=new UpdateManager(new(0,1,0),Path.Combine(output,"update"),new FakeHttp(payload,hash)))
 {
@@ -194,5 +219,36 @@ sealed class FakeHttp(byte[] payload,string hash):HttpMessageHandler
         if(url.Contains("/raw/"))return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
         if(url.Contains("/releases/latest"))return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent($"{{\"tag_name\":\"v0.2.0\",\"body\":\"test\",\"draft\":false,\"prerelease\":false,\"assets\":[{{\"name\":\"ESP32CubeMX-Setup.exe\",\"state\":\"uploaded\",\"size\":{payload.Length},\"digest\":\"sha256:{hash}\"}}]}}",Encoding.UTF8,"application/json")});
         return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new ByteArrayContent(payload)});
+    }
+}
+
+sealed class FakeAiProvider(string sdkPath):HttpMessageHandler
+{
+    private int round;
+    public bool ValidMessages {get;private set;}=true;
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
+    {
+        using var doc=JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
+        var messages=doc.RootElement.GetProperty("messages");
+        ValidMessages&=messages[0].GetProperty("role").GetString()=="system"&&doc.RootElement.GetProperty("tools").GetArrayLength()==6;
+        round++;
+        if(round>1)
+        {
+            var last=messages[messages.GetArrayLength()-1];
+            ValidMessages&=last.GetProperty("role").GetString()=="tool"&&last.GetProperty("tool_call_id").GetString()==$"call_{round-1}";
+            using var result=JsonDocument.Parse(last.GetProperty("content").GetString()!);
+            ValidMessages&=result.RootElement.GetProperty("ok").GetBoolean();
+        }
+        object usage=round==1?new{prompt_tokens=1200,prompt_tokens_details=new{cached_tokens=400},completion_tokens=50}:new{prompt_tokens=2000,prompt_cache_hit_tokens=1000,prompt_cache_miss_tokens=1000,completion_tokens=60};
+        string raw;
+        if(round<3)
+        {
+            string name=round==1?"create_project":"apply_configuration";
+            string arguments=round==1?JsonSerializer.Serialize(new{target="ESP32S3",packageId="esp32s3-qfn56",name="ai_smoke",framework=ProjectFrameworks.EspIdf,sdkPath}):"""{"pins":[{"pin":4,"function":"GPIO_Output","locked":true}],"peripherals":[{"kind":"UART","instance":"UART1","parameters":{"BaudRate":"9600"}}]}""";
+            raw=JsonSerializer.Serialize(new{choices=new[]{new{message=new{role="assistant",content=(string?)null,tool_calls=new[]{new{id=$"call_{round}",type="function",function=new{name,arguments}}}},finish_reason="tool_calls"}},usage});
+        }
+        else raw="""{"choices":[{"message":{"role":"assistant","content":"配置完成"},"finish_reason":"stop"}]}""";
+        return new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent(raw,Encoding.UTF8,"application/json")};
     }
 }

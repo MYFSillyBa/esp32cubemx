@@ -125,6 +125,11 @@ public sealed partial class MainWindow : Window
         ToolTip.SetTip(settings, "软件更新、芯片资料与项目链接");
         // Brand symbols from Simple Icons (CC0), https://simpleicons.org/.
         var links=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,VerticalAlignment=VerticalAlignment.Center};
+        var ai=Button("AI自动配置",OpenAiChatAsync);
+        ai.Background=Brush.Parse("#6545B5");ai.Foreground=Brushes.White;ai.BorderThickness=new Thickness(0);
+        ai.FontWeight=FontWeight.SemiBold;ai.CornerRadius=new CornerRadius(9);ai.Padding=new Thickness(15,7);
+        ToolTip.SetTip(ai,"打开独立的 AI 配置助手");
+        links.Children.Add(ai);
         links.Children.Add(RepositoryButton("GitHub",UpdateManager.GitHub,"M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12Z",Brush.Parse("#24292F")));
         links.Children.Add(RepositoryButton("Gitee",UpdateManager.Gitee,"M11.984 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.016 0zm6.09 5.333c.328 0 .593.266.592.593v1.482a.594.594 0 0 1-.593.592H9.777c-.982 0-1.778.796-1.778 1.778v5.63c0 .327.266.592.593.592h5.63c.982 0 1.778-.796 1.778-1.778v-.296a.593.593 0 0 0-.592-.593h-4.15a.592.592 0 0 1-.592-.592v-1.482a.593.593 0 0 1 .593-.592h6.815c.327 0 .593.265.593.592v3.408a4 4 0 0 1-4 4H5.926a.593.593 0 0 1-.593-.593V9.778a4.444 4.444 0 0 1 4.445-4.444h8.296Z",Brush.Parse("#C71D23")));
         links.Children.Add(settings);Grid.SetColumn(links,1);brand.Children.Add(links);
@@ -229,7 +234,7 @@ public sealed partial class MainWindow : Window
         page.StartRequested += selection =>
         {
             var chip = ChipCatalog.Get(selection.Target);
-            project = new()
+            var config = new ProjectConfig
             {
                 Name = "MyESP32Project",
                 Target = selection.Target,
@@ -238,19 +243,25 @@ public sealed partial class MainWindow : Window
                 CpuFrequencyMHz = chip.CpuFrequenciesMHz.Max(),
                 SdkPath = selection.SdkPath
             };
-            ApplySelectedMemory(PackageCatalog.ForProject(project));
-            projectFile = null;
-            generatedDirectory = null;
-            selectedPin = -1;
-            selectedPhysical = null;
-            dirty = false;
-            activeResource = "GPIO";
-            activeInstance = "";
-            ShowWorkspace();
-            SetStatus("已新建工程");
+            StartProjectConfig(config);
         };
         pageHost.Content = page;
         SetStatus("选择芯片和封装");
+    }
+
+    private void StartProjectConfig(ProjectConfig config)
+    {
+        project=config;
+        ApplySelectedMemory(PackageCatalog.ForProject(project));
+        projectFile=null;
+        generatedDirectory=null;
+        selectedPin=-1;
+        selectedPhysical=null;
+        dirty=false;
+        activeResource="GPIO";
+        activeInstance="";
+        ShowWorkspace();
+        SetStatus("已新建工程");
     }
 
     private void ShowWorkspace()
@@ -432,10 +443,10 @@ public sealed partial class MainWindow : Window
         return new Border{Background=header?Brush.Parse("#E8EDF5"):Panel,BorderBrush=Edge,BorderThickness=new Thickness(0,0,0,1),Padding=new Thickness(10,8),Child=grid};
     }
 
-    private async Task ExportPinout()
+    private async Task<string?> ExportPinout()
     {
         var file=await StorageProvider.SaveFilePickerAsync(new(){Title="导出物理引脚清单",SuggestedFileName=project.Name+"-pinout.csv",DefaultExtension="csv",FileTypeChoices=[new("CSV"){Patterns=["*.csv"]}]});
-        if(file?.TryGetLocalPath() is not string path)return;
+        if(file?.TryGetLocalPath() is not string path)return null;
         string Csv(string value)=>"\""+value.Replace("\"","\"\"")+"\"";
         var rows=new List<string>{"Pad,Name,GPIO,Function,Label,Category,X_mm,Y_mm,LandWidth_mm,LandHeight_mm"};
         var package=PackageCatalog.ForProject(project);
@@ -445,7 +456,7 @@ public sealed partial class MainWindow : Window
             var land=package.GetPadGeometry(pin);
             rows.Add(FormattableString.Invariant($"{pin.Number},{Csv(pin.Name)},{pin.Gpio},{Csv(assignment?.Function??"")},{Csv(assignment?.Label??"")},{pin.Category},{land.Xmm},{land.Ymm},{land.WidthMm},{land.HeightMm}"));
         }
-        File.WriteAllLines(path,rows,new System.Text.UTF8Encoding(true));SetStatus("引脚清单已导出");
+        File.WriteAllLines(path,rows,new System.Text.UTF8Encoding(true));SetStatus("引脚清单已导出");return path;
     }
 
     private void EditPin()
@@ -848,11 +859,12 @@ public sealed partial class MainWindow : Window
         dirty=false;selectedPin=-1;selectedPhysical=null;ShowWorkspace();SetStatus("工程已打开");
     }
 
-    private async Task Open()
+    private async Task<bool> Open()
     {
-        if(dirty&&!await ConfirmAsync("打开工程","当前工程修改尚未保存，继续打开其他工程？"))return;
+        if(dirty&&!await ConfirmAsync("打开工程","当前工程修改尚未保存，继续打开其他工程？"))return false;
         var files=await StorageProvider.OpenFilePickerAsync(new(){Title="打开工程配置",FileTypeFilter=[new("ESP32CubeMX 工程"){Patterns=["*.espmx"]}]});
-        if(files.FirstOrDefault()?.TryGetLocalPath() is string path)OpenProject(path);
+        if(files.FirstOrDefault()?.TryGetLocalPath() is not string path)return false;
+        OpenProject(path);return true;
     }
 
     private async Task NewProject()

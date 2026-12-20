@@ -18,16 +18,17 @@ internal static class AppIntegration
         var timer=new DispatcherTimer{Interval=TimeSpan.FromMinutes(1)};
         timer.Tick+=async (_,_)=>await CheckAutomaticUpdate(window,false);
         window.SettingsRequested+=w=>OpenSettings(w);
+        window.AiSettingsRequested+=w=>OpenSettings(w,true);
         window.Opened+=async (_,_)=>{timer.Start();await CheckAutomaticUpdate(window,true);};
         window.Closed+=(_,_)=>{timer.Stop();lifetime.Cancel();updater.Dispose();lifetime.Dispose();};
 
-        async Task OpenSettings(MainWindow w)
+        async Task OpenSettings(MainWindow w,bool openAi=false)
         {
             if(settingsOpen||lifetimeToken.IsCancellationRequested)return;
             settingsOpen=true;
             try
             {
-                var dialog=new SettingsDialog(updater,version,w,CheckManualUpdate,lifetimeToken);
+                var dialog=new SettingsDialog(updater,version,w,CheckManualUpdate,lifetimeToken,openAi);
                 var request=await dialog.ShowForResultAsync(w);
                 if(request is not null)await InstallDownloadedUpdate(w,request.Release,request.InstallerPath);
             }

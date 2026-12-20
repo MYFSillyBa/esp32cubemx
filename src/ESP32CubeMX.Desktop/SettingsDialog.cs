@@ -23,7 +23,7 @@ internal sealed class SettingsDialog : Window
     private ReleaseUpdate? availableRelease;
     private bool checking,closed;
 
-    public SettingsDialog(UpdateManager updater, Version version, MainWindow mainWindow,Func<IProgress<UpdateCheckProgress>,CancellationToken,Task<ReleaseUpdate?>> checkUpdate,CancellationToken lifetime)
+    public SettingsDialog(UpdateManager updater, Version version, MainWindow mainWindow,Func<IProgress<UpdateCheckProgress>,CancellationToken,Task<ReleaseUpdate?>> checkUpdate,CancellationToken lifetime,bool openAi=false)
     {
         this.updater = updater;
         this.mainWindow = mainWindow;
@@ -41,7 +41,11 @@ internal sealed class SettingsDialog : Window
         Background = Panel;
         Foreground = Ink;
         FontFamily = new("Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI");
-        Content = new ScrollViewer{Content=BuildContent(version),HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled};
+        var tabs=new TabControl{Margin=new Thickness(12,8,12,0)};
+        tabs.Items.Add(new TabItem{Header="常规",Content=BuildContent(version)});
+        tabs.Items.Add(new TabItem{Header="AI 配置",Content=new AiSettingsPage(Close,dialogLifetime.Token)});
+        tabs.SelectedIndex=openAi?1:0;
+        Content = new ScrollViewer{Content=tabs,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled};
         Closed+=(_,_)=>{closed=true;dialogLifetime.Cancel();dialogLifetime.Dispose();};
     }
 

@@ -48,6 +48,8 @@ public sealed partial class MainWindow : Window
     private readonly Dictionary<string,string> previewContents=[];
     private readonly StackPanel peripherals = new() { Spacing = 10 }, clocks = new() { Spacing = 12 }, partitions = new() { Spacing = 10 }, system = new() { Spacing = 10 }, diagnostics = new() { Spacing = 6 };
     private readonly StackPanel tasks = new() { Spacing = 10 };
+    private string clockNotice="";
+    private bool showDisabledClockBranches;
     private readonly Button generateButton = new() { Content = "生成代码" };
     private Button? undoButton,redoButton;
     private readonly Stack<string> undoHistory=new(),redoHistory=new();
@@ -272,6 +274,7 @@ public sealed partial class MainWindow : Window
     private void ShowWorkspace()
     {
         hasProject = true;
+        clockNotice="";showDisabledClockBranches=false;
         pageHost.Content = workspacePage;
         SelectWorkspace(0);
         Title = $"ESP32CubeMX — {project.Name}";
@@ -684,19 +687,144 @@ public sealed partial class MainWindow : Window
     {
         clocks.Children.Clear();
         var chip=ChipCatalog.Get(project.Target);
-        clocks.Children.Add(Heading("时钟树与外设频率"));
-        var frequency=new ComboBox{ItemsSource=chip.CpuFrequenciesMHz,SelectedItem=project.CpuFrequencyMHz,Width=150};
-        var diagram=new ClockDiagram(project){Height=Math.Max(390, 65+54*Math.Min(8,ConfigValidator.EffectivePeripherals(project).Count))};
-        frequency.SelectionChanged+=(_,_)=>{if(frequency.SelectedItem is int mhz && mhz!=project.CpuFrequencyMHz){project.CpuFrequencyMHz=mhz;MarkChanged();DrawPins();DrawPower();Validate();diagram.InvalidateVisual();}};
-        clocks.Children.Add(Labeled("CPU 时钟 (MHz)",frequency));
-        clocks.Children.Add(diagram);
-        clocks.Children.Add(Heading("当前芯片时钟源"));
-        clocks.Children.Add(Sub(string.Join(" · ",HardwareDatabase.Get(project.Target).ClockSources)));
-        clocks.Children.Add(Sub("时钟源来自对应 ESP-IDF SoC 数据。实际 PLL、分频和总线频率由 SDK 与驱动根据配置决定。"));
+        var model=ClockTreeCatalog.Describe(project,showDisabledClockBranches);
+        clocks.Children.Add(Heading("时钟树"));
+        clocks.Children.Add(Sub("选择 CPU 频率、主晶振和 RTC 时钟源；时钟节点的频率与“× / ÷”关系会立即重新计算。外设分支的时钟源可分别选择。"));
+
+        Control ValuePill(string text)=>new Border{Background=Ui.Subtle,BorderBrush=Ui.Edge,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(7),Padding=new Thickness(10,5),Child=new TextBlock{Text=text,FontSize=12,Foreground=Ui.Ink,VerticalAlignment=VerticalAlignment.Center}};
+        var inputs=new StackPanel{Orientation=Orientation.Horizontal,Spacing=18};
+        var frequency=new ComboBox{ItemsSource=chip.CpuFrequenciesMHz,SelectedItem=project.CpuFrequencyMHz,Width=135};
+        frequency.SelectionChanged+=(_,_)=>{if(frequency.SelectedItem is int mhz&&mhz!=project.CpuFrequencyMHz){project.CpuFrequencyMHz=mhz;clockNotice="";MarkChanged();RefreshAll();SetStatus("CPU 时钟已设为 "+mhz+" MHz");}};
+        inputs.Children.Add(Labeled("CPU 频率 (MHz)",frequency));
+        if(model.XtalChoices.Length>1)
+        {
+            var xtalPicker=new ComboBox{ItemsSource=model.XtalChoices.Select(XtalChoiceLabel).ToArray(),SelectedItem=XtalChoiceLabel(model.XtalChoice),Width=145};
+            xtalPicker.SelectionChanged+=(_,_)=>{
+                if(xtalPicker.SelectedIndex<0||xtalPicker.SelectedIndex>=model.XtalChoices.Length)return;
+                string choice=model.XtalChoices[xtalPicker.SelectedIndex];if(choice==model.XtalChoice)return;
+                if(!ClockTreeCatalog.TrySelectXtal(project,choice,out string error)){clockNotice=error;SetStatus(error);DrawClocks();return;}
+                clockNotice="";MarkChanged();RefreshAll();SetStatus("主晶振已切换到 "+XtalChoiceLabel(choice));
+            };
+            inputs.Children.Add(Labeled("主晶振",xtalPicker));
+        }
+        else
+        {
+            string xtalRate=model.Sources.TryGetValue("XTAL",out var xtal)?xtal.Rate:ClockTreeCatalog.FormatFrequency(null);
+            inputs.Children.Add(Labeled("主晶振",ValuePill(xtalRate)));
+        }
+        var rtcChoices=model.RtcChoices;
+        var rtcPicker=new ComboBox{ItemsSource=rtcChoices.Select(RtcChoiceLabel).ToArray(),SelectedIndex=Math.Max(0,Array.IndexOf(rtcChoices,model.RtcChoice)),Width=245};
+        rtcPicker.SelectionChanged+=(_,_)=>{
+            if(rtcPicker.SelectedIndex<0||rtcPicker.SelectedIndex>=rtcChoices.Length)return;
+            string choice=rtcChoices[rtcPicker.SelectedIndex];if(choice==model.RtcChoice)return;
+            if(!ClockTreeCatalog.TrySelectRtc(project,choice,out string error)){clockNotice=error;SetStatus(error);DrawClocks();return;}
+            clockNotice="";MarkChanged();RefreshAll();SetStatus("RTC 时钟源： "+RtcChoiceLabel(choice));
+        };
+        inputs.Children.Add(Labeled("RTC 时钟源",rtcPicker));
+        clocks.Children.Add(inputs);
+        if(clockNotice.Length>0)
+            clocks.Children.Add(new Border{Background=Brush.Parse("#FFF1E4"),BorderBrush=Brush.Parse("#E8C59A"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(7),Padding=new Thickness(10,7),Child=new TextBlock{Text=clockNotice,Foreground=Brush.Parse("#825919"),TextWrapping=TextWrapping.Wrap}});
+
+        var diagram=new ClockDiagram(model){Height=ClockDiagram.SuggestedHeight(model)};
+        clocks.Children.Add(new Border{Background=Brush.Parse("#F7FAFC"),BorderBrush=Ui.Edge,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(8),Padding=new Thickness(4),Child=diagram});
+        var legend=new WrapPanel{Margin=new Thickness(0,0,0,0)};
+        legend.Children.Add(LegendSwatch("时钟源","#A8C7D4"));
+        legend.Children.Add(LegendSwatch("PLL / 分频时钟","#C7B9DF"));
+        legend.Children.Add(LegendSwatch("CPU / 总线 / RTC 输出","#77AFC4"));
+        clocks.Children.Add(legend);
+        clocks.Children.Add(Sub("频率按当前配置和 ESP-IDF 时钟树推导。带 ≈ 的是内部 RC 的近似值；“SDK 自动”选项的最终分频由驱动决定。"));
+
+        clocks.Children.Add(Heading("外设时钟分支"));
+        clocks.Children.Add(Sub("修改即写回当前工程；启用外设后才会出现在分支列表。"));
+        Border Row(Control[] cells,bool header=false,bool disabled=false)
+        {
+            var grid=new Grid{ColumnDefinitions=new("105,215,165,135,*"),ColumnSpacing=10};
+            for(int index=0;index<cells.Length;index++){Grid.SetColumn(cells[index],index);grid.Children.Add(cells[index]);}
+            return new Border{Background=header?Brush.Parse("#E8EDF5"):disabled?Ui.Subtle:Ui.Panel,BorderBrush=Ui.Edge,BorderThickness=new Thickness(0,0,0,1),Padding=new Thickness(10,7),Child=grid};
+        }
+        TextBlock Cell(string text,bool header=false,bool dim=false)=>new(){Text=text,FontSize=header?11.5:12.5,FontWeight=header?FontWeight.SemiBold:FontWeight.Normal,Foreground=dim?Ui.Muted:header?Ui.Muted:Ui.Ink,VerticalAlignment=VerticalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis};
+        var enabledBranches=model.Branches.Where(b=>b.Enabled).ToArray();
+        if(enabledBranches.Length==0)clocks.Children.Add(Sub("尚未启用外设。到“引脚与配置”启用 UART、I²C、SPI、GPTimer 等后，这里会显示其实际时钟来源、目标频率和分频关系。"));
+        else
+        {
+            var branchTable=new StackPanel{Spacing=0};
+            branchTable.Children.Add(Row([Cell("外设实例",true),Cell("时钟源",true),Cell("来源与频率",true),Cell("目标 / 输出",true),Cell("分频关系",true)],true));
+            foreach(var branch in enabledBranches)
+            {
+                string instance=branch.Peripheral.Instance;
+                var instanceCell=Cell(instance);instanceCell.FontWeight=FontWeight.SemiBold;ToolTip.SetTip(instanceCell,instance+" · "+branch.Peripheral.Kind);
+                Control sourceCell;
+                if(branch.Choices.Length==0)
+                {
+                    var text=branch.Peripheral.Kind=="SPI"&&ConfigValidator.Number(branch.Peripheral,"Role",0)==1?"外部 SCLK（从机）":branch.Selected;
+                    sourceCell=Cell(text,false,true);
+                }
+                else
+                {
+                    var choices=new[]{ClockTreeCatalog.Automatic}.Concat(branch.Choices).ToArray();
+                    var picker=new ComboBox{ItemsSource=choices,SelectedItem=branch.Selected,Width=205,FontSize=12};
+                    ToolTip.SetTip(picker,"外设时钟源（"+branch.Peripheral.Kind+"）");
+                    picker.SelectionChanged+=(_,_)=>{
+                        if(picker.SelectedIndex<0||picker.SelectedIndex>=choices.Length)return;
+                        string selected=choices[picker.SelectedIndex];if(selected==branch.Selected)return;
+                        var config=project.Peripherals.FirstOrDefault(p=>p.Instance==instance);
+                        if(config is null){config=new PeripheralConfig{Kind=branch.Peripheral.Kind,Instance=instance};project.Peripherals.Add(config);}
+                        config.ClockSource=selected==ClockTreeCatalog.Automatic?"":selected;
+                        clockNotice="";MarkChanged();DrawPeripherals();DrawClocks();Validate();
+                    };
+                    sourceCell=picker;
+                }
+                string sourceText=branch.SourceHz is double hz?branch.Source+" · "+ClockTreeCatalog.FormatFrequency(hz):branch.Source;
+                branchTable.Children.Add(Row([instanceCell,sourceCell,Cell(sourceText),Cell(branch.Rate),Cell(branch.Divider)]));
+            }
+            clocks.Children.Add(branchTable);
+        }
+        var showDisabled=new CheckBox{Content="显示未启用的外设实例（只读预览）",IsChecked=showDisabledClockBranches,Margin=new Thickness(0,4,0,0)};
+        showDisabled.IsCheckedChanged+=(_,_)=>{bool next=showDisabled.IsChecked==true;if(next==showDisabledClockBranches)return;showDisabledClockBranches=next;DrawClocks();};
+        clocks.Children.Add(showDisabled);
+        if(showDisabledClockBranches)
+        {
+            var disabledBranches=model.Branches.Where(b=>!b.Enabled).ToArray();
+            if(disabledBranches.Length==0)clocks.Children.Add(Sub("所有外设实例都已启用。"));
+            else
+            {
+                var disabledTable=new StackPanel{Spacing=0};
+                disabledTable.Children.Add(Row([Cell("未启用实例",true),Cell("当前选择",true),Cell("默认来源",true),Cell("目标 / 输出",true),Cell("分频关系",true)],true));
+                foreach(var branch in disabledBranches)
+                {
+                    string sourceText=branch.SourceHz is double hz?branch.Source+" · "+ClockTreeCatalog.FormatFrequency(hz):branch.Source;
+                    disabledTable.Children.Add(Row([Cell(branch.Peripheral.Instance,false,true),Cell(branch.Choices.Length==0?(branch.Peripheral.Kind=="SPI"&&ConfigValidator.Number(branch.Peripheral,"Role",0)==1?"外部 SCLK":"—"):branch.Selected,false,true),Cell(sourceText,false,true),Cell(branch.Rate,false,true),Cell(branch.Divider,false,true)],false,true));
+                }
+                clocks.Children.Add(disabledTable);
+            }
+        }
+
         clocks.Children.Add(Heading("外设与 DMA / 中断资源"));
         var hardware=HardwareDatabase.Get(project.Target);
         foreach(var cap in hardware.Caps.Where(c=>c.Key.Contains("INTR_NUM")||c.Key.Contains("GDMA_PAIRS")||c.Key.Contains("GDMA_NUM_GROUPS")||c.Key=="SOC_RMT_CHANNELS_PER_GROUP"||c.Key=="SOC_LEDC_TIMER_NUM"||c.Key=="SOC_TIMER_GROUP_TOTAL_TIMERS").OrderBy(c=>c.Key))
             clocks.Children.Add(Sub($"{cap.Key}  =  {cap.Value}"));
+    }
+
+    private static string XtalChoiceLabel(string choice)=>choice switch
+    {
+        ClockTreeCatalog.Automatic=>"SDK 自动",
+        _ when choice.StartsWith("CONFIG_XTAL_FREQ_",StringComparison.Ordinal)=>choice["CONFIG_XTAL_FREQ_".Length..]+" MHz",
+        _=>choice
+    };
+
+    private static string RtcChoiceLabel(string choice)
+    {
+        if(choice==ClockTreeCatalog.Automatic)return "SDK 自动";
+        string name=choice.StartsWith("CONFIG_RTC_CLK_SRC_",StringComparison.Ordinal)?choice["CONFIG_RTC_CLK_SRC_".Length..]:choice;
+        return name switch
+        {
+            "INT_RC"=>"内部 RC 振荡器",
+            "EXT_CRYS"=>"外部 32.768 kHz 晶振",
+            "EXT_OSC"=>"外部时钟输入",
+            "INT_RC32K"=>"内部 32 kHz RC",
+            "INT_8MD256"=>"内部 8 MHz / 256",
+            _=>name.Replace('_',' ')
+        };
     }
 
     private void DrawPartitions()

@@ -2,7 +2,17 @@
 
 面向 ESP32 的独立可视化配置工具。C# / .NET 10 + Avalonia 构建桌面界面，生成 ESP-IDF C 工程，也可生成 PlatformIO 工程。
 
-## 当前版本 v0.7.0
+开源交付：中文安装、运行与复现说明见本页；验收目标、验证方法和结果见 [目标验收表](docs/目标验收表.md)。
+
+## 当前版本 v0.7.1
+
+- 时钟配置改为可交互的 ESP32 专用时钟树：可选择 CPU 频率、主晶振与 RTC 时钟源，实时显示 PLL、CPU、总线、RTC 的输出频率和倍频/分频关系；各外设分支可选择自己的时钟源，并显示来源频率、目标频率与分频关系。
+- 完善 USB 差分识别：支持更多 D+/D− 网络别名，并通过 USB 连接器的差分引脚和网络拓扑确认主控 USB 专用焊盘；反极性标签不会被误认，AI 与本地规则都会校验 D+/D− 成对配置。
+- AI 辅助识别现在只分析待确认项和未确认外设，允许引用网络与相关器件作为证据；全部无效时带原因自动重试一次，相同建议计为“未变化”。导入/更新预览可展开查看每条未采用建议的具体原因，并会拦截 USB、32 kHz 晶振等专用信号的残缺成对建议。
+- 新增 RS-485 收发器（DI/RO/DE/RE，自动选择 UART RTS 或 GPIO 方向控制并启用半双工）、NTC/电位器等分压 ADC、传感器中断/复位/使能和晶体管控制电路的识别规则。仅有外部上下拉的未知网络会保留待确认并注明依据。
+- SPI 主机在 ESP-IDF 5.5 及以上可选择真实 SPI 时钟源并写入代码；SPI 从机拒绝无效内部时钟源，RTC 时钟源列表排除仅用于启用高风险振荡器的 Kconfig 开关。
+
+## v0.7.0 功能
 
 - 原理图识别增加具体模组订货型号及 Flash/PSRAM 规格，结合网络标签、器件管脚与连接关系识别多路 UART、I²C、SPI、USB、RTC 晶振、模拟选择器、LED 极性、ADC 与数字控制。
 - 在导入/更新预览中可使用已经设置的 AI 服务辅助分析复杂连接。AI 建议经过硬件与工程校验后供确认；成组外设的增量同步保护锁定引脚、手工参数及原理图来源。
@@ -74,7 +84,9 @@
 - 已有能力：10 个 ESP32 目标的 GPIO 资料、12 种芯片物理封装、5 种 WROOM 模组图形、引脚映射与资源检查、外设初始化、Flash 分区、FreeRTOS 任务、Wi-Fi/BLE 基础初始化、附加 Kconfig、代码生成及自动更新。
 - 修复：打开“代码预览”时可能因选择事件冒泡触发刷新重入而导致应用崩溃的问题。
 
-## 本地运行
+## 安装与本地运行
+
+从 [GitHub Releases](https://github.com/MYFSillyBa/esp32cubemx/releases/latest) 或 [Gitee Releases](https://gitee.com/myfsillyb/esp32cubemx/releases/latest) 下载 `ESP32CubeMX-Setup.exe` 并按安装向导完成安装。也可以从源码运行：
 
 1. 安装 .NET 10 SDK。已有 ESP-IDF SDK 时可自动发现；没有时可在新建工程流程中下载安装。只有 PlatformIO 框架不需要本机 ESP-IDF。
 2. 执行以下命令。
@@ -115,6 +127,18 @@ dotnet run --project tests/ESP32CubeMX.Smoke -- artifacts/idf-smoke --idf
 冒烟测试覆盖 SDK 版本解析、目标支持矩阵、按版本生成的依赖与源码差异；`--idf` 会调用真实 ESP-IDF 编译生成的混合外设工程。发布前另用本地已安装的 ESP-IDF 5.2.7、5.5.4 验证生成工程（含 Wi-Fi/BLE）的构建。
 
 更新器检查 GitHub Release 和 Gitee `updates/latest.json`，校验安装包大小和 SHA-256 后安装。发布资产使用固定文件名 `ESP32CubeMX-Setup.exe`，支持 `v主.次.修订` 三段版本。Gitee 更新清单使用 `tag`、`size`、`sha256`、`notes`、`force_update` 字段。
+
+### 可运行验证案例
+
+以下命令在仓库根目录执行；第一个案例只需 .NET 10 SDK，后两个真实编译案例还需要本机已安装受支持的 ESP-IDF。若没有自动检测到 SDK，可把实际 SDK 路径写入 `.espmx` 的 `SdkPath` 后使用。
+
+| 案例 | 运行命令 | 预期结果 |
+|---|---|---|
+| 核心与 v0.7.1 回归 | `dotnet run --project tests/ESP32CubeMX.Smoke -- artifacts/smoke` | 退出码为 0，末行包含 `407 checks passed`；其中可见时钟树、USB 别名/连接器拓扑、AI 去重与拒绝原因、RS-485、NTC ADC 等 `PASS:` 项 |
+| ESP-IDF 混合外设真实编译 | `dotnet run --project tests/ESP32CubeMX.Smoke -- artifacts/idf-smoke --idf` | 退出码为 0，包含 `PASS: ESP-IDF real firmware compile` 与 `407 checks passed` |
+| UART UHCI DMA 真实编译 | `dotnet run --project tests/ESP32CubeMX.Smoke -- artifacts/idf-uart-dma --idf-uart-dma` | 退出码为 0，包含 `PASS: ESP32-S3 generated UART DMA firmware compile` 与 `407 checks passed` |
+
+只复现 v0.7.1 的时钟树逻辑，可在一次冒烟测试的输出中查找 `clock tree` 开头的 `PASS:` 项（例如 `PASS: clock tree reports the current CPU frequency and its divider`）。
 
 ## 数据资料
 

@@ -193,6 +193,7 @@ public static partial class SchematicRecognizer
 
         RecognizeFixedHardware(snapshot,candidate.Target,connected,pinsByNet,pins,proposals,AddPeripheral,AddPin);
         RecognizeMuxControls(candidate.Target,connected,pinsByNet,pins,proposals,AddPeripheral,AddPin);
+        RecognizeRs485(snapshot,connected,pinsByNet,pins,proposals,chip,candidate.Target,usedInstances,warnings,AddPeripheral,AddPin);
         RecognizeUarts(snapshot,controller,connected,pinsByNet,pins,chip,candidate.Target,usedInstances,warnings,AddPeripheral,AddPin);
 
         // I2C buses.
@@ -247,6 +248,7 @@ public static partial class SchematicRecognizer
 
         RecognizeBoardBuses(snapshot,controller,connected,pinsByNet,pins,chip,candidate.Target,usedInstances,warnings,AddPeripheral,AddPin);
         RecognizeExactFunctions(candidate.Target,connected,pins,usedInstances,AddPeripheral,AddPin);
+        RecognizeControlSignals(candidate.Target,connected,pinsByNet,pins,proposals,usedInstances,AddPeripheral,AddPin);
 
         // ADC-capable pins with an explicit analog/net label.
         foreach (ConnectedPin cp in connected.Values.Where(p => !pins.ContainsKey(p.Gpio)))
@@ -312,6 +314,12 @@ public static partial class SchematicRecognizer
                 Evidence=$"网络 {cp.Net} 接到 {controller.Reference}.{cp.Pin.Number}（GPIO{cp.Gpio}）",
                 Detail="连接已核对，用途尚无法从原理图确定；可使用 AI 辅助识别或手工配置。"
             };
+            var externalPull=ExternalPull(cp,pinsByNet);
+            if(externalPull.Up||externalPull.Down)
+            {
+                uncertain.Detail+=cp.Definition.Note.Contains("启动")?" 检测到外部启动采样电阻，建议保留当前硬件电平。":" 检测到外部上下拉电阻，但仅凭电阻无法确定输入或输出方向。";
+                uncertain.Evidence+="；"+(externalPull.Up&&externalPull.Down?"外部上下拉":externalPull.Up?"外部上拉":"外部下拉");
+            }
             pins[cp.Gpio]=uncertain;proposals.Add(uncertain);
         }
 

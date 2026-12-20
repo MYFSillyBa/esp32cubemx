@@ -113,6 +113,7 @@ public static class ConfigValidator
                     CheckNumber(peripheral, "Mode", 0, 0, 3, Error);
                     if(Number(peripheral,"Role",0)==1)
                     {
+                        if(peripheral.ClockSource.Length>0)Error($"{peripheral.Instance} 从机时钟由外部 SCLK 提供，请清空内部时钟源选择。");
                         var miso=project.Pins.FirstOrDefault(p=>p.Function==peripheral.Instance+"_MISO");
                         if(miso is not null&&!chip.Pins.Any(p=>p.Number==miso.Pin&&p.CanOutput))Error($"{peripheral.Instance} 从机 MISO 需要可输出 GPIO。");
                         if(!Has("CS"))Error($"{peripheral.Instance} 从机需要片选引脚。");

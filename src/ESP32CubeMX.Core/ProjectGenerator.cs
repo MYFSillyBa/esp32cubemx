@@ -494,12 +494,13 @@ public static class ProjectGenerator
                     includes.Add("driver/spi_master.h");
                     declarations.AppendLine($"spi_device_handle_t mx_{id};");
                     Add($"ESP_ERROR_CHECK(spi_bus_initialize(SPI{index}_HOST, &{id}_cfg, {(Param(p,"Dma",1)==1?"SPI_DMA_CH_AUTO":"SPI_DMA_DISABLED")}));");
-                    Add($"spi_device_interface_config_t {id}_dev = {{ .clock_speed_hz = {Param(p,"ClockHz",1000000)}, .mode = {Param(p,"Mode",0)}, .spics_io_num = {Pin(p.Instance,"CS")}, .queue_size = {Param(p,"QueueSize",4)} }};");
+                    string spiClock=p.ClockSource.Length>0?$".clock_source = {ClockCatalog.Resolve(project,p,"SPI_CLK_SRC_DEFAULT")}, ":"";
+                    Add($"spi_device_interface_config_t {id}_dev = {{ {spiClock}.clock_speed_hz = {Param(p,"ClockHz",1000000)}, .mode = {Param(p,"Mode",0)}, .spics_io_num = {Pin(p.Instance,"CS")}, .queue_size = {Param(p,"QueueSize",4)} }};");
                     Add($"ESP_ERROR_CHECK(spi_bus_add_device(SPI{index}_HOST, &{id}_dev, &mx_{id}));");
                     foreach(var device in p.Devices)
                     {
                         string dev=id+"_dev_"+device.Name;declarations.AppendLine($"spi_device_handle_t mx_{dev};");
-                        Add($"spi_device_interface_config_t {dev}_cfg = {{ .clock_speed_hz = {device.SpeedHz}, .mode = {device.Mode}, .spics_io_num = {Pin(p.Instance,"CS"+device.ChipSelect)}, .queue_size = {Param(p,"QueueSize",4)} }};");
+                        Add($"spi_device_interface_config_t {dev}_cfg = {{ {spiClock}.clock_speed_hz = {device.SpeedHz}, .mode = {device.Mode}, .spics_io_num = {Pin(p.Instance,"CS"+device.ChipSelect)}, .queue_size = {Param(p,"QueueSize",4)} }};");
                         Add($"ESP_ERROR_CHECK(spi_bus_add_device(SPI{index}_HOST, &{dev}_cfg, &mx_{dev}));");
                     }
                     break;

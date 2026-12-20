@@ -220,6 +220,8 @@ if(args.Length>1&&File.Exists(args[1]))
     Console.WriteLine($"SCHEMATIC total={actual.Proposals.Count(p=>p.IsPin)} selected={actualProject.Pins.Count} package={actualProject.PackageId} flash={actualProject.FlashSizeMb} psram={actualProject.EnablePsram}");
 }
 checks += await SchematicSyncTests.RunAsync(output, fake55);
+checks += await SchematicV071Tests.RunAsync(fake55);
+checks += ClockTreeTests.Run(fake55, projectSdk);
 byte[] payload=Encoding.UTF8.GetBytes("mock installer");string hash=Convert.ToHexString(SHA256.HashData(payload));
 using(var manager=new UpdateManager(new(0,1,0),Path.Combine(output,"update"),new FakeHttp(payload,hash)))
 {

@@ -33,6 +33,7 @@ public static class HardwareDatabase
     public static IReadOnlyDictionary<string, SocHardware> Socs { get; } = Read<Dictionary<string, SocHardware>>("soc.json");
     public static IReadOnlyList<DevicePackage> Packages { get; } = Read<DevicePackage[]>("packages.json");
     public static IReadOnlyList<SiliconVariant> Variants { get; } = Read<SiliconVariant[]>("variants.json");
+    public static IReadOnlyDictionary<string,ClockTreeMetadata> ClockTrees { get; }=Read<Dictionary<string,ClockTreeMetadata>>("clock-trees.json");
     public static SocHardware Get(string target) => Socs.TryGetValue(target, out var soc)
         ? soc : throw new ArgumentException($"未知芯片 {target}。");
 

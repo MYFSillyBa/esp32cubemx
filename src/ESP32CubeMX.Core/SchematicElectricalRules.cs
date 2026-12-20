@@ -44,9 +44,37 @@ public static partial class SchematicRecognizer
     private static bool IsUsbConnector(SchematicComponent component)=>
         Regex.IsMatch(ComponentText(component),@"USB|TYPE[\s-]*C|TYPE[\s-]*A|TYPE[\s-]*B",RegexOptions.IgnoreCase)&&
         (component.Reference.StartsWith("USB",StringComparison.OrdinalIgnoreCase)||Regex.IsMatch(ComponentText(component),@"CONNECTOR|连接器|TYPE[\s-]*[CAB]|插座",RegexOptions.IgnoreCase));
-    private static bool UsbRole(string name,bool plus)=>plus?
-        Regex.IsMatch(name.Trim().ToUpperInvariant(),@"^(DP\d*|D\+\d*|DPLUS\d*|USB[_-]?DP\d*)$"):
-        Regex.IsMatch(name.Trim().ToUpperInvariant(),@"^(DN\d*|DM\d*|D-\d*|DMINUS\d*|USB[_-]?(?:DM|DN)\d*)$");
+    internal static bool UsbRole(string name,bool plus)
+    {
+        // Preserve polarity signs, including the common UD+/UD- and USB_D_P/USB_D_N spellings.
+        string text=name.Trim().ToUpperInvariant().Replace('−','-').Replace('–','-').Replace('＋','+');
+        text=Regex.Replace(text,@"(?:[_\s-](?:MCU|CPU|CONN|CONNECTOR|IN|OUT|PHY|ESD|HOST|DEVICE))+$","");
+        string role=plus?@"(?:DP|D\+|DPLUS|D_P|D_POS|DPOS|P)":@"(?:DN|DM|D-|DMINUS|D_N|D_M|D_NEG|DNEG|N)";
+        // P/N alone is accepted only with an explicit USB prefix.
+        string plain=plus?@"(?:DP|D\+|DPLUS|D_P|D_POS|DPOS)":@"(?:DN|DM|D-|DMINUS|D_N|D_M|D_NEG|DNEG)";
+        return Regex.IsMatch(text,$@"^(?:(?:USB(?:2(?:\.0)?|FS|OTG)?|USBD|UD|U)[_\s-]*{role}|{plain})\d*$")||
+               Regex.IsMatch(text,$@"^(?:USB[_\s-]*)?UD{(plus?@"\+":"-")}\d*$");
+    }
+
+    internal static bool UsbPairEvidence(SchematicSnapshot snapshot,string positive,string negative,out string evidence,out SchematicComponent? connector)
+    {
+        evidence="";connector=null;
+        if(string.IsNullOrWhiteSpace(positive)||string.IsNullOrWhiteSpace(negative)||positive==negative)return false;
+        // A label explicitly declaring the opposite polarity must never override the physical pad.
+        if(UsbRole(positive,false)||UsbRole(negative,true))return false;
+        var nets=snapshot.Components.SelectMany(c=>c.Pins.Where(p=>!string.IsNullOrWhiteSpace(p.Net)).Select(p=>(Component:c,Pin:p)))
+            .GroupBy(x=>x.Pin.Net!,StringComparer.Ordinal).ToDictionary(g=>g.Key,g=>g.ToList(),StringComparer.Ordinal);
+        var plus=Trace(positive,nets).Where(e=>UsbRole(e.Pin.Name,true)).ToArray();
+        var minus=Trace(negative,nets).Where(e=>UsbRole(e.Pin.Name,false)).ToArray();
+        var pair=plus.SelectMany(p=>minus.Where(m=>m.Component.Reference==p.Component.Reference&&IsUsbConnector(p.Component)).Select(m=>(Plus:p,Minus:m))).FirstOrDefault();
+        if(pair.Plus is not null)
+        {
+            connector=pair.Plus.Component;evidence=$"{pair.Plus.Path}；{pair.Minus.Path}，对应 USB 专用差分引脚";return true;
+        }
+        if(!UsbRole(positive,true)||!UsbRole(negative,false))return false;
+        evidence=$"芯片固定 USB 焊盘连接明确的差分网络 {positive} / {negative}";
+        return true;
+    }
     private static bool IsMux(SchematicComponent component)=>Regex.IsMatch(ComponentText(component),@"(?:74[A-Z]*|CD|HEF|HCF|)[\s-]*40(?:51|52|53|67)(?!\d)",RegexOptions.IgnoreCase);
     private static bool MuxControl(string name)=>Regex.IsMatch(Normalize(name),@"^(?:S[0-3]|A[0-3]|A|B|C|D|E|EN|ENABLE|INH|INHIBIT)$");
     private static bool MuxEnable(string name)=>Normalize(name) is "E" or "EN" or "ENABLE" or "INH" or "INHIBIT";
@@ -67,14 +95,9 @@ public static partial class SchematicRecognizer
             }
         }
         if(DedicatedPinFunctions.UsbPair(target) is not { } usb||!connected.TryGetValue(usb.Positive,out var dp)||!connected.TryGetValue(usb.Negative,out var dm))return;
-        var plus=Trace(dp.Net,nets).Where(e=>IsUsbConnector(e.Component)&&UsbRole(e.Pin.Name,true)).ToArray();
-        var minus=Trace(dm.Net,nets).Where(e=>IsUsbConnector(e.Component)&&UsbRole(e.Pin.Name,false)).ToArray();
-        var pair=plus.SelectMany(p=>minus.Where(m=>m.Component.Reference==p.Component.Reference).Select(m=>(Plus:p,Minus:m))).FirstOrDefault();
-        bool connector=pair.Plus is not null;
-        if(!connector&&!(UsbRole(dp.Net,true)&&UsbRole(dm.Net,false)))return;
+        if(!UsbPairEvidence(snapshot,dp.Net,dm.Net,out string usbEvidence,out var connector))return;
         if(!dp.Definition.Functions.Contains(DedicatedPinFunctions.UsbPlus)||!dm.Definition.Functions.Contains(DedicatedPinFunctions.UsbMinus))return;
-        string usbEvidence=connector?$"{pair.Plus!.Path}；{pair.Minus!.Path}，对应 USB 专用差分引脚":$"芯片固定 USB 焊盘连接网络 {dp.Net} / {dm.Net}";
-        string context=dp.Net+" "+dm.Net+" "+(connector?ComponentText(pair.Plus!.Component):"");
+        string context=dp.Net+" "+dm.Net+" "+(connector is not null?ComponentText(connector):"");
         bool host=Regex.IsMatch(context,@"USB[_\s-]?HOST|OTG[_\s-]?HOST",RegexOptions.IgnoreCase);
         bool cdc=Regex.IsMatch(context,@"USB[_\s-]?(?:CDC|DEVICE)|OTG[_\s-]?DEVICE",RegexOptions.IgnoreCase);
         string kind=host&&PeripheralCatalog.Names(target,"USB").Length>0?"USB":

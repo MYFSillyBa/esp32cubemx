@@ -7,7 +7,19 @@ try
         foreach(var chip in ChipCatalog.All) Console.WriteLine($"{chip.Target}\t{chip.Name}\t{chip.Pins.Count} GPIO\t{chip.Description}");
         return 0;
     }
-    if(args.Length<2){Console.WriteLine("ESP32CubeMX CLI\nchips | validate <project.espmx> | generate <project.espmx> <directory> | pinout <project.espmx> <csv>");return 2;}
+    if(args.Length<2){Console.WriteLine("ESP32CubeMX CLI\nchips | validate <project.espmx> | generate <project.espmx> <directory> | pinout <project.espmx> <csv> | build <directory> | static-check <directory> <cppcheck|clang-tidy> [executable]");return 2;}
+    if(args[0]=="build"&&args.Length==2)
+    {
+        var report=await FirmwareVerification.BuildAsync(args[1],Console.WriteLine);
+        Console.WriteLine(report.Succeeded?"Build succeeded. "+report.Artifact:"Build failed. "+report.LogPath);
+        return report.Succeeded?0:1;
+    }
+    if(args[0]=="static-check"&&args.Length is 3 or 4)
+    {
+        var report=await FirmwareVerification.AnalyzeAsync(args[1],args[2],args.Length==4?args[3]:null,Console.WriteLine);
+        foreach(var diagnostic in report.Diagnostics)Console.WriteLine($"{diagnostic.Severity}: {diagnostic.File}:{diagnostic.Line} {diagnostic.Message}");
+        Console.WriteLine(report.Message);return report.Completed?(report.ExitCode==0?0:1):2;
+    }
     var project=ProjectStore.Load(args[1]);
     var diagnostics=ConfigValidator.Validate(project);
     foreach(var diagnostic in diagnostics)Console.WriteLine($"{diagnostic.Severity}: {diagnostic.Message}");

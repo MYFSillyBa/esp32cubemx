@@ -4,7 +4,23 @@
 
 开源交付：中文安装、运行与复现说明见本页；验收目标、验证方法和结果见 [目标验收表](docs/目标验收表.md)。
 
-## 当前版本 v0.7.1
+## 当前版本 v1.0.0
+
+在配置工作区新增 **开发与验证**，将原理图识别、设备配置、工程生成及验证连接起来。
+
+- **器件手册**：导入可搜索 PDF、TXT、Markdown、CSV，保留文档 SHA-256、页码和原文。使用本地检索及已配置 AI 提取候选参数，可人工确认，扫描版手册需先进行 OCR。
+- **BSP 与业务**：从已识别引脚及外设自动推导 LED、按键、ADC、74HC4051、I²C、SPI、UART 板级设备；支持编辑驱动和生成周期业务动作，生成代码包含主程序调用及用户代码区块。
+- **编译与静态检查**：调用本机官方 ESP-IDF 构建，记录错误位置、编译日志及产物；支持安装后的 Cppcheck 和 clang-tidy，使用编译数据库检查 C 源码。
+- **硬件在环**：启用测试固件后可指定串口烧录，核对工程身份，执行通信、GPIO 回环、ADC 范围、I²C NACK 恢复、RTOS 采样、复位原因及可选复位恢复，导出结构化结果。
+- **迁移**：支持 ESP32 系列间外设与引脚迁移；提供 STM32F407VG LQFP100 的 GPIO、UART、I²C、SPI、ADC、PWM 一组 HAL 适配，生成 CMake 工程及迁移报告，显示待处理项目。
+- **时序与可靠性**：提供固定优先级周期任务响应时间估算、运行时任务时序记录、波形 CSV 的频率和抖动分析以及故障恢复 CSV 的达标统计。物理总线干扰、硬实时性能和电磁兼容验证需接入实际板卡与仪器。
+- 配置 AI 可检索关联手册、配置板级设备及业务动作、分析周期任务、调用实际编译与静态检查。复杂器件和业务逻辑仍需要用户确认数据手册及应用需求。
+
+### 使用方式
+
+导入原理图或新建工程后，进入“开发与验证”。依次选择器件手册、BSP 与业务、编译与静态检查。要开展测试，先在硬件在环页面启用测试代理并确认 UART 与测试引脚，然后重新生成编译，再选择目标板串口烧录。STM32 迁移需安装 ARM GCC/CMake/Ninja 并提供官方 STM32CubeF4 固件包。
+
+## v0.7.1 功能
 
 - 时钟配置改为可交互的 ESP32 专用时钟树：可选择 CPU 频率、主晶振与 RTC 时钟源，实时显示 PLL、CPU、总线、RTC 的输出频率和倍频/分频关系；各外设分支可选择自己的时钟源，并显示来源频率、目标频率与分频关系。
 - 完善 USB 差分识别：支持更多 D+/D− 网络别名，并通过 USB 连接器的差分引脚和网络拓扑确认主控 USB 专用焊盘；反极性标签不会被误认，AI 与本地规则都会校验 D+/D− 成对配置。
@@ -134,7 +150,8 @@ dotnet run --project tests/ESP32CubeMX.Smoke -- artifacts/idf-smoke --idf
 
 | 案例 | 运行命令 | 预期结果 |
 |---|---|---|
-| 核心与 v0.7.1 回归 | `dotnet run --project tests/ESP32CubeMX.Smoke -- artifacts/smoke` | 退出码为 0，末行包含 `407 checks passed`；其中可见时钟树、USB 别名/连接器拓扑、AI 去重与拒绝原因、RS-485、NTC ADC 等 `PASS:` 项 |
+| 核心与工程验证回归 | `dotnet run --project tests/ESP32CubeMX.Smoke -- artifacts/smoke` | 检查既有功能以及 PDF、BSP、在环协议模拟、时序、波形和迁移 |
+| BSP 与在环固件实际编译 | `dotnet run --project tests/ESP32CubeMX.Smoke -- artifacts/smoke-idf --engineering-idf` | 使用本机 ESP-IDF 完成新功能测试固件构建 |
 | ESP-IDF 混合外设真实编译 | `dotnet run --project tests/ESP32CubeMX.Smoke -- artifacts/idf-smoke --idf` | 退出码为 0，包含 `PASS: ESP-IDF real firmware compile` 与 `407 checks passed` |
 | UART UHCI DMA 真实编译 | `dotnet run --project tests/ESP32CubeMX.Smoke -- artifacts/idf-uart-dma --idf-uart-dma` | 退出码为 0，包含 `PASS: ESP32-S3 generated UART DMA firmware compile` 与 `407 checks passed` |
 

@@ -31,6 +31,10 @@ public sealed class ProjectConfig
     public WatchdogConfig Watchdog { get; set; } = new();
     public Dictionary<string, string> Kconfig { get; set; } = [];
     public SchematicSyncState? SchematicSync { get; set; }
+    public List<DatasheetReference> Datasheets { get; set; } = [];
+    public List<BoardDeviceConfig> BoardDevices { get; set; } = [];
+    public List<ApplicationAction> ApplicationActions { get; set; } = [];
+    public VerificationConfig Verification { get; set; } = new();
 }
 
 public sealed class PinAssignment
@@ -82,6 +86,11 @@ public sealed class TaskConfig
     public int Priority { get; set; } = 5;
     public int StackSize { get; set; } = 4096;
     public int Core { get; set; } = -1;
+    public int PeriodMs { get; set; }
+    public int DeadlineMs { get; set; }
+    public int WorstExecutionUs { get; set; }
+    public int BlockingUs { get; set; }
+    public int ReleaseJitterUs { get; set; }
 }
 
 public sealed class RtosObjectConfig

@@ -163,7 +163,7 @@ public sealed partial class MainWindow : Window
         Grid.SetColumn(generateButton,1);toolbar.Children.Add(generateButton);
         view.Children.Add(new Border{Background=Panel,Padding=new Thickness(12,8),BorderBrush=Edge,BorderThickness=new Thickness(0,0,0,1),Child=toolbar});
 
-        var navigation=new Grid{ColumnDefinitions=new("*,*,*,*,*,*"),ColumnSpacing=7,Margin=new Thickness(10,8,10,8)};
+        var navigation=new Grid{ColumnDefinitions=new("*,*,*,*,*,*,*"),ColumnSpacing=7,Margin=new Thickness(10,8,10,8)};
         void AddPage(string title,Control page,bool violet,string tip)
         {
             int index=workspaceNavigation.Count;
@@ -189,6 +189,7 @@ public sealed partial class MainWindow : Window
         AddPage("工具",toolTabs,true,"引脚总览、配置检查、芯片数据库、DMA 与中断");
         AddPage("电源配置",PageCard(powerSettings),false,"低功耗与唤醒设置");
         AddPage("组件管理",PageCard(componentSettings),true,"组件库和中间件依赖");
+        AddPage("开发与验证",BuildEngineeringWorkspace(),true,"器件手册、板级驱动、编译、硬件在环、迁移和实时性分析");
         Grid.SetRow(navigation,1);view.Children.Add(navigation);
         workspaceBody.Margin=new Thickness(8,0,8,5);Grid.SetRow(workspaceBody,2);view.Children.Add(workspaceBody);
         SelectWorkspace(0);
@@ -210,6 +211,7 @@ public sealed partial class MainWindow : Window
         if(index==2&&managerTabs.SelectedIndex==2)RefreshPreview();
         if(index==3&&toolTabs.SelectedIndex==3)DrawResources();
         if(index==4)DrawPower();
+        if(index==6)DrawEngineeringPage();
     }
 
     private void ShowWelcome()

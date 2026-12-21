@@ -236,6 +236,7 @@ public static class ProjectGenerator
         if(peripherals.Any(p=>p.Kind=="USBDevice"))components.TryAdd("espressif/esp_tinyusb","^2.0.0");
         if(profile.IsSixOrNewer&&peripherals.Any(p=>p.Kind=="USB"))components.TryAdd("espressif/usb","^1.7.0");
         if(components.Count>0)files["components/esp32mx_config/idf_component.yml"]="dependencies:\n"+string.Join('\n',components.OrderBy(c=>c.Key).Select(c=>$"  {c.Key}: \"{c.Value}\""))+"\n";
+        AddEngineeringFiles(project,files);
         foreach(string path in files.Keys.ToArray())
         {
             string purpose=path switch
@@ -250,12 +251,50 @@ public static class ProjectGenerator
                 "partitions.csv"=>"Flash partition layout / Flash 分区布局",
                 "platformio.ini"=>"PlatformIO project configuration / PlatformIO 工程配置",
                 "components/esp32mx_config/idf_component.yml"=>"Managed component dependencies / 组件依赖",
+                "components/esp32mx_config/esp32mx_board.c" or "components/esp32mx_config/include/esp32mx_board.h"=>"Board support and device drivers / 板级驱动接口",
+                "components/esp32mx_config/esp32mx_app.c"=>"Generated periodic business functions / 自动生成业务功能",
+                "components/esp32mx_config/esp32mx_hil.c"=>"Opt-in hardware test agent / 可选在环测试代理",
+                "components/esp32mx_config/esp32mx_timing.c" or "components/esp32mx_config/include/esp32mx_timing.h"=>"RTOS timing measurements / RTOS 时序测量",
                 _=>"Project build configuration / 工程构建配置"
             };
             files[path]=FileHeader(path,purpose)+files[path];
         }
         files["configuration-report.md"]=ConfigurationReport.Render(project);
         return files;
+    }
+
+    private static void AddEngineeringFiles(ProjectConfig project,Dictionary<string,string> files)
+    {
+        const string component="components/esp32mx_config/",cmake=component+"CMakeLists.txt";
+        List<string> sources=[];List<string> entry=[];List<string> prototypes=[];
+        if(project.BoardDevices.Count>0)
+        {
+            var (header,source)=BoardSupport.Render(project);
+            files[component+"include/esp32mx_board.h"]=header;files[component+"esp32mx_board.c"]=source;sources.Add("esp32mx_board.c");
+        }
+        if(project.ApplicationActions.Count>0)
+        {
+            files[component+"esp32mx_app.c"]=BoardSupport.RenderApplication(project);sources.Add("esp32mx_app.c");
+            entry.Add("ESP_ERROR_CHECK(esp32mx_application_start());");prototypes.Add("esp_err_t esp32mx_application_start(void);");
+        }
+        if(project.Tasks.Any(t=>t.PeriodMs>0))
+        {
+            var (header,source)=RtosTiming.Render(project);files[component+"include/esp32mx_timing.h"]=header;files[component+"esp32mx_timing.c"]=source;sources.Add("esp32mx_timing.c");
+        }
+        if(project.Verification.EnableTargetAgent)
+        {
+            files[component+"esp32mx_hil.c"]=HardwareVerification.RenderAgent(project);sources.Add("esp32mx_hil.c");
+            entry.Add("ESP_ERROR_CHECK(esp32mx_target_test_start());");prototypes.Add("esp_err_t esp32mx_target_test_start(void);");
+        }
+        if(sources.Count>0)
+        {
+            files[cmake]=files[cmake].Replace("SRCS \"esp32mx.c\"","SRCS \"esp32mx.c\" "+string.Join(' ',sources.Select(s=>"\""+s+"\"")));
+            if(project.ApplicationActions.Count>0||project.Tasks.Any(t=>t.PeriodMs>0))files[cmake]=files[cmake].Replace(" REQUIRES "," REQUIRES esp_timer ");
+        }
+        if(entry.Count>0)
+        {
+            files["main/main.c"]=files["main/main.c"].Replace("#include \"esp32mx.h\"","#include \"esp32mx.h\"\n#include \"esp_err.h\"\n"+string.Join('\n',prototypes)).Replace("    esp32mx_init();","    esp32mx_init();\n    "+string.Join("\n    ",entry));
+        }
     }
 
     private static string RenderHeader(ProjectConfig project,IReadOnlyList<PeripheralConfig> peripherals)
@@ -588,9 +627,15 @@ public static class ProjectGenerator
         if (project.EnableBluetooth)
             SystemConfiguration.RenderBluetooth(project,profile,includes,declarations,Add);
         SystemConfiguration.RenderRtos(project,includes,declarations,Add);
+        int timingIndex=0;
         foreach (var task in project.Tasks)
         {
-            declarations.AppendLine($"__attribute__((weak)) void mx_task_{task.Name}(void *arg) {{ (void)arg; for (;;) vTaskDelay(pdMS_TO_TICKS(1000)); }}");
+            if(task.PeriodMs>0)
+            {
+                includes.Add("esp32mx_timing.h");includes.Add("esp_timer.h");
+                declarations.AppendLine(RtosTiming.RenderTask(task,timingIndex++));
+            }
+            else declarations.AppendLine($"__attribute__((weak)) void mx_task_{task.Name}(void *arg) {{ (void)arg; for (;;) vTaskDelay(pdMS_TO_TICKS(1000)); }}");
             Add($"ESP_ERROR_CHECK(xTaskCreatePinnedToCore(mx_task_{task.Name}, \"{task.Name}\", {task.StackSize}, NULL, {task.Priority}, NULL, {(task.Core < 0 ? "tskNO_AFFINITY" : task.Core.ToString())}) == pdPASS ? ESP_OK : ESP_FAIL);");
         }
         return string.Join('\n', includes.Select(header => "#include \"" + header + "\"")) + "\n\n/* USER CODE BEGIN Includes / 用户头文件 */\n/* USER CODE END Includes */\n\n" +

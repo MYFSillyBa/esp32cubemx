@@ -17,6 +17,7 @@ public sealed partial class MainWindow
         try
         {
             await StopAiAsync();
+            await StopEngineeringAsync();
             if(!IsDirty)return true;
             var decision=await AskSaveAsync(operation);
             return decision switch

@@ -222,6 +222,7 @@ if(args.Length>1&&File.Exists(args[1]))
 checks += await SchematicSyncTests.RunAsync(output, fake55);
 checks += await SchematicV071Tests.RunAsync(fake55);
 checks += ClockTreeTests.Run(fake55, projectSdk);
+checks += await EngineeringTests.RunAsync(output,args.Contains("--engineering-idf")?projectSdk:fake55,args.Contains("--engineering-idf"));
 byte[] payload=Encoding.UTF8.GetBytes("mock installer");string hash=Convert.ToHexString(SHA256.HashData(payload));
 using(var manager=new UpdateManager(new(0,1,0),Path.Combine(output,"update"),new FakeHttp(payload,hash)))
 {
@@ -291,7 +292,7 @@ sealed class FakeAiProvider(string sdkPath):HttpMessageHandler
     {
         using var doc=JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
         var messages=doc.RootElement.GetProperty("messages");
-        ValidMessages&=messages[0].GetProperty("role").GetString()=="system"&&doc.RootElement.GetProperty("tools").GetArrayLength()==6;
+        ValidMessages&=messages[0].GetProperty("role").GetString()=="system"&&doc.RootElement.GetProperty("tools").GetArrayLength()==8;
         round++;
         if(round>1)
         {

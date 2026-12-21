@@ -21,6 +21,8 @@ public static class AiProjectTools
                 "get_catalog"=>Catalog(args),
                 "get_project"=>current is null?new(true,"尚未打开工程。",new{hasProject=false}):new(true,"当前工程配置。",Describe(current)),
                 "inspect_hardware"=>Inspect(args,current),
+                "search_datasheet"=>current is null?new(false,"请先打开工程。"):SearchManual(args,current),
+                "analyze_timing"=>current is null?new(false,"请先打开工程。"):new(true,"任务时序分析完成。",RtosTiming.Analyze(current)),
                 "create_project"=>Create(args),
                 "apply_configuration"=>current is null?new(false,"请先创建或打开工程。\n") : Apply(args,current),
                 _=>new(false,$"不支持工具 {name}。")
@@ -30,6 +32,14 @@ public static class AiProjectTools
         {
             return new(false,error.Message);
         }
+    }
+
+    private static AiProjectResult SearchManual(JsonObject args,ProjectConfig project)
+    {
+        Keys(args,["query","part"]);string query=RequiredText(args,"query");string? part=Text(args,"part");
+        var excerpts=project.Datasheets.Where(d=>part is null||d.Part.Contains(part,StringComparison.OrdinalIgnoreCase))
+            .SelectMany(d=>DatasheetLibrary.Search(d,query,limit:6)).OrderByDescending(e=>e.Score).Take(12).ToArray();
+        return new(true,"手册检索完成。",excerpts);
     }
 
     private static string? Text(JsonObject obj,string key)=>obj[key]?.GetValue<string>();
@@ -149,7 +159,7 @@ public static class AiProjectTools
 
     private static AiProjectResult Apply(JsonObject args,ProjectConfig current)
     {
-        Keys(args,["options","pins","peripherals","power","wireless","watchdog","partitions","tasks","rtosObjects","components","kconfig","removeKconfig","autoReassign"]);
+        Keys(args,["options","pins","peripherals","power","wireless","watchdog","partitions","tasks","rtosObjects","components","boardDevices","applicationActions","kconfig","removeKconfig","autoReassign"]);
         var next=JsonSerializer.Deserialize<ProjectConfig>(JsonSerializer.Serialize(current,ProjectStore.Json),ProjectStore.Json)!;
         if(args["options"] is JsonNode options)next=Merge(next,Patch(options),AiToolCatalog.OptionNames);
         if(args["power"] is JsonNode power)next.Power=Merge(next.Power,Patch(power));
@@ -163,6 +173,8 @@ public static class AiProjectTools
         if(args["tasks"] is JsonNode tasks)next.Tasks=ReadList<TaskConfig>(tasks);
         if(args["rtosObjects"] is JsonNode rtos)next.RtosObjects=ReadList<RtosObjectConfig>(rtos);
         if(args["components"] is JsonNode components)next.Components=ReadList<ComponentDependency>(components);
+        if(args["boardDevices"] is JsonNode boardDevices)next.BoardDevices=ReadList<BoardDeviceConfig>(boardDevices);
+        if(args["applicationActions"] is JsonNode applicationActions)next.ApplicationActions=ReadList<ApplicationAction>(applicationActions);
         if(args["kconfig"] is JsonNode kconfig)foreach(var pair in Patch(kconfig))
         {
             string value=pair.Value?.GetValue<string>()??throw new ArgumentException("Kconfig 值不能为空。");

@@ -72,6 +72,7 @@ public sealed partial class MainWindow
         else if(args["tasks"] is not null||args["rtosObjects"] is not null)NavigateAiPage("rtos");
         else if(args["partitions"] is not null)NavigateAiPage("partitions");
         else if(args["components"] is not null)NavigateAiPage("components");
+        else if(args["boardDevices"] is not null||args["applicationActions"] is not null){engineeringTabs.SelectedIndex=1;NavigateAiPage("engineering");}
         else if(args["kconfig"] is not null||args["removeKconfig"] is not null)NavigateAiPage("sdk");
         else if(args["options"]?["cpuFrequencyMHz"] is not null)NavigateAiPage("clock");
         else if(args["options"] is not null)NavigateAiPage("project");
@@ -107,6 +108,14 @@ public sealed partial class MainWindow
                 if(ConfigValidator.Validate(project).Any(d=>d.Severity=="错误"))return new(false,"配置检查存在错误，无法生成代码。",ConfigValidator.Validate(project));
                 await Generate();
                 return generatedDirectory is not null&&File.Exists(Path.Combine(generatedDirectory,"project.espmx"))?new(true,"工程代码已生成。",new{directory=generatedDirectory}):new(false,"已取消生成工程。");
+            case "build":
+                engineeringTabs.SelectedIndex=2;NavigateAiPage("engineering");
+                var build=await BuildEngineeringAsync(token);
+                return new(build?.Succeeded==true,build?.Succeeded==true?"编译成功。":"编译未成功。",build);
+            case "staticCheck":
+                engineeringTabs.SelectedIndex=2;NavigateAiPage("engineering");
+                var analysis=await StaticEngineeringAsync(token);
+                return new(analysis.Completed,analysis.Message,analysis);
             case "save":
                 await SaveProjectAsync();
                 return projectFile is not null&&!dirty&&File.Exists(projectFile)?new(true,"工程已保存。",new{path=projectFile}):new(false,"已取消保存工程。");
@@ -147,6 +156,7 @@ public sealed partial class MainWindow
             case "dma":toolTabs.SelectedIndex=3;SelectWorkspace(3);break;
             case "power":SelectWorkspace(4);break;
             case "components":SelectWorkspace(5);break;
+            case "engineering":SelectWorkspace(6);break;
             default:return false;
         }
         return true;

@@ -30,6 +30,7 @@ public static class SchematicSyncPlanner
         List<SchematicProposal> chosen=valid.Where(p=>selected.Contains(p.Id)||groups.Contains(GroupOf(p))).Select(Clone).ToList();
         ApplySelected(project, chosen);
         project.SchematicSync = CreateSyncState(recognition, chosen);
+        project.BoardDevices=BoardSupport.Infer(project,recognition.Snapshot).ToList();
         return project;
     }
 
@@ -415,6 +416,8 @@ public static class SchematicSyncPlanner
             LastSyncedAt = DateTimeOffset.UtcNow.ToString("O"),
             Baseline = baseline.OrderBy(p => p.Category == "pin" ? 0 : 1).ThenBy(p => p.Pin).ThenBy(p => p.Instance, StringComparer.Ordinal).ToList()
         };
+        next.BoardDevices.RemoveAll(d=>d.AutoDiscovered);
+        next.BoardDevices.AddRange(BoardSupport.Infer(next,snapshot).Where(d=>next.BoardDevices.All(old=>old.Name!=d.Name)));
         return next;
     }
 

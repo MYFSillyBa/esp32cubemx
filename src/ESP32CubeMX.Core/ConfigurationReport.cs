@@ -22,6 +22,16 @@ public static class ConfigurationReport
             text.AppendLine($"| {p.Instance} | {PeripheralCatalog.Definitions.GetValueOrDefault(p.Kind)?.Mode??p.Kind} | {Cell(string.Join(", ",p.Parameters.Select(k=>$"{k.Key}={k.Value}")))}{(p.ClockSource.Length>0?" Clock="+p.ClockSource:"")} |");
         text.AppendLine("\n## DMA 与中断需求\n\n| 外设 | DMA | 中断 | 缓冲 |\n|---|---|---|---|");
         foreach(var entry in ResourceAllocation.Describe(project))text.AppendLine($"| {entry.Instance} | {entry.Dma} | {entry.Interrupt} | {entry.Detail} |");
+        text.AppendLine("\n## 板级驱动、手册与业务动作\n");
+        foreach(var device in project.BoardDevices)text.AppendLine($"- {device.Name} · {device.Kind} · {device.Model} · {device.BusInstance} · {Cell(string.Join(", ",device.Pins.Select(p=>p.Key+"="+p.Value)))} · {Cell(device.Evidence)}");
+        foreach(var action in project.ApplicationActions)text.AppendLine($"- {action.Name} · {action.Kind} · {action.Device} · {action.PeriodMs} ms");
+        foreach(var document in project.Datasheets)
+        {
+            text.AppendLine($"- {Cell(document.Part)} · {Cell(document.DocumentName)} · SHA-256 {document.Sha256}");
+            foreach(var fact in document.Facts.Where(f=>f.Verified))text.AppendLine($"  - {Cell(fact.Name)} = {Cell(fact.Value)}（第 {fact.Page} 页）");
+        }
+        text.AppendLine("\n## RTOS 时序估算\n");
+        foreach(var task in RtosTiming.Analyze(project))text.AppendLine($"- {task.Name} · {task.State} · 响应 {task.ResponseUs?.ToString()??"待测"} μs · 截止 {task.DeadlineUs} μs");
         text.AppendLine("\n## 配置检查\n");
         foreach(var d in ConfigValidator.Validate(project))text.AppendLine($"- {d.Severity} · {d.Category}：{d.Message} {d.Suggestion}");
         text.AppendLine("\n## 数据来源\n");

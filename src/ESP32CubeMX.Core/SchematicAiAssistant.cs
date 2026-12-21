@@ -56,7 +56,8 @@ public static class SchematicAiAssistant
             existingPeripherals=recognition.Proposals.Where(p=>p.IsPeripheral).Select(p=>new{p.Instance,p.Kind,confidence=p.Confidence.ToString(),p.Parameters,p.Evidence}),
             peripherals=PeripheralCatalog.Instances(controller.Target).Where(p=>PeripheralCatalog.Definitions.ContainsKey(p.Key))
                 .Select(p=>new{kind=p.Key,instances=PeripheralCatalog.Names(controller.Target,p.Key).Where(instances.Contains).ToArray(),parameters=PeripheralCatalog.Definitions[p.Key].Parameters}).Where(p=>p.instances.Length>0),
-            components=recognition.Snapshot.Components.Where(c=>components.Contains(c.Reference)).Select(c=>new{c.Reference,c.Name,c.DeviceName,c.Value,description=c.Attributes.GetValueOrDefault("Description",""),pins=c.Pins.Take(300)})
+            components=recognition.Snapshot.Components.Where(c=>components.Contains(c.Reference)).Select(c=>new{c.Reference,c.Name,c.DeviceName,c.Value,description=c.Attributes.GetValueOrDefault("Description",""),pins=c.Pins.Take(300)}),
+            datasheetEvidence=DatasheetLibrary.FindRelevant(recognition.Snapshot.Components.Where(c=>components.Contains(c.Reference)).SelectMany(c=>new[]{c.Name,c.DeviceName,c.Attributes.GetValueOrDefault("Manufacturer Part","")}),"pin input output register timing clock interface")
         };
         var messages=new List<JsonObject>{new(){{"role","system"},{"content",Prompt}},new(){{"role","user"},{"content",JsonSerializer.Serialize(data)}}};
         using var api=new AiApiClient(settings,handler);

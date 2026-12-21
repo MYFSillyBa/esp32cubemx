@@ -21,10 +21,10 @@ Var UpdatePid
 Var CreateDesktopLink
 Var DesktopLinkCheckbox
 !ifndef PRODUCT_VERSION
-!define PRODUCT_VERSION "1.0.0"
+!define PRODUCT_VERSION "1.0.1"
 !endif
 !ifndef PRODUCT_VERSION_FULL
-!define PRODUCT_VERSION_FULL "1.0.0.0"
+!define PRODUCT_VERSION_FULL "1.0.1.0"
 !endif
 !define SHORTCUT_ICON "ESP32CubeMX-${PRODUCT_VERSION}.ico"
 VIProductVersion "${PRODUCT_VERSION_FULL}"

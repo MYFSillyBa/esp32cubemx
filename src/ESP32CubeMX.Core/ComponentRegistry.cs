@@ -12,6 +12,7 @@ public sealed record RegistryComponent(string Name,string Version,string Descrip
 public static class ComponentRegistry
 {
     private static readonly HttpClient Http=new(){Timeout=TimeSpan.FromSeconds(15)};
+    static ComponentRegistry()=>Http.DefaultRequestHeaders.UserAgent.ParseAdd("ESP32CubeMX/1.0");
     public static IReadOnlyList<RegistryComponent> Offline {get;}=
     [
         new("espressif/led_strip","*","WS2812 等可寻址 LED",[]),

@@ -34,6 +34,7 @@ public sealed class ProjectConfig
     public List<DatasheetReference> Datasheets { get; set; } = [];
     public List<BoardDeviceConfig> BoardDevices { get; set; } = [];
     public List<ApplicationAction> ApplicationActions { get; set; } = [];
+    public FirmwareProgram? Firmware { get; set; }
     public VerificationConfig Verification { get; set; } = new();
 }
 

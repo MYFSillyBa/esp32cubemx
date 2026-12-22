@@ -56,7 +56,7 @@ public sealed class AiConversation : IDisposable
                     AiProjectResult result;
                     try
                     {
-                        if(call.Name is not ("get_catalog" or "get_project" or "inspect_hardware" or "search_datasheet" or "analyze_timing" or "create_project" or "apply_configuration" or "workspace_action"))result=new(false,"该操作未开放给配置助手。");
+                        if(call.Name is not ("get_catalog" or "get_project" or "inspect_hardware" or "search_datasheet" or "analyze_timing" or "design_firmware" or "simulate_firmware" or "preview_migration" or "create_project" or "apply_configuration" or "workspace_action"))result=new(false,"该操作未开放给配置助手。");
                         else result=await execute(call,token);
                     }
                     catch(OperationCanceledException) when(token.IsCancellationRequested){throw;}
@@ -77,6 +77,9 @@ public sealed class AiConversation : IDisposable
         "inspect_hardware"=>"查阅芯片硬件资源",
         "search_datasheet"=>"检索器件手册",
         "analyze_timing"=>"分析任务时序",
+        "design_firmware"=>"生成并验证业务固件",
+        "simulate_firmware"=>"运行软件仿真",
+        "preview_migration"=>"预览跨芯片迁移",
         "create_project"=>"创建工程",
         "apply_configuration"=>"应用并校验配置",
         "workspace_action"=>"操作配置工作台",

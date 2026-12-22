@@ -8,7 +8,7 @@ using UglyToad.PdfPig.DocumentLayoutAnalysis.TextExtractor;
 
 namespace ESP32CubeMX.Core;
 
-public sealed record DatasheetPage(int Number,string Text);
+public sealed record DatasheetPage(int Number,string Text,bool Ocr=false);
 public sealed record DatasheetExcerpt(string Part,string Document,int Page,string Text,int Score);
 public sealed record DatasheetCacheDocument(string Part,string Name,string Sha256,IReadOnlyList<DatasheetPage> Pages);
 public sealed record DatasheetAnalysis(IReadOnlyList<DatasheetFact> Facts,IReadOnlyList<string> Rejected,AiTokenUsage Usage);
@@ -33,11 +33,47 @@ public static class DatasheetLibrary
         if(file.Extension.Equals(".pdf",StringComparison.OrdinalIgnoreCase))
         {
             using var document=PdfDocument.Open(file.FullName);
-            foreach(var page in document.GetPages())
+            Tesseract.TesseractEngine? ocr=null;
+            try
             {
-                string text=ContentOrderTextExtractor.GetText(page);
-                pages.Add(new(page.Number,text.Length>200000?text[..200000]:text));
+                foreach(var page in document.GetPages())
+                {
+                    string text=ContentOrderTextExtractor.GetText(page);
+                    bool recognized=false;
+                    if(text.Trim().Length<120)
+                    {
+                        var images=page.GetImages().Where(i=>(long)i.WidthInSamples*i.HeightInSamples is >=300000 and <=40000000)
+                            .OrderByDescending(i=>i.BoundingBox.Top).ThenBy(i=>i.BoundingBox.Left).Take(8).ToArray();
+                        if(images.Length>0)
+                        {
+                            ocr??=new Tesseract.TesseractEngine(Path.Combine(AppContext.BaseDirectory,"OcrData"),"eng+chi_sim",Tesseract.EngineMode.LstmOnly);
+                            var recognizedText=new List<string>();
+                            foreach(var image in images)
+                            {
+                                try
+                                {
+                                    byte[] bytes=image.RawBytes.ToArray();
+                                    if(bytes.Length<3||bytes.Length>40*1024*1024)continue;
+                                    if(bytes[0]!=0xff||bytes[1]!=0xd8)
+                                    {
+                                        if(!image.TryGetPng(out var png)||png is null)continue;
+                                        bytes=png;
+                                    }
+                                    using var pix=Tesseract.Pix.LoadFromMemory(bytes);
+                                    using var result=ocr.Process(pix,Tesseract.PageSegMode.Auto);
+                                    string extracted=result.GetText();
+                                    if(extracted.Trim().Length>0&&result.GetMeanConfidence()>=0.35f)recognizedText.Add(extracted);
+                                }
+                                catch(Tesseract.TesseractException){}
+                                catch(NotSupportedException){}
+                            }
+                            if(recognizedText.Count>0){text+="\n"+string.Join("\n",recognizedText);recognized=true;}
+                        }
+                    }
+                    pages.Add(new(page.Number,text.Length>200000?text[..200000]:text,recognized));
+                }
             }
+            finally{ocr?.Dispose();}
         }
         else if(file.Extension.ToLowerInvariant() is ".txt" or ".md" or ".csv")
         {
@@ -45,10 +81,10 @@ public static class DatasheetLibrary
             pages.AddRange(content.Split('\f').Select((text,index)=>new DatasheetPage(index+1,text)));
         }
         else throw new ArgumentException("支持 PDF、TXT、Markdown 和 CSV 手册。");
-        if(pages.All(p=>string.IsNullOrWhiteSpace(p.Text)))throw new InvalidDataException("这份手册没有可提取的文本层，请先使用 OCR 软件输出可搜索 PDF 或文本。");
+        if(pages.All(p=>string.IsNullOrWhiteSpace(p.Text)))throw new InvalidDataException("这份手册没有可提取的文本，内置 OCR 也未识别出可用的扫描图像。");
         var entry=new DatasheetCacheDocument(part.Trim(),file.Name,hash,pages);
         ProjectStore.WriteAtomically(CacheFile(hash,cache),JsonSerializer.Serialize(entry,ProjectStore.Json));
-        return new(){Part=entry.Part,DocumentName=entry.Name,Sha256=hash,PageCount=pages.Count,Facts=ExtractFacts(entry).Take(200).ToList()};
+        return new(){Part=entry.Part,DocumentName=entry.Name,Sha256=hash,PageCount=pages.Count,OcrPages=pages.Where(p=>p.Ocr).Select(p=>p.Number).ToList(),Facts=ExtractFacts(entry).Take(200).ToList()};
     }
 
     public static DatasheetCacheDocument? Load(DatasheetReference reference,string? cache=null)
@@ -109,6 +145,10 @@ public static class DatasheetLibrary
                 string evidence=Trim(line,500);
                 var register=Regex.Match(line,@"\b(0x[0-9A-Fa-f]{2,8})\s+([A-Z][A-Z0-9_]{2,})(?:\s+(R/W|RW|RO|R|W))?",RegexOptions.IgnoreCase);
                 if(register.Success)yield return new("Register",register.Groups[2].Value,register.Groups[1].Value+(register.Groups[3].Success?" "+register.Groups[3].Value:""),page.Number,evidence);
+                var namedRegister=Regex.Match(line,@"\b([A-Z][A-Z0-9_]{2,})\s+(0x[0-9A-Fa-f]{1,8})(?:\s+(R/W|RW|RO|R|W))?",RegexOptions.IgnoreCase);
+                if(namedRegister.Success)yield return new("Register",namedRegister.Groups[1].Value,namedRegister.Groups[2].Value+(namedRegister.Groups[3].Success?" "+namedRegister.Groups[3].Value:""),page.Number,evidence);
+                var bits=Regex.Match(line,@"\b(?:bits?\s*)?\[(\d{1,2}:\d{1,2}|\d{1,2})\]\s+([A-Z][A-Z0-9_]{1,24})",RegexOptions.IgnoreCase);
+                if(bits.Success)yield return new("BitField",bits.Groups[2].Value,bits.Groups[1].Value,page.Number,evidence);
                 var pin=Regex.Match(line,@"^\s*(\d{1,3})\s+([A-Z][A-Z0-9_+/-]{1,24})\s+(?:I/O|INPUT|OUTPUT|I|O|PWR|POWER|ANALOG)\b",RegexOptions.IgnoreCase);
                 if(pin.Success)yield return new("Pin",pin.Groups[2].Value,pin.Groups[1].Value,page.Number,evidence);
                 var timing=Regex.Match(line,@"\b(\d+(?:\.\d+)?)\s*(MHz|kHz|Hz|ns|us|µs|ms|mV|V|mA)\b",RegexOptions.IgnoreCase);
@@ -116,6 +156,34 @@ public static class DatasheetLibrary
                     yield return new("Electrical/Timing",Trim(line,75),timing.Value,page.Number,evidence);
             }
         }
+    }
+
+    public static bool VerifyRegister(ProjectConfig project,FirmwareRegister register,string? cache=null)
+    {
+        var reference=project.Datasheets.FirstOrDefault(d=>d.Sha256.Equals(register.DocumentSha256,StringComparison.OrdinalIgnoreCase));
+        if(reference is null||register.Page<1||register.Page>reference.PageCount||register.Evidence.Length<5)return false;
+        string quote=NormalizeText(register.Evidence);
+        bool address=Regex.Matches(quote,@"\b0x[0-9a-fA-F]+\b|\b\d+\b").Any(m=>FirmwareProgramRules.Literal(m.Value,out int n)&&n==register.Address);
+        if(!address)return false;
+        if(register.HardwareName.Length>0&&!quote.Contains(register.HardwareName,StringComparison.OrdinalIgnoreCase))return false;
+        var access=Regex.Match(quote,@"\b(?<mode>R/W|RW|RO|WO|W/R|READ[- ]ONLY|WRITE[- ]ONLY)\b",RegexOptions.IgnoreCase);
+        if(access.Success)
+        {
+            string actual=access.Groups["mode"].Value.ToUpperInvariant() switch{"RO" or "READ ONLY" or "READ-ONLY"=>"RO","WO" or "WRITE ONLY" or "WRITE-ONLY"=>"WO",_=>"RW"};
+            if(actual!="RW"&&register.Access!=actual)return false;
+        }
+        bool matching=reference.Facts.Any(f=>f.Page==register.Page&&f.Kind.Equals("Register",StringComparison.OrdinalIgnoreCase)&&
+            (!reference.OcrPages.Contains(register.Page)||f.Verified)&&NormalizeText(f.Evidence).Contains(quote,StringComparison.OrdinalIgnoreCase));
+        if(matching)return true;
+        if(reference.OcrPages.Contains(register.Page))return false;
+        try
+        {
+            var page=Load(reference,cache)?.Pages.FirstOrDefault(p=>p.Number==register.Page);
+            return page is not null&&NormalizeText(page.Text).Contains(quote,StringComparison.OrdinalIgnoreCase);
+        }
+        catch(IOException){return false;}
+        catch(JsonException){return false;}
+        catch(ArgumentException){return false;}
     }
 
     public static async Task<DatasheetAnalysis> AnalyzeAsync(DatasheetReference reference,string query,AiConnectionSettings settings,CancellationToken token=default,HttpMessageHandler? handler=null,string? cache=null)
@@ -144,6 +212,9 @@ public static class DatasheetLibrary
                 if(!item.TryGetProperty("page",out var p)||!p.TryGetInt32(out int page)||name.Length==0||value.Length==0||evidence.Length<5||
                    !excerpts.Any(e=>e.Page==page&&NormalizeText(e.Text).Contains(NormalizeText(evidence),StringComparison.OrdinalIgnoreCase)))
                 {rejected.Add($"{name}: 原文页码或证据无法核对。");continue;}
+                var numerical=Regex.Matches(value,@"\b0x[0-9A-Fa-f]+\b|\b\d+(?:\.\d+)?\b").Select(m=>m.Value);
+                if(numerical.Any(v=>!Regex.Matches(evidence,@"\b0x[0-9A-Fa-f]+\b|\b\d+(?:\.\d+)?\b").Any(m=>m.Value.Equals(v,StringComparison.OrdinalIgnoreCase))))
+                {rejected.Add($"{name}: 数值未在证据中出现。");continue;}
                 accepted.Add(new(kind,name,value,page,evidence));
             }
         }

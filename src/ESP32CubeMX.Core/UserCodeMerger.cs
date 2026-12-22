@@ -39,6 +39,8 @@ public sealed class UserCodeMerger
     public bool HasBlocks=>blocks.Count>0;
     public bool HasContent=>blocks.Any(b=>!string.IsNullOrWhiteSpace(b.Body));
     public string Skeleton=>Replace(_=>"");
+    public IReadOnlyDictionary<string,string> Sections=>blocks.ToDictionary(b=>b.Name,b=>b.Body,StringComparer.Ordinal);
+    public string TransformUserCode(Func<string,string> transform)=>Replace(b=>transform(b.Body));
 
     public string Merge(UserCodeMerger previous)
     {

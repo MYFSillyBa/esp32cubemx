@@ -30,6 +30,24 @@ public sealed partial class MainWindow
     {
         token.ThrowIfCancellationRequested();
         if(call.Name=="workspace_action")return await ExecuteAiWorkspaceActionAsync(call.Arguments,token);
+        if(call.Name=="design_firmware")
+        {
+            if(!hasProject)return new(false,"请先创建或打开工程。");
+            var args=JsonNode.Parse(call.Arguments)?.AsObject()??throw new ArgumentException("业务生成参数无效。");
+            if(args.Any(p=>p.Key is not ("requirement" or "compile" or "staticCheck")))return new(false,"未知业务生成参数。");
+            string requirement=args["requirement"]?.GetValue<string>()??"";
+            engineeringTabs.SelectedIndex=6;NavigateAiPage("engineering");
+            var design=await RunFirmwareDesignAsync(requirement,args["compile"]?.GetValue<bool>()??true,args["staticCheck"]?.GetValue<bool>()??false,token);
+            return new(design.Succeeded,design.Succeeded?"业务程序已生成并通过选定验证。":"候选程序验证未通过。",new{design.Attempts,design.Build,design.StaticAnalysis,simulation=design.Simulation?.Scenarios.Select(s=>new{s.Name,s.Passed,s.Assertions,s.Jobs,s.Detail})});
+        }
+        if(call.Name=="simulate_firmware"&&hasProject)
+        {
+            engineeringTabs.SelectedIndex=3;NavigateAiPage("engineering");
+            string before=SerializeProject();var copy=System.Text.Json.JsonSerializer.Deserialize<ProjectConfig>(before)!;
+            lastSimulation=await EngineeringOperation(t=>Task.Run(()=>FirmwareSimulation.Run(copy,t),t),token);
+            simulationProjectSnapshot=before;DrawEngineeringPage();
+            return new(lastSimulation.Passed,$"软件仿真 {lastSimulation.Scenarios.Count(s=>s.Passed)}/{lastSimulation.Scenarios.Count} 通过。",new{lastSimulation.HasUnsimulatedExtension,scenarios=lastSimulation.Scenarios.Select(s=>new{s.Name,s.Passed,s.Assertions,s.Jobs,s.Detail})});
+        }
         var result=AiProjectTools.Execute(call.Name,call.Arguments,hasProject?project:null);
         if(result.ChangedProject is not { } changed)return result;
         if(call.Name=="create_project")

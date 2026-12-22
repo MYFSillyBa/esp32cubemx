@@ -253,6 +253,10 @@ public static class ProjectGenerator
                 "components/esp32mx_config/idf_component.yml"=>"Managed component dependencies / 组件依赖",
                 "components/esp32mx_config/esp32mx_board.c" or "components/esp32mx_config/include/esp32mx_board.h"=>"Board support and device drivers / 板级驱动接口",
                 "components/esp32mx_config/esp32mx_app.c"=>"Generated periodic business functions / 自动生成业务功能",
+                "components/esp32mx_config/mx_logic.c"=>"Portable application logic / 可移植业务程序",
+                "components/esp32mx_config/include/mx_logic_port.h"=>"Portable platform interface / 跨平台设备接口",
+                "components/esp32mx_config/mx_logic_port.c"=>"ESP-IDF implementation of device interface / ESP-IDF 设备接口",
+                "components/esp32mx_config/mx_logic_extension.c"=>"AI-generated portable C extension / AI 生成的可移植 C 扩展",
                 "components/esp32mx_config/esp32mx_hil.c"=>"Opt-in hardware test agent / 可选在环测试代理",
                 "components/esp32mx_config/esp32mx_timing.c" or "components/esp32mx_config/include/esp32mx_timing.h"=>"RTOS timing measurements / RTOS 时序测量",
                 _=>"Project build configuration / 工程构建配置"
@@ -267,7 +271,7 @@ public static class ProjectGenerator
     {
         const string component="components/esp32mx_config/",cmake=component+"CMakeLists.txt";
         List<string> sources=[];List<string> entry=[];List<string> prototypes=[];
-        if(project.BoardDevices.Count>0)
+        if(project.BoardDevices.Count>0||project.Firmware is not null)
         {
             var (header,source)=BoardSupport.Render(project);
             files[component+"include/esp32mx_board.h"]=header;files[component+"esp32mx_board.c"]=source;sources.Add("esp32mx_board.c");
@@ -276,6 +280,18 @@ public static class ProjectGenerator
         {
             files[component+"esp32mx_app.c"]=BoardSupport.RenderApplication(project);sources.Add("esp32mx_app.c");
             entry.Add("ESP_ERROR_CHECK(esp32mx_application_start());");prototypes.Add("esp_err_t esp32mx_application_start(void);");
+        }
+        if(project.Firmware is not null)
+        {
+            foreach(var file in PortableFirmwareGenerator.RenderPortable(project))
+            {
+                files[component+(file.Key.EndsWith(".h")?"include/":"")+file.Key]=file.Value;
+                if(file.Key.EndsWith(".c"))sources.Add(file.Key);
+            }
+            files[component+"mx_logic_port.c"]=PortableFirmwareGenerator.RenderEspPort(project);
+            sources.Add("mx_logic_port.c");
+            prototypes.Add("esp_err_t esp32mx_logic_start(void);");
+            entry.Add("ESP_ERROR_CHECK(esp32mx_logic_start());");
         }
         if(project.Tasks.Any(t=>t.PeriodMs>0))
         {
@@ -289,7 +305,7 @@ public static class ProjectGenerator
         if(sources.Count>0)
         {
             files[cmake]=files[cmake].Replace("SRCS \"esp32mx.c\"","SRCS \"esp32mx.c\" "+string.Join(' ',sources.Select(s=>"\""+s+"\"")));
-            if(project.ApplicationActions.Count>0||project.Tasks.Any(t=>t.PeriodMs>0))files[cmake]=files[cmake].Replace(" REQUIRES "," REQUIRES esp_timer ");
+            if(project.ApplicationActions.Count>0||project.Firmware is not null||project.Tasks.Any(t=>t.PeriodMs>0))files[cmake]=files[cmake].Replace(" REQUIRES "," REQUIRES esp_timer ");
         }
         if(entry.Count>0)
         {

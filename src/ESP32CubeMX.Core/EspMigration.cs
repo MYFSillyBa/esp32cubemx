@@ -23,13 +23,13 @@ public static class EspMigration
         next.EnablePsram=package.IntegratedPsramMb>0;next.OctalMemory=package.OctalMemoryRequired;
         next.EnableWifi=source.EnableWifi&&chip.Wifi;next.EnableBluetooth=source.EnableBluetooth&&chip.Bluetooth;
         next.Pins=[];next.Peripherals=[];next.SchematicSync=null;next.BoardDevices=[];next.ApplicationActions=[];
-        next.Verification=new();next.Kconfig=[];next.Power.MinimumMHz=chip.CpuFrequenciesMHz.Min();next.Power.WakeupGpio=-1;
+        next.Verification=new(){InterruptBudgetUs=source.Verification.InterruptBudgetUs};next.Kconfig=[];next.Power.MinimumMHz=chip.CpuFrequenciesMHz.Min();next.Power.WakeupGpio=-1;
         var mappings=new List<MigrationMapping>();
         void Note(string item,string before,string after,string state,string detail)=>mappings.Add(new(item,before,after,state,detail));
         Note("主控",source.Target,target,"已迁移","目标封装重新匹配，CPU 频率 "+next.CpuFrequencyMHz+" MHz。");
-        if(source.Kconfig.Count>0)Note("SDK 自定义配置",$"{source.Kconfig.Count} 项","0","待处理","不同芯片的自定义 Kconfig 需要重新核对。");
+        if(source.Kconfig.TryGetValue("CONFIG_FREERTOS_HZ",out string? tick)&&int.TryParse(tick,out int tickHz)&&tickHz is >=100 and <=1000)next.Kconfig["CONFIG_FREERTOS_HZ"]=tick;
         if(source.EnableWifi&&!next.EnableWifi||source.EnableBluetooth&&!next.EnableBluetooth)Note("无线功能","已启用","部分关闭","待处理","新目标不支持原来的无线能力。");
-        foreach(var task in next.Tasks.Where(t=>t.Core>=chip.CoreCount)){Note("RTOS "+task.Name,$"Core {task.Core}","自动","待处理","新芯片核心数量不足，需重新分析任务调度。");task.Core=-1;}
+        MigrationImpact.AdaptTasks(source,next,mappings);
         if(source.Power.SleepMode!="None"&&source.Power.WakeupGpio>=0)Note("唤醒源",source.Power.WakeupGpio.ToString(),"待分配","待处理","目标芯片 RTC/LP 唤醒能力需重新校验。");
         var instances=new Dictionary<string,string>(StringComparer.Ordinal);
         var used=new HashSet<string>();
@@ -85,7 +85,15 @@ public static class EspMigration
             {Note("业务动作",action.Name,"无","待处理","依赖板级设备没有迁移。");continue;}
             next.ApplicationActions.Add(JsonSerializer.Deserialize<ApplicationAction>(JsonSerializer.Serialize(action))!);
         }
+        string xtal=ClockTreeCatalog.SelectedXtal(source),rtc=ClockTreeCatalog.SelectedRtc(source);
+        if(xtal!=ClockTreeCatalog.Automatic&&!ClockTreeCatalog.TrySelectXtal(next,xtal,out string xtalError))
+            Note("主晶振",xtal,ClockTreeCatalog.Automatic,"待处理",xtalError);
+        if(rtc!=ClockTreeCatalog.Automatic&&!ClockTreeCatalog.TrySelectRtc(next,rtc,out string rtcError))
+            Note("RTC 时钟",rtc,ClockTreeCatalog.Automatic,"待处理",rtcError);
+        var remaining=source.Kconfig.Keys.Where(k=>!next.Kconfig.ContainsKey(k)).ToArray();
+        if(remaining.Length>0)Note("SDK 自定义配置",$"{remaining.Length} 项","待适配","待处理","目标 SDK 需重新核对 "+string.Join(", ",remaining.Take(8)));
         if(source.Verification.EnableTargetAgent)Note("硬件测试","已启用","关闭","待处理","新硬件需确认测试接线后重新启用。");
+        mappings.AddRange(MigrationImpact.Compare(source,next,instances));
         return new(next,mappings,ConfigValidator.Validate(next));
     }
 }

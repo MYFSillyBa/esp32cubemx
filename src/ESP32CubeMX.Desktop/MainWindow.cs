@@ -189,7 +189,7 @@ public sealed partial class MainWindow : Window
         AddPage("工具",toolTabs,true,"引脚总览、配置检查、芯片数据库、DMA 与中断");
         AddPage("电源配置",PageCard(powerSettings),false,"低功耗与唤醒设置");
         AddPage("组件管理",PageCard(componentSettings),true,"组件库和中间件依赖");
-        AddPage("开发与验证",BuildEngineeringWorkspace(),true,"器件手册、板级驱动、编译、硬件在环、迁移和实时性分析");
+        AddPage("开发与验证",BuildEngineeringWorkspace(),true,"器件手册、板级驱动、AI 业务固件、编译、软件仿真、迁移和时序分析");
         Grid.SetRow(navigation,1);view.Children.Add(navigation);
         workspaceBody.Margin=new Thickness(8,0,8,5);Grid.SetRow(workspaceBody,2);view.Children.Add(workspaceBody);
         SelectWorkspace(0);

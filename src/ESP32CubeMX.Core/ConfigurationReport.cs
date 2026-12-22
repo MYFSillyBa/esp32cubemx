@@ -25,6 +25,13 @@ public static class ConfigurationReport
         text.AppendLine("\n## 板级驱动、手册与业务动作\n");
         foreach(var device in project.BoardDevices)text.AppendLine($"- {device.Name} · {device.Kind} · {device.Model} · {device.BusInstance} · {Cell(string.Join(", ",device.Pins.Select(p=>p.Key+"="+p.Value)))} · {Cell(device.Evidence)}");
         foreach(var action in project.ApplicationActions)text.AppendLine($"- {action.Name} · {action.Kind} · {action.Device} · {action.PeriodMs} ms");
+        if(project.Firmware is { } firmware)
+        {
+            text.AppendLine("\n### AI 业务程序\n");
+            foreach(var job in firmware.Jobs)text.AppendLine($"- {job.Name} · 周期 {job.PeriodMs} ms · 截止 {job.DeadlineMs} ms · 优先级 {job.Priority} · 执行预算 {job.ExecutionUs} μs");
+            foreach(var register in firmware.Registers)text.AppendLine($"- {register.Device}.{register.Name} · 0x{register.Address:X2} · {register.Width} B · {register.Access} · {Cell(register.Evidence)}");
+            foreach(var scenario in firmware.Scenarios)text.AppendLine($"- 仿真 {scenario.Name} · {scenario.DurationMs} ms · {scenario.Assertions.Count} 项断言");
+        }
         foreach(var document in project.Datasheets)
         {
             text.AppendLine($"- {Cell(document.Part)} · {Cell(document.DocumentName)} · SHA-256 {document.Sha256}");

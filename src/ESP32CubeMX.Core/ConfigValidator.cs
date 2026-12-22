@@ -235,6 +235,7 @@ public static class ConfigValidator
         SystemConfiguration.Validate(project,Error);
         result.AddRange(HardwareRuleChecker.Validate(project));
         result.AddRange(BoardSupport.Validate(project));
+        result.AddRange(FirmwareProgramRules.Validate(project));
         result.AddRange(RtosTiming.Validate(project));
         result.AddRange(HardwareVerification.Validate(project));
         return result;

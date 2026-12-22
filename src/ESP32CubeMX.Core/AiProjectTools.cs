@@ -23,6 +23,8 @@ public static class AiProjectTools
                 "inspect_hardware"=>Inspect(args,current),
                 "search_datasheet"=>current is null?new(false,"请先打开工程。"):SearchManual(args,current),
                 "analyze_timing"=>current is null?new(false,"请先打开工程。"):new(true,"任务时序分析完成。",RtosTiming.Analyze(current)),
+                "simulate_firmware"=>current is null?new(false,"请先打开工程。"):SimulateFirmware(current),
+                "preview_migration"=>current is null?new(false,"请先打开工程。"):PreviewMigration(args,current),
                 "create_project"=>Create(args),
                 "apply_configuration"=>current is null?new(false,"请先创建或打开工程。\n") : Apply(args,current),
                 _=>new(false,$"不支持工具 {name}。")
@@ -40,6 +42,22 @@ public static class AiProjectTools
         var excerpts=project.Datasheets.Where(d=>part is null||d.Part.Contains(part,StringComparison.OrdinalIgnoreCase))
             .SelectMany(d=>DatasheetLibrary.Search(d,query,limit:6)).OrderByDescending(e=>e.Score).Take(12).ToArray();
         return new(true,"手册检索完成。",excerpts);
+    }
+
+    private static AiProjectResult SimulateFirmware(ProjectConfig project)
+    {
+        var report=FirmwareSimulation.Run(project);
+        return new(report.Passed,$"仿真 {report.Scenarios.Count(s=>s.Passed)}/{report.Scenarios.Count} 通过。",new{report.HasUnsimulatedExtension,scenarios=report.Scenarios.Select(s=>new{s.Name,s.Passed,s.Assertions,s.Jobs,s.Detail})});
+    }
+    private static AiProjectResult PreviewMigration(JsonObject args,ProjectConfig project)
+    {
+        Keys(args,["target","packageId","sdkPath"]);
+        string target=RequiredText(args,"target");
+        if(target.Equals(Stm32Migration.Target,StringComparison.OrdinalIgnoreCase))
+            return new(true,"STM32 迁移预览完成。",Stm32Migration.Plan(project));
+        target=Target(target);var package=Package(target,RequiredText(args,"packageId"));
+        var plan=EspMigration.Plan(project,target,package.Id,Text(args,"sdkPath")??project.SdkPath);
+        return new(true,"ESP 迁移预览完成。",new{plan.Ready,plan.Mappings,plan.Diagnostics});
     }
 
     private static string? Text(JsonObject obj,string key)=>obj[key]?.GetValue<string>();

@@ -7,6 +7,7 @@ public sealed class DatasheetReference
     public string DocumentName {get;set;}="";
     public string Sha256 {get;set;}="";
     public int PageCount {get;set;}
+    public List<int> OcrPages {get;set;}=[];
     public List<DatasheetFact> Facts {get;set;}=[];
 }
 

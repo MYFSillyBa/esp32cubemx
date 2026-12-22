@@ -6,7 +6,7 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using ESP32CubeMX.Core;
-using System.IO.Ports;
+
 using System.Text.Json;
 
 namespace ESP32CubeMX.Desktop;
@@ -19,10 +19,10 @@ public sealed partial class MainWindow
     private readonly TextBox engineeringLog=new(){IsReadOnly=true,AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,MinHeight=230,MaxHeight=450};
     private CancellationTokenSource? engineeringCancellation;
     private TaskCompletionSource? engineeringCompletion;
-    private HardwareTestReport? hardwareReport;
+
     private string? stm32Directory;
     private string staticTool="cppcheck",staticExecutable="";
-    private static readonly string[] EngineeringPages=["器件手册","BSP 与业务","编译与静态检查","硬件在环","工程迁移","时序与可靠性"];
+    private static readonly string[] EngineeringPages=["器件手册","BSP 与业务","编译与静态检查","软件仿真","工程迁移","时序与可靠性","AI 业务固件"];
 
     private Control BuildEngineeringWorkspace()
     {
@@ -50,9 +50,10 @@ public sealed partial class MainWindow
             case 0:DrawDatasheets();break;
             case 1:DrawBoardSupport();break;
             case 2:DrawBuildTools();break;
-            case 3:DrawHardwareTools();break;
+            case 3:DrawSoftwareSimulation();break;
             case 4:DrawMigration();break;
             case 5:DrawTiming();break;
+            case 6:DrawFirmwareAssistant();break;
         }
         ((TabItem)engineeringTabs.Items[index]!).Content=PageCard(engineeringContent);
     }
@@ -119,7 +120,7 @@ public sealed partial class MainWindow
 
     private void DrawDatasheets()
     {
-        Section("器件手册知识库","导入可搜索 PDF 或文本，检索数据手册的页码、原文、寄存器和时序参数。AI 分析使用已配置的模型及相关手册片段。");
+        Section("器件手册知识库","导入 PDF 或文本，扫描图像使用内置中英文 OCR。检索页码、原文、寄存器和时序参数，AI 使用相关手册片段；OCR 结果可人工核对。");
         var part=EngineeringField();var query=EngineeringField("pin register timing",280);
         Add(Fields(Labeled("器件完整型号",part),Button("导入器件手册",async()=>
         {
@@ -131,7 +132,7 @@ public sealed partial class MainWindow
             current.Datasheets.Add(reference);EngineeringChanged();
         })));
         var documents=project.Datasheets.ToArray();
-        var list=new ComboBox{ItemsSource=documents.Select(d=>$"{d.Part} · {d.DocumentName} · {d.PageCount} 页").ToArray(),SelectedIndex=documents.Length>0?0:-1,MinWidth=300};
+        var list=new ComboBox{ItemsSource=documents.Select(d=>$"{d.Part} · {d.DocumentName} · {d.PageCount} 页"+(d.OcrPages.Count>0?$" · OCR {d.OcrPages.Count} 页":"")).ToArray(),SelectedIndex=documents.Length>0?0:-1,MinWidth=300};
         var output=new StackPanel{Spacing=8};
         DatasheetReference Selected()=>list.SelectedIndex>=0?documents[list.SelectedIndex]:throw new InvalidOperationException("请先导入并选择手册。");
         void Results()
@@ -142,7 +143,7 @@ public sealed partial class MainWindow
             foreach(var fact in document.Facts)
             {
                 var verify=new CheckBox{Content=$"{fact.Kind} · {fact.Name} · {fact.Value} · 第 {fact.Page} 页",IsChecked=fact.Verified};
-                verify.Click+=(_,_)=>{int i=document.Facts.IndexOf(fact);if(i>=0){document.Facts[i]=fact with{Verified=verify.IsChecked==true};MarkChanged();}};
+                verify.Click+=(_,_)=>{int i=document.Facts.FindIndex(f=>f.Kind==fact.Kind&&f.Name==fact.Name&&f.Value==fact.Value&&f.Page==fact.Page&&f.Evidence==fact.Evidence);if(i>=0){document.Facts[i]=document.Facts[i] with{Verified=verify.IsChecked==true};MarkChanged();}};
                 output.Children.Add(Card(new StackPanel{Spacing=4,Children={verify,Sub(fact.Evidence)}}));
             }
         }
@@ -225,104 +226,84 @@ public sealed partial class MainWindow
         AddLog();
     }
 
-    private void DrawHardwareTools()
-    {
-        Section("硬件在环测试","测试固件通过专用 UART 响应测试指令。启用代理后生成并编译，确认连接的测试板再烧录。GPIO 回环需要正确连接输入与输出，复位测试需显式启用。");
-        var config=project.Verification;
-        var enabled=new CheckBox{Content="在生成固件中启用测试代理",IsChecked=config.EnableTargetAgent};
-        var reset=new CheckBox{Content="允许软件复位测试",IsChecked=config.AllowResetTest};
-        var uart=Choice(ConfigValidator.EffectivePeripherals(project).Where(p=>p.Kind=="UART").Select(p=>p.Instance),config.TestUart);
-        var writable=EngineeringField(string.Join(",",config.WritableTestPins),210);
-        Add(Fields(enabled,reset,Labeled("测试 UART",uart),Labeled("允许写入 GPIO（逗号分隔）",writable),
-            Button("应用测试配置",()=>
-            {
-                var pinList=(writable.Text??"").Split(',',StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).Distinct().ToList();
-                config.EnableTargetAgent=enabled.IsChecked==true;config.AllowResetTest=reset.IsChecked==true;config.TestUart=Value(uart);config.WritableTestPins=pinList;EngineeringChanged();return Task.CompletedTask;
-            })));
-        Add(Sub("I2cRecovery：GPIO 栏填写总线号，期望栏填写实际从机地址，回环输出栏填写确认空闲的 7 位地址（十进制）；测试正常访问、NACK 和恢复。"));
-        Add(Button("添加测试用例",()=>{config.HardwareTests.Add(new(){Name="test"+config.HardwareTests.Count});EngineeringChanged();return Task.CompletedTask;}));
-        foreach(var test in config.HardwareTests.ToArray())
-        {
-            var name=EngineeringField(test.Name);var kind=Choice(HardwareVerification.TestKinds,test.Kind);var pin=EngineeringField(test.Pin.ToString(),70);var output=EngineeringField(test.OutputPin.ToString(),70);
-            var value=EngineeringField(test.Value.ToString(),70);var min=EngineeringField(test.Minimum.ToString(),70);var max=EngineeringField(test.Maximum.ToString(),70);
-            var iterations=EngineeringField(test.Iterations.ToString(),70);var timeout=EngineeringField(test.TimeoutMs.ToString(),85);
-            Add(Card(Fields(Labeled("名称",name),Labeled("测试类型",kind),Labeled("GPIO",pin),Labeled("回环输出",output),Labeled("期望 / 任务序号",value),Labeled("最小值",min),Labeled("最大值",max),Labeled("次数",iterations),Labeled("超时 ms",timeout),
-                Button("应用测试",()=>
-                {
-                    int p=Number(pin),o=Number(output),v=Number(value),a=Number(min),b=Number(max),i=Number(iterations),t=Number(timeout);
-                    test.Name=name.Text??"";test.Kind=Value(kind);test.Pin=p;test.OutputPin=o;test.Value=v;test.Minimum=a;test.Maximum=b;test.Iterations=i;test.TimeoutMs=t;EngineeringChanged();return Task.CompletedTask;
-                }),QuietButton("删除",()=>{config.HardwareTests.Remove(test);EngineeringChanged();return Task.CompletedTask;}))));
-        }
-        var port=Choice(SerialPort.GetPortNames().Order());
-        Add(Fields(Labeled("测试板串口",port),QuietButton("刷新串口",()=>{port.ItemsSource=SerialPort.GetPortNames().Order().ToArray();port.SelectedIndex=0;return Task.CompletedTask;}),
-            Button("烧录已编译固件",async()=>
-            {
-                string directory=generatedDirectory??throw new InvalidOperationException("请先编译固件。");
-                string selected=Value(port);if(selected.Length==0)throw new InvalidOperationException("请选择测试板串口。");
-                var saved=ProjectStore.Load(Path.Combine(directory,"project.espmx"));
-                if(HardwareVerification.Fingerprint(saved)!=HardwareVerification.Fingerprint(project))throw new InvalidOperationException("工程配置已修改，请重新编译。");
-                if(!await ConfirmAsync("烧录测试板",$"确认 {selected} 连接的是允许覆盖固件的目标测试板？"))return;
-                int exit=await EngineeringOperation(t=>FirmwareVerification.FlashAsync(directory,selected,LogEngineering,t));LogEngineering(exit==0?"烧录完成。":"烧录失败："+exit);
-            }),Button("运行在环测试",async()=>
-            {
-                string selected=Value(port);if(selected.Length==0)throw new InvalidOperationException("请选择测试板串口。");
-                if(!await ConfirmAsync("运行硬件测试",$"确认 {selected} 测试板的接线正确，允许执行所配置的测试动作？"))return;
-                var copy=JsonSerializer.Deserialize<ProjectConfig>(JsonSerializer.Serialize(project,EngineeringJson),EngineeringJson)!;
-                hardwareReport=await EngineeringOperation(async t=>
-                {
-                    using var transport=new SerialHardwareTransport(selected,HardwareVerification.BaudRate(copy));
-                    return await HardwareVerification.RunAsync(copy,transport,LogEngineering,t);
-                });LogEngineering($"在环测试结果 · {hardwareReport.Tests.Count(x=>x.Passed)}/{hardwareReport.Tests.Count} 通过");
-            }),Button("导出测试报告",async()=>{if(hardwareReport is not null)await SaveEngineeringJson(hardwareReport,"hardware-test.json");})));
-        foreach(var d in HardwareVerification.Validate(project))Add(Sub(d.Severity+" · "+d.Message));
-        AddLog();
-    }
-
     private void DrawMigration()
     {
         Section("跨芯片工程迁移","预览 GPIO、外设、DMA、中断、时钟、RTOS 和板级设备的迁移结果。目标工程单独保存，原工程保持可恢复。");
         var target=Choice(ChipCatalog.All.Select(c=>c.Target),project.Target);var package=Choice(PackageCatalog.ForTarget(Value(target)).Select(p=>p.Id),project.PackageId);
         var sdk=Choice(SdkRunner.DiscoverAll().Select(s=>s.Path),project.SdkPath);var results=new StackPanel{Spacing=5};
+        var sourceFolder=EngineeringField(generatedDirectory??"",300);
+        Add(Fields(Labeled("原工程源码目录（可选）",sourceFolder),Button("选择已生成原工程",async()=>{if(await PickEngineeringFolder("选择已有 ESP32CubeMX 工程") is string path)sourceFolder.Text=path;})));
         target.SelectionChanged+=(_,_)=>{package.ItemsSource=PackageCatalog.ForTarget(Value(target)).Select(p=>p.Id).ToArray();package.SelectedIndex=0;};
-        EspMigrationResult? esp=null;Stm32MigrationResult? stm=null;string? snapshotAtPlan=null;
+        EspMigrationResult? esp=null;Stm32MigrationResult? stm=null;string? espSnapshot=null,stmSnapshot=null;
         void Show(IEnumerable<MigrationMapping> mappings,IEnumerable<Diagnostic>? diagnostics=null)
         {
             results.Children.Clear();foreach(var m in mappings)results.Children.Add(Card(Sub($"{m.State} · {m.Item} · {m.Source} → {m.Destination}\n{m.Detail}")));
             if(diagnostics is not null)foreach(var d in diagnostics)results.Children.Add(Sub(d.Severity+" · "+d.Message));
         }
+        void CheckSource()
+        {
+            if(string.IsNullOrWhiteSpace(sourceFolder.Text))return;
+            var saved=ProjectStore.Load(Path.Combine(sourceFolder.Text!,"project.espmx"));
+            if(saved.Target!=project.Target||JsonSerializer.Serialize(saved.Pins)!=JsonSerializer.Serialize(project.Pins)||JsonSerializer.Serialize(saved.Peripherals)!=JsonSerializer.Serialize(project.Peripherals))
+                throw new InvalidOperationException("原工程目录的引脚或外设配置与当前工程不同，请先生成当前配置。");
+        }
         Add(Fields(Labeled("目标 ESP 系列",target),Labeled("具体封装",package),Labeled("目标 SDK",sdk),
-            Button("预览 ESP 迁移",()=>{esp=EspMigration.Plan(project,Value(target),Value(package),Value(sdk));snapshotAtPlan=SerializeProject();Show(esp.Mappings,esp.Diagnostics);return Task.CompletedTask;}),
+            Button("预览 ESP 迁移",()=>
+            {
+                CheckSource();esp=EspMigration.Plan(project,Value(target),Value(package),Value(sdk));espSnapshot=SerializeProject();Show(esp.Mappings,esp.Diagnostics);
+                if(!string.IsNullOrWhiteSpace(sourceFolder.Text))foreach(var m in FirmwareSourceMigration.Preview(sourceFolder.Text!,esp))results.Children.Add(Card(Sub($"{m.State} · {m.File}\n{m.Detail}")));
+                return Task.CompletedTask;
+            }),
             Button("保存迁移工程",async()=>
             {
-                if(esp is null||snapshotAtPlan!=SerializeProject())throw new InvalidOperationException("请先预览当前工程的迁移结果。");
+                if(esp is null||espSnapshot!=SerializeProject()||esp.Project.Target!=Value(target)||esp.Project.PackageId!=Value(package))throw new InvalidOperationException("请先预览当前工程的迁移结果。");
                 var file=await StorageProvider.SaveFilePickerAsync(new(){Title="保存迁移后的新工程",SuggestedFileName=esp.Project.Name+".espmx",DefaultExtension="espmx"});
                 if(file?.TryGetLocalPath() is string path)ProjectStore.Save(esp.Project,path);
+            }),Button("导出完整 ESP 迁移工程",async()=>
+            {
+                if(esp is null||espSnapshot!=SerializeProject()||esp.Project.Target!=Value(target)||esp.Project.PackageId!=Value(package))throw new InvalidOperationException("请先预览迁移。");
+                if(esp.Diagnostics.Any(d=>d.Severity=="错误"))throw new InvalidOperationException("迁移后的配置有错误，请保存迁移工程并修正后生成。");
+                CheckSource();if(await PickEngineeringFolder("选择空的目标工程目录") is not string path)return;
+                if(string.IsNullOrWhiteSpace(sourceFolder.Text))
+                {
+                    if(Directory.EnumerateFileSystemEntries(path).Any())throw new IOException("请选择空目录。");
+                    ProjectGenerator.Generate(esp.Project,path);
+                }
+                else FirmwareSourceMigration.ExportEsp(sourceFolder.Text!,esp,path);
+                SetStatus("ESP 迁移工程导出完成。");
             })));
-        Section("STM32F407VG（LQFP100）","生成 STM32CubeF4 HAL / CMSIS 工程、CMake 工具链及迁移清单。未能适配的功能在报告内逐项列出。");
-        var hal=EngineeringField("",300);
-        Add(Fields(Button("预览 STM32 迁移",()=>{stm=Stm32Migration.Plan(project);snapshotAtPlan=SerializeProject();Show(stm.Mappings);return Task.CompletedTask;}),
+        Section("STM32F407VG（LQFP100）","生成 STM32CubeF4 HAL / CMSIS 工程、DMA Stream/NVIC、标准 FreeRTOS 任务和可移植业务接口。未能适配的功能在报告内逐项列出。");
+        var hal=EngineeringField("",300);var kernel=EngineeringField("",300);
+        Add(Fields(Button("预览 STM32 迁移",()=>{CheckSource();stm=Stm32Migration.Plan(project);stmSnapshot=SerializeProject();Show(stm.Mappings);if(!string.IsNullOrWhiteSpace(sourceFolder.Text))foreach(var m in FirmwareSourceMigration.Preview(sourceFolder.Text!))results.Children.Add(Card(Sub($"{m.State} · {m.File}\n{m.Detail}")));return Task.CompletedTask;}),
             Button("导出 STM32 工程",async()=>
             {
-                if(stm is null||snapshotAtPlan!=SerializeProject())throw new InvalidOperationException("请先预览当前工程的 STM32 迁移结果。");
-                if(await PickEngineeringFolder("选择空的 STM32 工程目录") is string path){Stm32Migration.Export(project,stm,path);stm32Directory=path;SetStatus("STM32 工程导出完成。");}
+                if(stm is null||stmSnapshot!=SerializeProject())throw new InvalidOperationException("请先预览当前工程的 STM32 迁移结果。");
+                CheckSource();if(await PickEngineeringFolder("选择空的 STM32 工程目录") is string path){Stm32Migration.Export(project,stm,path);if(!string.IsNullOrWhiteSpace(sourceFolder.Text))FirmwareSourceMigration.PreserveForStm32(sourceFolder.Text!,path);stm32Directory=path;SetStatus("STM32 工程导出完成。");}
             }),Labeled("STM32CubeF4 SDK 路径",hal),Button("选择 SDK",async()=>{if(await PickEngineeringFolder("选择 STM32CubeF4 SDK") is string path)hal.Text=path;}),
+            Labeled("FreeRTOS-Kernel 路径（有任务时）",kernel),Button("选择内核",async()=>{if(await PickEngineeringFolder("选择 FreeRTOS-Kernel") is string path)kernel.Text=path;}),
             Button("编译 STM32 工程",async()=>
             {
                 string dir=stm32Directory??throw new InvalidOperationException("请先导出 STM32 工程。");string sdkPath=hal.Text??"";
                 if(!Directory.Exists(sdkPath))throw new InvalidOperationException("请选择 STM32CubeF4 SDK。");
                 await EngineeringOperation(async t=>
                 {
-                    var configure=await FirmwareVerification.RunProcessAsync("cmake",["-S",dir,"-B",Path.Combine(dir,"build"),"-G","Ninja","-DCMAKE_TOOLCHAIN_FILE="+Path.Combine(dir,"arm-gcc.cmake"),"-DSTM32_CUBE_F4_PATH="+sdkPath],dir,LogEngineering,t);
+                    List<string> arguments=["-S",dir,"-B",Path.Combine(dir,"build"),"-G","Ninja","-DCMAKE_TOOLCHAIN_FILE="+Path.Combine(dir,"arm-gcc.cmake"),"-DSTM32_CUBE_F4_PATH="+sdkPath];
+                    if(File.Exists(Path.Combine(dir,"FreeRTOSConfig.h")))
+                    {
+                        if(!File.Exists(Path.Combine(kernel.Text??"","include","FreeRTOS.h")))throw new InvalidOperationException("请选择 FreeRTOS-Kernel 源码目录。");
+                        arguments.Add("-DMX_FREERTOS_PATH="+kernel.Text);
+                    }
+                    var configure=await FirmwareVerification.RunProcessAsync("cmake",arguments,dir,LogEngineering,t);
                     if(configure.ExitCode!=0)return configure.ExitCode;
                     var build=await FirmwareVerification.RunProcessAsync("cmake",["--build",Path.Combine(dir,"build")],dir,LogEngineering,t);LogEngineering("STM32 构建退出码 "+build.ExitCode);return build.ExitCode;
                 });
             })));
-        Add(results);AddLog();
+        Add(results);DrawPeripheralReplacement();AddLog();
     }
 
     private void DrawTiming()
     {
-        Section("FreeRTOS 实时性分析","配置周期、截止时间、最坏执行时间、阻塞和释放抖动。对固定优先级、绑定核心的周期任务计算响应时间；未测量的参数需实机确认。");
+        Section("FreeRTOS 实时性分析","配置周期、截止时间、最坏执行时间、阻塞和释放抖动。对固定优先级、绑定核心的周期任务计算响应时间，结果基于用户提供的执行预算。");
         var irq=EngineeringField(project.Verification.InterruptBudgetUs.ToString(),110);
         Add(Fields(Labeled("中断干扰预算 μs",irq),Button("应用预算",()=>{project.Verification.InterruptBudgetUs=Number(irq);EngineeringChanged();return Task.CompletedTask;})));
         foreach(var task in project.Tasks.ToArray())

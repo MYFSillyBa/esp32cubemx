@@ -5,7 +5,7 @@ namespace ESP32CubeMX.Core;
 public sealed class UserCodeMerger
 {
     private sealed record Block(string Name,int Start,int End,string Body);
-    private static readonly Regex Marker=new(@"^[ \t]*/\*[ \t]*USER CODE (BEGIN|END) ([A-Za-z0-9_]+)(?:[ \t]+/[^\r\n]*)?[ \t]*\*/[ \t]*(?:\r?\n|$)",RegexOptions.Multiline);
+    private static readonly Regex Marker=new(@"^[ \t]*/\*[ \t]*USER CODE (BEGIN|END) ([A-Za-z0-9_][A-Za-z0-9_ .-]*?)(?:[ \t]+/[^\r\n]*)?[ \t]*\*/[ \t]*(?:\r?\n|$)",RegexOptions.Multiline);
     private static readonly Regex MarkerPrefix=new(@"^[ \t]*/\*[ \t]*USER CODE (?:BEGIN|END)\b",RegexOptions.Multiline);
     private readonly string contents;
     private readonly List<Block> blocks=[];
@@ -14,7 +14,14 @@ public sealed class UserCodeMerger
     {
         this.contents=contents;
         MatchCollection matches=Marker.Matches(contents);
-        if(matches.Count!=MarkerPrefix.Matches(contents).Count)throw new IOException("USER CODE 标记格式无效。");
+        var prefixes=MarkerPrefix.Matches(contents).Cast<Match>().ToArray();
+        if(matches.Count!=prefixes.Length)
+        {
+            var unmatched=prefixes.Where(p=>!matches.Cast<Match>().Any(m=>m.Index==p.Index))
+                .Select(p=>contents.Substring(p.Index,Math.Min(180,contents.Length-p.Index)).Split(new[]{"\r\n","\n"},StringSplitOptions.None)[0])
+                .Take(3).ToArray();
+            throw new IOException("USER CODE 标记格式无效。"+(unmatched.Length>0?" 未识别："+string.Join(" | ",unmatched):""));
+        }
         Match? begin=null;
         var names=new HashSet<string>(StringComparer.Ordinal);
         foreach(Match match in matches)

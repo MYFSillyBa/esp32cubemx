@@ -95,7 +95,7 @@ internal sealed class WelcomePage : UserControl
         stack.Children.Add(importFile);
         var openStm32 = new Button
         {
-            Content = "打开 STM32 工程（.stmx）…", Background = Brushes.Transparent, BorderThickness = new Thickness(0),
+            Content = "打开 STM32 工程（.stmx / .ioc）…", Background = Brushes.Transparent, BorderThickness = new Thickness(0),
             Foreground = Ui.Accent, FontSize = 11.5, Padding = new Thickness(6, 0), HorizontalAlignment = HorizontalAlignment.Center
         };
         openStm32.Click += (_, _) => OpenStm32Requested?.Invoke();

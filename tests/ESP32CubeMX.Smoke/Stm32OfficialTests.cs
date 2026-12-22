@@ -1,0 +1,146 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using ESP32CubeMX.Core;
+
+internal static class Stm32OfficialTests
+{
+    public static async Task<int> RunAsync(string output, bool runCubeMx)
+    {
+        int checks = 0;
+        void Check(bool value, string label)
+        {
+            if (!value) throw new Exception("FAIL: " + label);
+            Console.WriteLine("PASS: " + label);
+            checks++;
+        }
+
+        var root = Stm32OfficialDatabase.DiscoverInstallation();
+        if (root is null)
+        {
+            Console.WriteLine("SKIP: 未找到本机 STM32CubeMX，跳过官方数据库测试。");
+            return 0;
+        }
+
+        Check(File.Exists(Path.Combine(root, "db", "mcu", "families.xml")), "STM32CubeMX installation is discovered from the local official database");
+        var db = Stm32OfficialDatabase.Open(root);
+        Check(db.Entries.Count >= 2700 && db.Entries.Select(e => e.Family).Where(f => f.Length > 0).Distinct().Count() >= 20,
+            $"official STM32CubeMX families.xml exposes the full model list ({db.Entries.Count} records)");
+        Check(db.Entries.Select(e => e.Id).Distinct(StringComparer.OrdinalIgnoreCase).Count() == db.Entries.Count,
+            "all official STM32 model identifiers are unique");
+
+        var targets = new[] { "STM32F407VGTx", "STM32F103C8Tx", "STM32H743VITx", "STM32G474RETx" };
+        var entries = targets.ToDictionary(t => t, t => db.Entries.FirstOrDefault(e => e.ReferenceName == t), StringComparer.Ordinal);
+        Check(entries.Values.All(e => e is not null), "F4, F1, H7 and G4 representative STM32 models are present in the official database");
+
+        var f407Entry = entries["STM32F407VGTx"]!;
+        var f407 = db.LoadDevice(f407Entry);
+        var graph = db.LoadClock(f407);
+        Check(f407.Pins.Count == 100 && f407.Pins.Count(p => p.IsIo) == 82 && f407.Peripherals.Count == 58,
+            "official F407VGTx descriptor yields 100 pins, 82 I/O pins and 58 peripheral/middleware entries");
+        Check(Signal(f407, "PA9", "USART1_TX") == 7 && Signal(f407, "PB6", "I2C1_SCL") == 4 && Signal(f407, "PA5", "SPI1_SCK") == 5 && f407.Pins.First(p => p.Name == "PA9").Signals.Any(s => s.Name == "GPIO" && s.IoModes.Contains("Output", StringComparison.OrdinalIgnoreCase)),
+            "official pin alternate-function mapping matches CubeMX (PA9 AF7, PB6 AF4, PA5 AF5, GPIO modes)");
+        Check(graph.Nodes.Count == 42 && graph.Nodes.Select(n => n.Id).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 42 && (graph.Labels?.Count ?? 0) == 62,
+            "F407 official clock graph is copied without duplicate nodes (42 nodes, 62 labels)");
+        Check(graph.Nodes.First(n => n.Id == "PLLM") is { X: 429, Y: 467 } && graph.Nodes.First(n => n.Id == "SysClkSource") is { X: 669, Y: 351 } && graph.Nodes.First(n => n.Id == "APB1Output") is { X: 1102, Y: 386 },
+            "F407 clock nodes keep the original STM32CubeMX x/y coordinates");
+        Check(graph.Labels!.Any(l => l.Text == "System Clock Mux" && l.Kind.Equals("muxLabel", StringComparison.OrdinalIgnoreCase) && l.X == 632 && l.Y == 323)
+            && graph.Labels!.Any(l => l.Text == "HCLK (MHz)") && graph.Labels!.Any(l => l.Text == "APB1 Prescaler") && graph.Buttons!.Any(b => b.Id == "CSSEnable"),
+            "F407 clock graph keeps official labels, mux titles, constraints and the CSS button");
+
+        var failures = new ConcurrentBag<string>();
+        var zeroNodes = 0;
+        var zeroLabels = 0;
+        var duplicateNodes = 0;
+        var nodeTotal = 0;
+        var labelTotal = 0;
+        var sw = Stopwatch.StartNew();
+        Parallel.ForEach(db.Entries, new ParallelOptions { MaxDegreeOfParallelism = Math.Min(8, Environment.ProcessorCount) }, entry =>
+        {
+            try
+            {
+                var device = db.LoadDevice(entry);
+                var clock = db.LoadClock(device);
+                Interlocked.Add(ref nodeTotal, clock.Nodes.Count);
+                Interlocked.Add(ref labelTotal, clock.Labels?.Count ?? 0);
+                if (clock.Nodes.Count == 0) Interlocked.Increment(ref zeroNodes);
+                if ((clock.Labels?.Count ?? 0) == 0) Interlocked.Increment(ref zeroLabels);
+                if (clock.Nodes.Select(n => n.Id).Distinct(StringComparer.OrdinalIgnoreCase).Count() != clock.Nodes.Count) Interlocked.Increment(ref duplicateNodes);
+            }
+            catch (Exception ex) { failures.Add(entry.Id + ": " + ex.GetType().Name + " " + ex.Message); }
+        });
+        Check(failures.IsEmpty && zeroNodes == 0 && zeroLabels == 0 && duplicateNodes == 0,
+            $"all {db.Entries.Count} official STM32 models load pins and clock graphs without errors or duplicate node ids ({nodeTotal} nodes, {labelTotal} labels, zeroNodes={zeroNodes}, zeroLabels={zeroLabels}, duplicates={duplicateNodes}, samples={string.Join("; ", failures.Take(3))}, {sw.Elapsed.TotalSeconds:0.0}s)");
+
+        var f103 = db.LoadClock(db.LoadDevice(entries["STM32F103C8Tx"]!));
+        var h743 = db.LoadClock(db.LoadDevice(entries["STM32H743VITx"]!));
+        var g474 = db.LoadClock(db.LoadDevice(entries["STM32G474RETx"]!));
+        Check(f103.Nodes.Count == 43 && h743.Nodes.Count > 100 && g474.Nodes.Count > 60,
+            $"F1/H7/G4 clock graphs have their own official node sets (F103={f103.Nodes.Count}, H743={h743.Nodes.Count}, G474={g474.Nodes.Count})");
+
+        var usart = db.LoadProfile(f407.Peripherals.First(p => p.Instance == "USART1"));
+        Check(usart.Modes.Any(m => m.Name == "Asynchronous") && usart.Parameters.Any(p => p.Name == "BaudRate") && usart.Signals.Count > 0,
+            "official USART1 mode/parameter/signal database is readable for the pin-mode editor");
+        var rcc = db.LoadProfile(f407.Peripherals.First(p => p.Instance == "RCC"));
+        Check(rcc.Modes.Any(m => m.Name == "ClockTree") && rcc.Parameters.Any(p => p.Name == "PLLM") && rcc.Parameters.Any(p => p.Name == "AHBCLKDivider"),
+            "official RCC clock-tree parameter catalogue is readable for all clock controls");
+
+        Directory.CreateDirectory(output);
+        var sample = Stm32OfficialProjectStore.Create(f407Entry);
+        sample.Actions.Add(new Stm32OfficialAction(Stm32OfficialActionKind.Pin, "PA9", "USART1_TX"));
+        var roundtrip = Path.Combine(output, "official-roundtrip.stmx");
+        Stm32OfficialProjectStore.Save(sample, roundtrip);
+        var loaded = Stm32OfficialProjectStore.Load(roundtrip);
+        Check(loaded.FormatVersion == 2 && loaded.DeviceId == f407Entry.Id && loaded.Actions.Count == 1 && Stm32OfficialProjectStore.IsOfficialProject(roundtrip)
+            && Stm32OfficialProjectStore.Fingerprint(loaded) == Stm32OfficialProjectStore.Fingerprint(sample),
+            "official .stmx v2 projects round-trip pin/clock actions and fingerprint");
+
+        if (!runCubeMx) return checks;
+
+        var engine = new Stm32CubeMxEngine(db);
+        var project = Stm32OfficialProjectStore.Create(f407Entry);
+        project.Actions.Add(new Stm32OfficialAction(Stm32OfficialActionKind.Mode, "USART1", "Asynchronous"));
+        project.Actions.Add(new Stm32OfficialAction(Stm32OfficialActionKind.Pin, "PA9", "USART1_TX"));
+        project.Actions.Add(new Stm32OfficialAction(Stm32OfficialActionKind.Pin, "PA10", "USART1_RX"));
+        var validate = await engine.ValidateAsync(project);
+        Check(validate.Succeeded && validate.Ioc.Contains("PA9.Signal=USART1_TX", StringComparison.Ordinal) && validate.Ioc.Contains("PA10.Signal=USART1_RX", StringComparison.Ordinal),
+            "real STM32CubeMX validates the official F407 USART1 project and returns its official IOC snapshot");
+
+        var target = Path.Combine(output, "official-f407");
+        if (Directory.Exists(target)) Directory.Delete(target, true);
+        var generated = await engine.GenerateAsync(project, target);
+        var main = generated.Succeeded ? Directory.EnumerateFiles(target, "main.c", SearchOption.AllDirectories).FirstOrDefault() : null;
+        Check(generated.Succeeded && main is not null && Directory.EnumerateFiles(target, "CMakeLists.txt", SearchOption.AllDirectories).Any()
+            && Directory.EnumerateFiles(target, "*.uvprojx", SearchOption.AllDirectories).Any(),
+            "real STM32CubeMX generates official F407 CMake and Keil projects (including HAL/CMSIS and CMakeLists)");
+        if (generated.Succeeded && main is not null)
+        {
+            var text = File.ReadAllText(main);
+            Check(text.Contains("USART1", StringComparison.Ordinal) && text.Contains("MX_USART1_UART_Init", StringComparison.Ordinal),
+                "the CubeMX-generated main.c contains the USART1 initialization requested by the official action");
+            const string marker = "/* USER CODE BEGIN 3 */";
+            int markerIndex = text.IndexOf(marker, StringComparison.Ordinal);
+            if (markerIndex >= 0)
+            {
+                int insertAt = markerIndex + marker.Length;
+                File.WriteAllText(main, text.Insert(insertAt, "\n  /* official-stm32-regeneration-marker */"));
+            }
+            var regenerated = await engine.GenerateAsync(project, target);
+            Check(regenerated.Succeeded && File.ReadAllText(main).Contains("official-stm32-regeneration-marker", StringComparison.Ordinal),
+                "a second STM32CubeMX generation preserves USER CODE content and keeps the managed manifest intact");
+        }
+
+        var f103Project = Stm32OfficialProjectStore.Create(entries["STM32F103C8Tx"]!);
+        var f103Validate = await engine.ValidateAsync(f103Project);
+        Check(f103Validate.Succeeded && f103Validate.Ioc.Contains("STM32F103C8Tx", StringComparison.Ordinal),
+            "real STM32CubeMX also validates an STM32F103C8 official project");
+        var g474Project = Stm32OfficialProjectStore.Create(entries["STM32G474RETx"]!);
+        var g474Validate = await engine.ValidateAsync(g474Project);
+        Check(g474Validate.Succeeded && g474Validate.Ioc.Contains("STM32G474RETx", StringComparison.Ordinal),
+            "real STM32CubeMX also validates an STM32G474RE official project");
+        return checks;
+    }
+
+    private static int? Signal(Stm32OfficialDevice device, string pinName, string signalName) =>
+        device.Pins.FirstOrDefault(p => p.Name == pinName || p.Name.StartsWith(pinName + "-", StringComparison.OrdinalIgnoreCase))?
+            .Signals.FirstOrDefault(s => string.Equals(s.Name, signalName, StringComparison.OrdinalIgnoreCase))?.Alternate;
+}

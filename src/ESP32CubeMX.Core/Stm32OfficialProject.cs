@@ -1,0 +1,379 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
+
+namespace ESP32CubeMX.Core;
+
+public enum Stm32OfficialActionKind
+{
+    Mode,
+    Pin,
+    GpioParameter,
+    IpParameter,
+    Clock,
+    ClockResolve,
+    DmaAdd,
+    DmaDelete,
+    DmaFlow,
+    DmaParameter,
+    NvicEnable,
+    NvicDisable,
+    NvicPriorityGroup,
+    NvicPriority,
+    NvicSubpriority,
+    NvicHandler,
+    NvicFreeRtos,
+    Driver,
+    Context,
+    ContextProject,
+    PackEnable,
+    PackValidate,
+    UserConstant,
+    ClearPinout
+}
+
+/// <summary>
+/// One official CubeMX CLI action. Field usage per kind:
+/// Mode: Target=peripheral, Name=mode name.
+/// Pin: Target=pin, Name=signal (empty clears the pin).
+/// GpioParameter: Target=pin, Name=parameter, Value=value.
+/// IpParameter: Target=peripheral, Name=parameter, Value=value.
+/// Clock: Target=clock node id, Value=value.
+/// ClockResolve: no fields.
+/// DmaAdd/DmaDelete: Target=request.
+/// DmaFlow: Target=request, Name=flow.
+/// DmaParameter: Target=request, Name=parameter, Value=value, Extra=optional flow.
+/// NvicEnable/NvicDisable/NvicPriority/NvicSubpriority/NvicHandler/NvicFreeRtos: Target=IRQ number, Value=priority/bool.
+/// NvicPriorityGroup: Target=group.
+/// Driver: Target=peripheral, Name=HAL|LL.
+/// Context: Target=context name, Name=IP.
+/// ContextProject: Target=mcu reference name, Name=context.
+/// PackEnable: Target=vendor, Name=pack, Value=version, Extra=class|group|variant (pipe delimited, strict).
+/// PackValidate: no fields.
+/// UserConstant: Target=name, Value=value.
+/// ClearPinout: no fields.
+/// </summary>
+public sealed record Stm32OfficialAction(Stm32OfficialActionKind Kind, string Target = "", string Name = "", string Value = "", string Extra = "");
+
+public sealed class Stm32OfficialProject
+{
+    public int FormatVersion { get; set; } = 2;
+    public string Name { get; set; } = "STM32Project";
+    public string DeviceId { get; set; } = "";
+    public string ReferenceName { get; set; } = "";
+    public string Toolchain { get; set; } = "CMake";
+    public string FirmwarePath { get; set; } = "";
+    public bool SplitPeripheralFiles { get; set; } = true;
+    public string LibraryCopyMode { get; set; } = "copy only";
+    public string Compiler { get; set; } = "GCC";
+    public string InitialIoc { get; set; } = "";
+    public string VerifiedIoc { get; set; } = "";
+    public List<Stm32OfficialAction> Actions { get; set; } = [];
+    public string VerifiedFingerprint { get; set; } = "";
+}
+
+public static class Stm32OfficialProjectStore
+{
+    public const int CurrentFormatVersion = 2;
+    public const string Extension = ".stmx";
+
+    private static readonly JsonSerializerOptions Json = new()
+    {
+        WriteIndented = true,
+        PropertyNameCaseInsensitive = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.Never,
+        Converters = { new JsonStringEnumConverter() }
+    };
+
+    public static Stm32OfficialProject Load(string file)
+    {
+        if (string.IsNullOrWhiteSpace(file)) throw new ArgumentException("Project file is required.", nameof(file));
+        var project = JsonSerializer.Deserialize<Stm32OfficialProject>(File.ReadAllText(file), Json)
+            ?? throw new InvalidDataException("STM32 project file is empty.");
+        if (project.FormatVersion != CurrentFormatVersion)
+            throw new InvalidDataException($"Unsupported STM32 project format version {project.FormatVersion}.");
+        project.Actions ??= [];
+        return project;
+    }
+
+    public static void Save(Stm32OfficialProject project, string file)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        if (string.IsNullOrWhiteSpace(file)) throw new ArgumentException("Project file is required.", nameof(file));
+        project.FormatVersion = CurrentFormatVersion;
+        project.Actions ??= [];
+        ProjectStore.WriteAtomically(file, JsonSerializer.Serialize(project, Json));
+    }
+
+    public static Stm32OfficialProject Clone(Stm32OfficialProject project)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        return JsonSerializer.Deserialize<Stm32OfficialProject>(JsonSerializer.Serialize(project, Json), Json)
+            ?? throw new InvalidDataException("Failed to clone STM32 project.");
+    }
+
+    public static Stm32OfficialProject Create(Stm32DeviceEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        return new Stm32OfficialProject
+        {
+            Name = SanitizeName(entry.ReferenceName),
+            DeviceId = entry.Id,
+            ReferenceName = entry.ReferenceName
+        };
+    }
+
+    public static Stm32OfficialProject ImportIoc(string filename, Stm32OfficialDatabase db)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        if (string.IsNullOrWhiteSpace(filename) || !File.Exists(filename))
+            throw new FileNotFoundException("IOC file was not found.", filename);
+
+        var text = File.ReadAllText(filename);
+        var values = Stm32IocDocument.Parse(text);
+        var reference = Stm32IocDocument.IdentifyReference(values)
+            ?? throw new InvalidDataException("IOC file does not identify an STM32 device (Mcu.UserName/Mcu.Name).");
+
+        var entry = db.Entries.FirstOrDefault(e =>
+                string.Equals(e.ReferenceName, reference, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(e.DescriptorName, reference, StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidDataException($"Device '{reference}' is not present in the official STM32 database.");
+
+        var project = Create(entry);
+        project.InitialIoc = text;
+        // Imported IOC is only a starting point; it must be validated by STM32CubeMX before it is trusted.
+        project.VerifiedIoc = "";
+        project.VerifiedFingerprint = "";
+        return project;
+    }
+
+    public static bool IsOfficialProject(string filename)
+    {
+        if (string.IsNullOrWhiteSpace(filename) || !File.Exists(filename)) return false;
+        try
+        {
+            using var stream = File.OpenRead(filename);
+            using var document = JsonDocument.Parse(stream);
+            if (document.RootElement.ValueKind != JsonValueKind.Object) return false;
+            foreach (var property in document.RootElement.EnumerateObject())
+            {
+                if (!string.Equals(property.Name, "FormatVersion", StringComparison.OrdinalIgnoreCase)) continue;
+                return property.Value.ValueKind == JsonValueKind.Number
+                    && property.Value.TryGetInt32(out var version)
+                    && version == CurrentFormatVersion;
+            }
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or NotSupportedException)
+        {
+            return false;
+        }
+    }
+
+    public static string Fingerprint(Stm32OfficialProject project)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        var builder = new StringBuilder();
+        builder.Append("v").Append(CurrentFormatVersion).Append('\n');
+        builder.Append("name=").Append(project.Name).Append('\n');
+        builder.Append("device=").Append(project.DeviceId).Append('\n');
+        builder.Append("ref=").Append(project.ReferenceName).Append('\n');
+        builder.Append("toolchain=").Append(project.Toolchain).Append('\n');
+        builder.Append("firmware=").Append(project.FirmwarePath).Append('\n');
+        builder.Append("split=").Append(project.SplitPeripheralFiles ? '1' : '0').Append('\n');
+        builder.Append("copy=").Append(project.LibraryCopyMode).Append('\n');
+        builder.Append("compiler=").Append(project.Compiler).Append('\n');
+        builder.Append("initial=").Append(Sha256(project.InitialIoc ?? "")).Append('\n');
+        foreach (var action in project.Actions ?? [])
+        {
+            builder.Append("action=").Append(action.Kind).Append('|')
+                .Append(action.Target).Append('|').Append(action.Name).Append('|')
+                .Append(action.Value).Append('|').Append(action.Extra).Append('\n');
+        }
+        return Sha256(builder.ToString());
+    }
+
+    internal static string Sha256(string text) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text ?? "")));
+
+    internal static string SanitizeName(string? value)
+    {
+        var raw = string.IsNullOrWhiteSpace(value) ? "STM32Project" : value.Trim();
+        var builder = new StringBuilder(raw.Length);
+        foreach (var ch in raw)
+        {
+            if (char.IsLetterOrDigit(ch) || ch is '_' or '-' or '.') builder.Append(ch);
+            else if (char.IsWhiteSpace(ch)) builder.Append('_');
+        }
+        var result = builder.ToString().Trim('_', '.');
+        return string.IsNullOrWhiteSpace(result) ? "STM32Project" : result;
+    }
+}
+
+/// <summary>
+/// Reader for real STM32CubeMX .ioc files (Java properties format).
+/// </summary>
+public static class Stm32IocDocument
+{
+    private static readonly Regex PinKeyRegex = new(@"^Mcu\.Pin(?<n>[0-9]+)$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex PinSignalKeyRegex = new(@"^Mcu\.Pin(?<n>[0-9]+)\.Signal$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex PinGpioKeyRegex = new(@"^Mcu\.Pin(?<n>[0-9]+)\.GPIO(?<rest>\..+)?$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    public static IReadOnlyDictionary<string, string> Parse(string text)
+    {
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (string.IsNullOrEmpty(text)) return result;
+
+        var lines = SplitLogicalLines(text);
+        foreach (var line in lines)
+        {
+            var trimmed = line.TrimStart();
+            if (trimmed.Length == 0) continue;
+            if (trimmed[0] is '#' or '!') continue;
+
+            var (key, value) = SplitKeyValue(trimmed);
+            if (key.Length == 0) continue;
+            result[Unescape(key)] = Unescape(value);
+        }
+        return result;
+    }
+
+    public static IReadOnlyDictionary<string, string> ActivePins(string text)
+    {
+        var values = Parse(text);
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in values)
+        {
+            var match = PinKeyRegex.Match(pair.Key);
+            if (!match.Success) continue;
+            var pin = pair.Value.Trim();
+            if (pin.Length == 0) continue;
+
+            // Official CubeMX stores the signal under the referenced pin name (e.g. PA9.Signal=USART1_TX).
+            // Older/alternate files may use Mcu.PinN.Signal; fall back to that.
+            var signal = GetValue(values, pin + ".Signal")
+                ?? GetValue(values, "Mcu.Pin" + match.Groups["n"].Value + ".Signal")
+                ?? "";
+            signal = signal.Trim();
+            if (signal.Length == 0) continue;
+            result[pin] = signal;
+        }
+        return result;
+    }
+
+    public static string? GetValue(IReadOnlyDictionary<string, string> values, string key)
+    {
+        if (values is null || string.IsNullOrEmpty(key)) return null;
+        if (values.TryGetValue(key, out var direct)) return direct;
+        if (values.TryGetValue(key + ".Ext", out var extended)) return extended;
+        return null;
+    }
+
+    public static string? IdentifyReference(IReadOnlyDictionary<string, string> values)
+    {
+        foreach (var key in new[] { "Mcu.UserName", "Mcu.Name", "Mcu.CPN" })
+        {
+            var value = GetValue(values, key);
+            if (!string.IsNullOrWhiteSpace(value)) return value.Trim();
+        }
+        return null;
+    }
+
+    public static bool MatchesReference(IReadOnlyDictionary<string, string> values, string referenceName)
+    {
+        if (string.IsNullOrWhiteSpace(referenceName)) return false;
+        var reference = IdentifyReference(values);
+        if (string.IsNullOrWhiteSpace(reference)) return false;
+        return string.Equals(reference, referenceName.Trim(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static List<string> SplitLogicalLines(string text)
+    {
+        var lines = new List<string>();
+        var current = new StringBuilder();
+        var index = 0;
+        while (index < text.Length)
+        {
+            var start = index;
+            while (index < text.Length && text[index] is not ('\r' or '\n')) index++;
+            var segment = text[start..index];
+            if (index < text.Length && text[index] == '\r') index++;
+            if (index < text.Length && text[index] == '\n') index++;
+
+            var continuation = EndsWithOddBackslashes(segment);
+            if (continuation) segment = segment[..^1];
+            current.Append(segment);
+            if (!continuation)
+            {
+                lines.Add(current.ToString());
+                current.Clear();
+            }
+        }
+        if (current.Length > 0) lines.Add(current.ToString());
+        return lines;
+    }
+
+    private static bool EndsWithOddBackslashes(string segment)
+    {
+        var count = 0;
+        for (var i = segment.Length - 1; i >= 0 && segment[i] == '\\'; i--) count++;
+        return count % 2 == 1;
+    }
+
+    private static (string Key, string Value) SplitKeyValue(string line)
+    {
+        var index = 0;
+        var escaped = false;
+        while (index < line.Length)
+        {
+            var ch = line[index];
+            if (escaped) { escaped = false; index++; continue; }
+            if (ch == '\\') { escaped = true; index++; continue; }
+            if (ch is '=' or ':') break;
+            if (char.IsWhiteSpace(ch)) break;
+            index++;
+        }
+
+        var key = line[..index];
+        var position = index;
+        while (position < line.Length && char.IsWhiteSpace(line[position])) position++;
+        if (position < line.Length && line[position] is '=' or ':')
+        {
+            position++;
+            while (position < line.Length && char.IsWhiteSpace(line[position])) position++;
+        }
+        return (key, position >= line.Length ? "" : line[position..]);
+    }
+
+    private static string Unescape(string value)
+    {
+        if (value.IndexOf('\\') < 0) return value;
+        var builder = new StringBuilder(value.Length);
+        for (var i = 0; i < value.Length; i++)
+        {
+            var ch = value[i];
+            if (ch != '\\' || i + 1 >= value.Length) { builder.Append(ch); continue; }
+            var next = value[++i];
+            switch (next)
+            {
+                case 't': builder.Append('\t'); break;
+                case 'n': builder.Append('\n'); break;
+                case 'r': builder.Append('\r'); break;
+                case 'f': builder.Append('\f'); break;
+                case 'u':
+                    if (i + 4 < value.Length && int.TryParse(value.AsSpan(i + 1, 4), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var code))
+                    {
+                        builder.Append((char)code);
+                        i += 4;
+                    }
+                    else builder.Append('u');
+                    break;
+                default: builder.Append(next); break;
+            }
+        }
+        return builder.ToString();
+    }
+}

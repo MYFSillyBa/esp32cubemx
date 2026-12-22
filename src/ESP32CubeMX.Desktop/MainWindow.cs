@@ -1087,7 +1087,20 @@ public sealed partial class MainWindow : Window
         if(path is not null&&!File.Exists(path)){SetStatus("找不到 STM32 工程："+path);return;}
         try
         {
-            await new Stm32Window(path).ShowDialog(this);
+            var isLegacy=path is not null&&path.EndsWith(".stmx",StringComparison.OrdinalIgnoreCase)&&!Stm32OfficialProjectStore.IsOfficialProject(path);
+            var installation=isLegacy?null:Stm32OfficialDatabase.DiscoverInstallation();
+            if(installation is not null)
+            {
+                SetStatus("正在加载 STM32CubeMX 官方数据库…");
+                var db=await Task.Run(()=>Stm32OfficialDatabase.Open(installation));
+                SetStatus($"已加载 {db.Entries.Count} 个 STM32 型号记录");
+                await new Stm32OfficialWindow(db,path).ShowDialog(this);
+            }
+            else
+            {
+                await new Stm32Window(path).ShowDialog(this);
+                if(!isLegacy)SetStatus("未找到本机 STM32CubeMX 数据库，已打开 F407 快速配置。");
+            }
             SetStatus("已返回 ESP32 工作台");
         }
         catch(Exception ex){SetStatus("打开 STM32 工程失败："+ex.Message);}
@@ -1095,7 +1108,7 @@ public sealed partial class MainWindow : Window
 
     private async Task OpenStm32FromPickerAsync()
     {
-        var files=await StorageProvider.OpenFilePickerAsync(new(){Title="打开 STM32 工程",FileTypeFilter=[new("STM32 工程"){Patterns=["*.stmx"]}]});
+        var files=await StorageProvider.OpenFilePickerAsync(new(){Title="打开 STM32 工程",FileTypeFilter=[new("STM32 工程"){Patterns=["*.stmx","*.ioc"]}]});
         if(files.FirstOrDefault()?.TryGetLocalPath() is string path)await OpenStm32Async(path);
     }
 

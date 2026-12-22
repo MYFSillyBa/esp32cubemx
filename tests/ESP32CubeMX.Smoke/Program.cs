@@ -222,6 +222,7 @@ if(args.Length>1&&File.Exists(args[1]))
 checks += await SchematicSyncTests.RunAsync(output, fake55);
 checks += await SchematicV071Tests.RunAsync(fake55);
 checks += ClockTreeTests.Run(fake55, projectSdk);
+checks += await Stm32Tests.RunAsync(output,args.Contains("--stm32"));
 checks += await EngineeringTests.RunAsync(output,args.Contains("--engineering-idf")?projectSdk:fake55,args.Contains("--engineering-idf"));
 string? Option(string flag){int index=Array.IndexOf(args,flag);return index>=0&&index+1<args.Length?args[index+1]:null;}
 checks += await PortableFirmwareTests.RunAsync(output,args.Contains("--portable-idf")||args.Contains("--repair-idf")?projectSdk:fake55,args.Contains("--portable-idf"),args.Contains("--repair-idf"),Option("--native-compiler"),Option("--static-compiler"),Option("--repair-cache"));

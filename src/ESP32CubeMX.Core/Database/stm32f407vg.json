@@ -1,0 +1,1340 @@
+{
+  "id": "stm32f407vg",
+  "name": "STM32F407VGT6",
+  "referenceName": "STM32F407V(E-G)Tx",
+  "family": "STM32F4",
+  "line": "STM32F407/417",
+  "package": "LQFP100",
+  "core": "Arm Cortex-M4",
+  "flashKb": 1024,
+  "ramKb": 128,
+  "ccmRamKb": 64,
+  "maxCpuMHz": 168,
+  "source": "STM32CubeMX DB V3.0 (STM32F407V(E-G)Tx.xml + GPIO-STM32F417_gpio_v1_0_Modes.xml)",
+  "sourceSha256": "7c91ec18811286d38edeb48005a9f47df7bf89c26466ea77c4921eab4934dd8b",
+  "pins": [
+    {
+      "number": 1,
+      "name": "PE2",
+      "type": "I/O",
+      "port": "E",
+      "bit": 2,
+      "signals": []
+    },
+    {
+      "number": 2,
+      "name": "PE3",
+      "type": "I/O",
+      "port": "E",
+      "bit": 3,
+      "signals": []
+    },
+    {
+      "number": 3,
+      "name": "PE4",
+      "type": "I/O",
+      "port": "E",
+      "bit": 4,
+      "signals": []
+    },
+    {
+      "number": 4,
+      "name": "PE5",
+      "type": "I/O",
+      "port": "E",
+      "bit": 5,
+      "signals": [
+        {
+          "name": "TIM9_CH1",
+          "af": 3
+        }
+      ]
+    },
+    {
+      "number": 5,
+      "name": "PE6",
+      "type": "I/O",
+      "port": "E",
+      "bit": 6,
+      "signals": [
+        {
+          "name": "TIM9_CH2",
+          "af": 3
+        }
+      ]
+    },
+    {
+      "number": 6,
+      "name": "VBAT",
+      "type": "Power",
+      "port": "",
+      "bit": 0,
+      "signals": []
+    },
+    {
+      "number": 7,
+      "name": "PC13-ANTI_TAMP",
+      "type": "I/O",
+      "port": "C",
+      "bit": 13,
+      "signals": []
+    },
+    {
+      "number": 8,
+      "name": "PC14-OSC32_IN",
+      "type": "I/O",
+      "port": "C",
+      "bit": 14,
+      "signals": []
+    },
+    {
+      "number": 9,
+      "name": "PC15-OSC32_OUT",
+      "type": "I/O",
+      "port": "C",
+      "bit": 15,
+      "signals": []
+    },
+    {
+      "number": 10,
+      "name": "VSS",
+      "type": "Power",
+      "port": "",
+      "bit": 0,
+      "signals": []
+    },
+    {
+      "number": 11,
+      "name": "VDD",
+      "type": "Power",
+      "port": "",
+      "bit": 0,
+      "signals": []
+    },
+    {
+      "number": 12,
+      "name": "PH0-OSC_IN",
+      "type": "I/O",
+      "port": "H",
+      "bit": 0,
+      "signals": []
+    },
+    {
+      "number": 13,
+      "name": "PH1-OSC_OUT",
+      "type": "I/O",
+      "port": "H",
+      "bit": 1,
+      "signals": []
+    },
+    {
+      "number": 14,
+      "name": "NRST",
+      "type": "Reset",
+      "port": "",
+      "bit": 0,
+      "signals": []
+    },
+    {
+      "number": 15,
+      "name": "PC0",
+      "type": "I/O",
+      "port": "C",
+      "bit": 0,
+      "signals": [
+        {
+          "name": "ADC1_IN10",
+          "af": 0
+        }
+      ]
+    },
+    {
+      "number": 16,
+      "name": "PC1",
+      "type": "I/O",
+      "port": "C",
+      "bit": 1,
+      "signals": [
+        {
+          "name": "ADC1_IN11",
+          "af": 0
+        }
+      ]
+    },
+    {
+      "number": 17,
+      "name": "PC2",
+      "type": "I/O",
+      "port": "C",
+      "bit": 2,
+      "signals": [
+        {
+          "name": "SPI2_MISO",
+          "af": 5
+        },
+        {
+          "name": "ADC1_IN12",
+          "af": 0
+        }
+      ]
+    },
+    {
+      "number": 18,
+      "name": "PC3",
+      "type": "I/O",
+      "port": "C",
+      "bit": 3,
+      "signals": [
+        {
+          "name": "SPI2_MOSI",
+          "af": 5
+        },
+        {
+          "name": "ADC1_IN13",
+          "af": 0
+        }
+      ]
+    },
+    {
+      "number": 19,
+      "name": "VDD",
+      "type": "Power",
+      "port": "",
+      "bit": 0,
+      "signals": []
+    },
+    {
+      "number": 20,
+      "name": "VSSA",
+      "type": "Power",
+      "port": "",
+      "bit": 0,
+      "signals": []
+    },
+    {
+      "number": 21,
+      "name": "VREF+",
+      "type": "Power",
+      "port": "",
+      "bit": 0,
+      "signals": []
+    },
+    {
+      "number": 22,
+      "name": "VDDA",
+      "type": "Power",
+      "port": "",
+      "bit": 0,
+      "signals": []
+    },
+    {
+      "number": 23,
+      "name": "PA0-WKUP",
+      "type": "I/O",
+      "port": "A",
+      "bit": 0,
+      "signals": [
+        {
+          "name": "TIM2_CH1",
+          "af": 1
+        },
+        {
+          "name": "TIM5_CH1",
+          "af": 2
+        },
+        {
+          "name": "UART4_TX",
+          "af": 8
+        },
+        {
+          "name": "ADC1_IN0",
+          "af": 0
+        }
+      ]
+    },
+    {
+      "number": 24,
+      "name": "PA1",
+      "type": "I/O",
+      "port": "A",
+      "bit": 1,
+      "signals": [
+        {
+          "name": "TIM2_CH2",
+          "af": 1
+        },
+        {
+          "name": "TIM5_CH2",
+          "af": 2
+        },
+        {
+          "name": "UART4_RX",
+          "af": 8
+        },
+        {
+          "name": "ADC1_IN1",
+          "af": 0
+        }
+      ]
+    },
+    {
+      "number": 25,
+      "name": "PA2",
+      "type": "I/O",
+      "port": "A",
+      "bit": 2,
+      "signals": [
+        {
+          "name": "TIM2_CH3",
+          "af": 1
+        },
+        {
+          "name": "TIM5_CH3",
+          "af": 2
+        },
+        {
+          "name": "TIM9_CH1",
+          "af": 3
+        },
+        {
+          "name": "USART2_TX",
+          "af": 7
+        },
+        {
+          "name": "ADC1_IN2",
+          "af": 0
+        }
+      ]
+    },
+    {
+      "number": 26,
+      "name": "PA3",
+      "type": "I/O",
+      "port": "A",
+      "bit": 3,
+      "signals": [
+        {
+          "name": "TIM2_CH4",
+          "af": 1
+        },
+        {
+          "name": "TIM5_CH4",
+          "af": 2
+        },
+        {
+          "name": "TIM9_CH2",
+          "af": 3
+        },
+        {
+          "name": "USART2_RX",
+          "af": 7
+        },
+        {
+          "name": "ADC1_IN3",
+          "af": 0
+        }
+      ]
+    },
+    {
+      "number": 27,
+      "name": "VSS",
+      "type": "Power",
+      "port": "",
+      "bit": 0,
+      "signals": []
+    },
+    {
+      "number": 28,
+      "name": "VDD",
+      "type": "Power",
+      "port": "",
+      "bit": 0,
+      "signals": []
+    },
+    {
+      "number": 29,
+      "name": "PA4",
+      "type": "I/O",
+      "port": "A",
+      "bit": 4,
+      "signals": [
+        {
+          "name": "ADC1_IN4",
+          "af": 0
+        }
+      ]
+    },
+    {
+      "number": 30,
+      "name": "PA5",
+      "type": "I/O",
+      "port": "A",
+      "bit": 5,
+      "signals": [
+        {
+          "name": "SPI1_SCK",
+          "af": 5
+        },
+        {
+          "name": "TIM2_CH1",
+          "af": 1
+        },
+        {
+          "name": "ADC1_IN5",
+          "af": 0
+        }
+      ]
+    },
+    {
+      "number": 31,
+      "name": "PA6",
+      "type": "I/O",
+      "port": "A",
+      "bit": 6,
+      "signals": [
+        {
+          "name": "SPI1_MISO",
+          "af": 5
+        },
+        {
+          "name": "TIM13_CH1",
+          "af": 9
+        },
+        {
+          "name": "TIM3_CH1",
+          "af": 2
+        },
+        {
+          "name": "ADC1_IN6",
+          "af": 0
+        }
+      ]
+    },
+    {
+      "number": 32,
+      "name": "PA7",
+      "type": "I/O",
+      "port": "A",
+      "bit": 7,
+      "signals": [
+        {
+          "name": "SPI1_MOSI",
+          "af": 5
+        },
+        {
+          "name": "TIM14_CH1",
+          "af": 9
+        },
+        {
+          "name": "TIM3_CH2",
+          "af": 2
+        },
+        {
+          "name": "ADC1_IN7",
+          "af": 0
+        }
+      ]
+    },
+    {
+      "number": 33,
+      "name": "PC4",
+      "type": "I/O",
+      "port": "C",
+      "bit": 4,
+      "signals": [
+        {
+          "name": "ADC1_IN14",
+          "af": 0
+        }
+      ]
+    },
+    {
+      "number": 34,
+      "name": "PC5",
+      "type": "I/O",
+      "port": "C",
+      "bit": 5,
+      "signals": [
+        {
+          "name": "ADC1_IN15",
+          "af": 0
+        }
+      ]
+    },
+    {
+      "number": 35,
+      "name": "PB0",
+      "type": "I/O",
+      "port": "B",
+      "bit": 0,
+      "signals": [
+        {
+          "name": "TIM3_CH3",
+          "af": 2
+        },
+        {
+          "name": "ADC1_IN8",
+          "af": 0
+        }
+      ]
+    },
+    {
+      "number": 36,
+      "name": "PB1",
+      "type": "I/O",
+      "port": "B",
+      "bit": 1,
+      "signals": [
+        {
+          "name": "TIM3_CH4",
+          "af": 2
+        },
+        {
+          "name": "ADC1_IN9",
+          "af": 0
+        }
+      ]
+    },
+    {
+      "number": 37,
+      "name": "PB2",
+      "type": "I/O",
+      "port": "B",
+      "bit": 2,
+      "signals": []
+    },
+    {
+      "number": 38,
+      "name": "PE7",
+      "type": "I/O",
+      "port": "E",
+      "bit": 7,
+      "signals": []
+    },
+    {
+      "number": 39,
+      "name": "PE8",
+      "type": "I/O",
+      "port": "E",
+      "bit": 8,
+      "signals": []
+    },
+    {
+      "number": 40,
+      "name": "PE9",
+      "type": "I/O",
+      "port": "E",
+      "bit": 9,
+      "signals": [
+        {
+          "name": "TIM1_CH1",
+          "af": 1
+        }
+      ]
+    },
+    {
+      "number": 41,
+      "name": "PE10",
+      "type": "I/O",
+      "port": "E",
+      "bit": 10,
+      "signals": []
+    },
+    {
+      "number": 42,
+      "name": "PE11",
+      "type": "I/O",
+      "port": "E",
+      "bit": 11,
+      "signals": [
+        {
+          "name": "TIM1_CH2",
+          "af": 1
+        }
+      ]
+    },
+    {
+      "number": 43,
+      "name": "PE12",
+      "type": "I/O",
+      "port": "E",
+      "bit": 12,
+      "signals": []
+    },
+    {
+      "number": 44,
+      "name": "PE13",
+      "type": "I/O",
+      "port": "E",
+      "bit": 13,
+      "signals": [
+        {
+          "name": "TIM1_CH3",
+          "af": 1
+        }
+      ]
+    },
+    {
+      "number": 45,
+      "name": "PE14",
+      "type": "I/O",
+      "port": "E",
+      "bit": 14,
+      "signals": [
+        {
+          "name": "TIM1_CH4",
+          "af": 1
+        }
+      ]
+    },
+    {
+      "number": 46,
+      "name": "PE15",
+      "type": "I/O",
+      "port": "E",
+      "bit": 15,
+      "signals": []
+    },
+    {
+      "number": 47,
+      "name": "PB10",
+      "type": "I/O",
+      "port": "B",
+      "bit": 10,
+      "signals": [
+        {
+          "name": "I2C2_SCL",
+          "af": 4
+        },
+        {
+          "name": "SPI2_SCK",
+          "af": 5
+        },
+        {
+          "name": "TIM2_CH3",
+          "af": 1
+        },
+        {
+          "name": "USART3_TX",
+          "af": 7
+        }
+      ]
+    },
+    {
+      "number": 48,
+      "name": "PB11",
+      "type": "I/O",
+      "port": "B",
+      "bit": 11,
+      "signals": [
+        {
+          "name": "I2C2_SDA",
+          "af": 4
+        },
+        {
+          "name": "TIM2_CH4",
+          "af": 1
+        },
+        {
+          "name": "USART3_RX",
+          "af": 7
+        }
+      ]
+    },
+    {
+      "number": 49,
+      "name": "VCAP_1",
+      "type": "Power",
+      "port": "",
+      "bit": 0,
+      "signals": []
+    },
+    {
+      "number": 50,
+      "name": "VDD",
+      "type": "Power",
+      "port": "",
+      "bit": 0,
+      "signals": []
+    },
+    {
+      "number": 51,
+      "name": "PB12",
+      "type": "I/O",
+      "port": "B",
+      "bit": 12,
+      "signals": []
+    },
+    {
+      "number": 52,
+      "name": "PB13",
+      "type": "I/O",
+      "port": "B",
+      "bit": 13,
+      "signals": [
+        {
+          "name": "SPI2_SCK",
+          "af": 5
+        }
+      ]
+    },
+    {
+      "number": 53,
+      "name": "PB14",
+      "type": "I/O",
+      "port": "B",
+      "bit": 14,
+      "signals": [
+        {
+          "name": "SPI2_MISO",
+          "af": 5
+        },
+        {
+          "name": "TIM12_CH1",
+          "af": 9
+        }
+      ]
+    },
+    {
+      "number": 54,
+      "name": "PB15",
+      "type": "I/O",
+      "port": "B",
+      "bit": 15,
+      "signals": [
+        {
+          "name": "SPI2_MOSI",
+          "af": 5
+        },
+        {
+          "name": "TIM12_CH2",
+          "af": 9
+        }
+      ]
+    },
+    {
+      "number": 55,
+      "name": "PD8",
+      "type": "I/O",
+      "port": "D",
+      "bit": 8,
+      "signals": [
+        {
+          "name": "USART3_TX",
+          "af": 7
+        }
+      ]
+    },
+    {
+      "number": 56,
+      "name": "PD9",
+      "type": "I/O",
+      "port": "D",
+      "bit": 9,
+      "signals": [
+        {
+          "name": "USART3_RX",
+          "af": 7
+        }
+      ]
+    },
+    {
+      "number": 57,
+      "name": "PD10",
+      "type": "I/O",
+      "port": "D",
+      "bit": 10,
+      "signals": []
+    },
+    {
+      "number": 58,
+      "name": "PD11",
+      "type": "I/O",
+      "port": "D",
+      "bit": 11,
+      "signals": []
+    },
+    {
+      "number": 59,
+      "name": "PD12",
+      "type": "I/O",
+      "port": "D",
+      "bit": 12,
+      "signals": [
+        {
+          "name": "TIM4_CH1",
+          "af": 2
+        }
+      ]
+    },
+    {
+      "number": 60,
+      "name": "PD13",
+      "type": "I/O",
+      "port": "D",
+      "bit": 13,
+      "signals": [
+        {
+          "name": "TIM4_CH2",
+          "af": 2
+        }
+      ]
+    },
+    {
+      "number": 61,
+      "name": "PD14",
+      "type": "I/O",
+      "port": "D",
+      "bit": 14,
+      "signals": [
+        {
+          "name": "TIM4_CH3",
+          "af": 2
+        }
+      ]
+    },
+    {
+      "number": 62,
+      "name": "PD15",
+      "type": "I/O",
+      "port": "D",
+      "bit": 15,
+      "signals": [
+        {
+          "name": "TIM4_CH4",
+          "af": 2
+        }
+      ]
+    },
+    {
+      "number": 63,
+      "name": "PC6",
+      "type": "I/O",
+      "port": "C",
+      "bit": 6,
+      "signals": [
+        {
+          "name": "TIM3_CH1",
+          "af": 2
+        },
+        {
+          "name": "TIM8_CH1",
+          "af": 3
+        },
+        {
+          "name": "USART6_TX",
+          "af": 8
+        }
+      ]
+    },
+    {
+      "number": 64,
+      "name": "PC7",
+      "type": "I/O",
+      "port": "C",
+      "bit": 7,
+      "signals": [
+        {
+          "name": "TIM3_CH2",
+          "af": 2
+        },
+        {
+          "name": "TIM8_CH2",
+          "af": 3
+        },
+        {
+          "name": "USART6_RX",
+          "af": 8
+        }
+      ]
+    },
+    {
+      "number": 65,
+      "name": "PC8",
+      "type": "I/O",
+      "port": "C",
+      "bit": 8,
+      "signals": [
+        {
+          "name": "TIM3_CH3",
+          "af": 2
+        },
+        {
+          "name": "TIM8_CH3",
+          "af": 3
+        }
+      ]
+    },
+    {
+      "number": 66,
+      "name": "PC9",
+      "type": "I/O",
+      "port": "C",
+      "bit": 9,
+      "signals": [
+        {
+          "name": "I2C3_SDA",
+          "af": 4
+        },
+        {
+          "name": "TIM3_CH4",
+          "af": 2
+        },
+        {
+          "name": "TIM8_CH4",
+          "af": 3
+        }
+      ]
+    },
+    {
+      "number": 67,
+      "name": "PA8",
+      "type": "I/O",
+      "port": "A",
+      "bit": 8,
+      "signals": [
+        {
+          "name": "I2C3_SCL",
+          "af": 4
+        },
+        {
+          "name": "TIM1_CH1",
+          "af": 1
+        }
+      ]
+    },
+    {
+      "number": 68,
+      "name": "PA9",
+      "type": "I/O",
+      "port": "A",
+      "bit": 9,
+      "signals": [
+        {
+          "name": "TIM1_CH2",
+          "af": 1
+        },
+        {
+          "name": "USART1_TX",
+          "af": 7
+        }
+      ]
+    },
+    {
+      "number": 69,
+      "name": "PA10",
+      "type": "I/O",
+      "port": "A",
+      "bit": 10,
+      "signals": [
+        {
+          "name": "TIM1_CH3",
+          "af": 1
+        },
+        {
+          "name": "USART1_RX",
+          "af": 7
+        }
+      ]
+    },
+    {
+      "number": 70,
+      "name": "PA11",
+      "type": "I/O",
+      "port": "A",
+      "bit": 11,
+      "signals": [
+        {
+          "name": "TIM1_CH4",
+          "af": 1
+        }
+      ]
+    },
+    {
+      "number": 71,
+      "name": "PA12",
+      "type": "I/O",
+      "port": "A",
+      "bit": 12,
+      "signals": []
+    },
+    {
+      "number": 72,
+      "name": "PA13",
+      "type": "I/O",
+      "port": "A",
+      "bit": 13,
+      "signals": []
+    },
+    {
+      "number": 73,
+      "name": "VCAP_2",
+      "type": "Power",
+      "port": "",
+      "bit": 0,
+      "signals": []
+    },
+    {
+      "number": 74,
+      "name": "VSS",
+      "type": "Power",
+      "port": "",
+      "bit": 0,
+      "signals": []
+    },
+    {
+      "number": 75,
+      "name": "VDD",
+      "type": "Power",
+      "port": "",
+      "bit": 0,
+      "signals": []
+    },
+    {
+      "number": 76,
+      "name": "PA14",
+      "type": "I/O",
+      "port": "A",
+      "bit": 14,
+      "signals": []
+    },
+    {
+      "number": 77,
+      "name": "PA15",
+      "type": "I/O",
+      "port": "A",
+      "bit": 15,
+      "signals": [
+        {
+          "name": "TIM2_CH1",
+          "af": 1
+        }
+      ]
+    },
+    {
+      "number": 78,
+      "name": "PC10",
+      "type": "I/O",
+      "port": "C",
+      "bit": 10,
+      "signals": [
+        {
+          "name": "SPI3_SCK",
+          "af": 6
+        },
+        {
+          "name": "UART4_TX",
+          "af": 8
+        },
+        {
+          "name": "USART3_TX",
+          "af": 7
+        }
+      ]
+    },
+    {
+      "number": 79,
+      "name": "PC11",
+      "type": "I/O",
+      "port": "C",
+      "bit": 11,
+      "signals": [
+        {
+          "name": "SPI3_MISO",
+          "af": 6
+        },
+        {
+          "name": "UART4_RX",
+          "af": 8
+        },
+        {
+          "name": "USART3_RX",
+          "af": 7
+        }
+      ]
+    },
+    {
+      "number": 80,
+      "name": "PC12",
+      "type": "I/O",
+      "port": "C",
+      "bit": 12,
+      "signals": [
+        {
+          "name": "SPI3_MOSI",
+          "af": 6
+        },
+        {
+          "name": "UART5_TX",
+          "af": 8
+        }
+      ]
+    },
+    {
+      "number": 81,
+      "name": "PD0",
+      "type": "I/O",
+      "port": "D",
+      "bit": 0,
+      "signals": []
+    },
+    {
+      "number": 82,
+      "name": "PD1",
+      "type": "I/O",
+      "port": "D",
+      "bit": 1,
+      "signals": []
+    },
+    {
+      "number": 83,
+      "name": "PD2",
+      "type": "I/O",
+      "port": "D",
+      "bit": 2,
+      "signals": [
+        {
+          "name": "UART5_RX",
+          "af": 8
+        }
+      ]
+    },
+    {
+      "number": 84,
+      "name": "PD3",
+      "type": "I/O",
+      "port": "D",
+      "bit": 3,
+      "signals": []
+    },
+    {
+      "number": 85,
+      "name": "PD4",
+      "type": "I/O",
+      "port": "D",
+      "bit": 4,
+      "signals": []
+    },
+    {
+      "number": 86,
+      "name": "PD5",
+      "type": "I/O",
+      "port": "D",
+      "bit": 5,
+      "signals": [
+        {
+          "name": "USART2_TX",
+          "af": 7
+        }
+      ]
+    },
+    {
+      "number": 87,
+      "name": "PD6",
+      "type": "I/O",
+      "port": "D",
+      "bit": 6,
+      "signals": [
+        {
+          "name": "USART2_RX",
+          "af": 7
+        }
+      ]
+    },
+    {
+      "number": 88,
+      "name": "PD7",
+      "type": "I/O",
+      "port": "D",
+      "bit": 7,
+      "signals": []
+    },
+    {
+      "number": 89,
+      "name": "PB3",
+      "type": "I/O",
+      "port": "B",
+      "bit": 3,
+      "signals": [
+        {
+          "name": "SPI1_SCK",
+          "af": 5
+        },
+        {
+          "name": "SPI3_SCK",
+          "af": 6
+        },
+        {
+          "name": "TIM2_CH2",
+          "af": 1
+        }
+      ]
+    },
+    {
+      "number": 90,
+      "name": "PB4",
+      "type": "I/O",
+      "port": "B",
+      "bit": 4,
+      "signals": [
+        {
+          "name": "SPI1_MISO",
+          "af": 5
+        },
+        {
+          "name": "SPI3_MISO",
+          "af": 6
+        },
+        {
+          "name": "TIM3_CH1",
+          "af": 2
+        }
+      ]
+    },
+    {
+      "number": 91,
+      "name": "PB5",
+      "type": "I/O",
+      "port": "B",
+      "bit": 5,
+      "signals": [
+        {
+          "name": "SPI1_MOSI",
+          "af": 5
+        },
+        {
+          "name": "SPI3_MOSI",
+          "af": 6
+        },
+        {
+          "name": "TIM3_CH2",
+          "af": 2
+        }
+      ]
+    },
+    {
+      "number": 92,
+      "name": "PB6",
+      "type": "I/O",
+      "port": "B",
+      "bit": 6,
+      "signals": [
+        {
+          "name": "I2C1_SCL",
+          "af": 4
+        },
+        {
+          "name": "TIM4_CH1",
+          "af": 2
+        },
+        {
+          "name": "USART1_TX",
+          "af": 7
+        }
+      ]
+    },
+    {
+      "number": 93,
+      "name": "PB7",
+      "type": "I/O",
+      "port": "B",
+      "bit": 7,
+      "signals": [
+        {
+          "name": "I2C1_SDA",
+          "af": 4
+        },
+        {
+          "name": "TIM4_CH2",
+          "af": 2
+        },
+        {
+          "name": "USART1_RX",
+          "af": 7
+        }
+      ]
+    },
+    {
+      "number": 94,
+      "name": "BOOT0",
+      "type": "Boot",
+      "port": "",
+      "bit": 0,
+      "signals": []
+    },
+    {
+      "number": 95,
+      "name": "PB8",
+      "type": "I/O",
+      "port": "B",
+      "bit": 8,
+      "signals": [
+        {
+          "name": "I2C1_SCL",
+          "af": 4
+        },
+        {
+          "name": "TIM10_CH1",
+          "af": 3
+        },
+        {
+          "name": "TIM4_CH3",
+          "af": 2
+        }
+      ]
+    },
+    {
+      "number": 96,
+      "name": "PB9",
+      "type": "I/O",
+      "port": "B",
+      "bit": 9,
+      "signals": [
+        {
+          "name": "I2C1_SDA",
+          "af": 4
+        },
+        {
+          "name": "TIM11_CH1",
+          "af": 3
+        },
+        {
+          "name": "TIM4_CH4",
+          "af": 2
+        }
+      ]
+    },
+    {
+      "number": 97,
+      "name": "PE0",
+      "type": "I/O",
+      "port": "E",
+      "bit": 0,
+      "signals": []
+    },
+    {
+      "number": 98,
+      "name": "PE1",
+      "type": "I/O",
+      "port": "E",
+      "bit": 1,
+      "signals": []
+    },
+    {
+      "number": 99,
+      "name": "VSS",
+      "type": "Power",
+      "port": "",
+      "bit": 0,
+      "signals": []
+    },
+    {
+      "number": 100,
+      "name": "VDD",
+      "type": "Power",
+      "port": "",
+      "bit": 0,
+      "signals": []
+    }
+  ]
+}

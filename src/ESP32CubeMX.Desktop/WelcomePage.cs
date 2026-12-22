@@ -12,6 +12,8 @@ internal sealed class WelcomePage : UserControl
     public event Action? OpenRequested;
     public event Action? ImportRequested;
     public event Action? ImportFileRequested;
+    public event Action? NewStm32Requested;
+    public event Action? OpenStm32Requested;
 
     public WelcomePage()
     {
@@ -41,7 +43,7 @@ internal sealed class WelcomePage : UserControl
         });
         stack.Children.Add(new TextBlock
         {
-            Text = "选择芯片与封装，配置引脚、外设和时钟，生成 ESP-IDF 或 PlatformIO 工程。",
+            Text = "选择 ESP32 或 STM32，配置引脚、外设和时钟，生成对应工程。",
             FontSize = 13.5, Foreground = Ui.Muted, MaxWidth = 640,
             HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap
         });
@@ -52,14 +54,14 @@ internal sealed class WelcomePage : UserControl
         };
         var create = new Button
         {
-            Content = "新建工程", Background = Ui.Accent, Foreground = Brushes.White, BorderThickness = new Thickness(0),
+            Content = "新建 ESP32 工程", Background = Ui.Accent, Foreground = Brushes.White, BorderThickness = new Thickness(0),
             Padding = new Thickness(24, 10), CornerRadius = new CornerRadius(9), FontSize = 14, FontWeight = FontWeight.SemiBold
         };
         create.Click += (_, _) => NewRequested?.Invoke();
         actions.Children.Add(create);
         var open = new Button
         {
-            Content = "打开工程", Background = Ui.Panel, BorderBrush = Ui.Edge, BorderThickness = new Thickness(1),
+            Content = "打开 ESP32 工程", Background = Ui.Panel, BorderBrush = Ui.Edge, BorderThickness = new Thickness(1),
             Foreground = Ui.Ink, Padding = new Thickness(24, 10), CornerRadius = new CornerRadius(9), FontSize = 14
         };
         open.Click += (_, _) => OpenRequested?.Invoke();
@@ -71,6 +73,13 @@ internal sealed class WelcomePage : UserControl
         };
         import.Click += (_, _) => ImportRequested?.Invoke();
         actions.Children.Add(import);
+        var stm32 = new Button
+        {
+            Content = "新建 STM32 工程", Background = Ui.Panel, BorderBrush = Ui.Edge, BorderThickness = new Thickness(1),
+            Foreground = Ui.Ink, Padding = new Thickness(20, 10), CornerRadius = new CornerRadius(9), FontSize = 14, FontWeight = FontWeight.SemiBold
+        };
+        stm32.Click += (_, _) => NewStm32Requested?.Invoke();
+        actions.Children.Add(stm32);
         stack.Children.Add(actions);
         stack.Children.Add(new TextBlock
         {
@@ -84,13 +93,21 @@ internal sealed class WelcomePage : UserControl
         };
         importFile.Click += (_, _) => ImportFileRequested?.Invoke();
         stack.Children.Add(importFile);
+        var openStm32 = new Button
+        {
+            Content = "打开 STM32 工程（.stmx）…", Background = Brushes.Transparent, BorderThickness = new Thickness(0),
+            Foreground = Ui.Accent, FontSize = 11.5, Padding = new Thickness(6, 0), HorizontalAlignment = HorizontalAlignment.Center
+        };
+        openStm32.Click += (_, _) => OpenStm32Requested?.Invoke();
+        stack.Children.Add(openStm32);
         var features = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 12, 0, 0) };
         foreach (string text in new[]
         {
             $"{ChipCatalog.All.Count} 个 ESP32 目标",
             $"{PackageCatalog.All.Count(package => !package.IsModule)} 种芯片封装",
             $"{PackageCatalog.All.Count(package => package.IsModule)} 种 WROOM 模组",
-            "ESP-IDF / PlatformIO"
+            "ESP-IDF / PlatformIO",
+            "STM32F407VG · CMake / Keil"
         })
         {
             features.Children.Add(new Border

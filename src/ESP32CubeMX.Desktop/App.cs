@@ -37,7 +37,9 @@ public sealed class App : Application
                 await Dispatcher.UIThread.InvokeAsync(()=>{},DispatcherPriority.Background);
                 if(!splash.IsVisible)return;
                 var window=new MainWindow();
-                if(desktop.Args is { Length:>0 }&&File.Exists(desktop.Args[0]))window.OpenProject(desktop.Args[0]);
+                string? startup=desktop.Args?.FirstOrDefault(File.Exists);
+                bool stm32=startup is not null&&startup.EndsWith(".stmx",StringComparison.OrdinalIgnoreCase);
+                if(startup is not null&&!stm32)window.OpenProject(startup);
                 var remaining=TimeSpan.FromSeconds(1)-Stopwatch.GetElapsedTime(started);
                 if(remaining>TimeSpan.Zero)await Task.Delay(remaining);
                 if(!splash.IsVisible)return;
@@ -47,6 +49,7 @@ public sealed class App : Application
                 window.Show();
                 splash.Close();
                 desktop.ShutdownMode=ShutdownMode.OnMainWindowClose;
+                if(stm32) _=window.OpenStm32Async(startup);
             };
         }
 

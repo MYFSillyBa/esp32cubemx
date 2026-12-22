@@ -229,6 +229,8 @@ public sealed partial class MainWindow : Window
         page.OpenRequested += () => _ = RunGuarded(Open);
         page.ImportRequested += () => _ = RunGuarded(ImportFromEasyEdaAsync);
         page.ImportFileRequested += () => _ = RunGuarded(ImportSnapshotFileAsync);
+        page.NewStm32Requested += () => _ = RunGuarded(()=>OpenStm32Async());
+        page.OpenStm32Requested += () => _ = RunGuarded(OpenStm32FromPickerAsync);
         pageHost.Content = page;
         SetStatus("就绪");
     }
@@ -1077,6 +1079,24 @@ public sealed partial class MainWindow : Window
         var files=await StorageProvider.OpenFilePickerAsync(new(){Title="打开工程配置",FileTypeFilter=[new("ESP32CubeMX 工程"){Patterns=["*.espmx"]}]});
         if(files.FirstOrDefault()?.TryGetLocalPath() is not string path)return false;
         OpenProject(path);return true;
+    }
+
+    /// <summary>Open the native STM32 workspace as a modal peer of the ESP32 main window.</summary>
+    public async Task OpenStm32Async(string? path=null)
+    {
+        if(path is not null&&!File.Exists(path)){SetStatus("找不到 STM32 工程："+path);return;}
+        try
+        {
+            await new Stm32Window(path).ShowDialog(this);
+            SetStatus("已返回 ESP32 工作台");
+        }
+        catch(Exception ex){SetStatus("打开 STM32 工程失败："+ex.Message);}
+    }
+
+    private async Task OpenStm32FromPickerAsync()
+    {
+        var files=await StorageProvider.OpenFilePickerAsync(new(){Title="打开 STM32 工程",FileTypeFilter=[new("STM32 工程"){Patterns=["*.stmx"]}]});
+        if(files.FirstOrDefault()?.TryGetLocalPath() is string path)await OpenStm32Async(path);
     }
 
     private async Task NewProject()

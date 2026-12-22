@@ -1,3 +1,15 @@
+## v1.2.0
+
+本版本新增与 ESP32 同级的原生 STM32 配置工作区，首批支持 STM32F407VGT6（LQFP100）。
+
+- 欢迎页新增“新建 STM32 工程”和“打开 STM32 工程（.stmx）”，可独立保存工程并切换到 STM32 工作台；命令行传入 `.stmx` 可直接打开。
+- 引脚数据来自 STM32CubeMX V3.0 官方数据库：100 个焊盘、82 个 I/O，每个引脚只显示实际支持的复用功能。支持用户标签、上下拉、初始电平和 GPIO 中断触发，外设页可一键添加常用外设。
+- 时钟配置改为 STM32CubeMX 风格的完整交互式 F407 时钟树：HSI/HSE/LSI/LSE、PLL 输入源与 M/N/P/Q、SYSCLK 时钟源、AHB→HCLK、APB1/APB2、定时器倍频、ADC 预分频、PLL48CLK、RTC（关闭/LSI/LSE/HSE÷2–31）和 IWDG 都在同一张图上显示。所有数值直接在图中填写，不再使用目标频率预设下拉框；修改后按 F407 上限校验并同步写入生成代码。
+- 支持 UART/USART、I2C、SPI、TIM PWM、ADC1 单通道，自动计算 SPI 分频和定时器 PSC/ARR、占空比。
+- 支持生成可直接编译的 CMake（arm-none-eabi-gcc）和 Keil MDK-ARM 工程，引用官方 STM32CubeF4 HAL/CMSIS，保留 main.c 的 USER CODE 区块；同时写出 `.stmx`。
+- 新增 STM32 数据、时钟、校验、代码生成和用户代码保留测试。普通回归 471 项；`--stm32` 真编译 473 项。生成工程已在本机通过 Arm GCC + CMake + Ninja 以及 Keil µVision 实际编译。
+- 范围：当前仅支持 STM32F407VGT6；MCO、PLLI2S/I²S 和额外 STM32 型号后续扩展。截图中的 HSI 64 MHz、550 MHz 上限和多 PLL 属于 STM32H7，本版本没有把 H7 的节点套到 F407 上。
+
 ## v1.1.0
 
 本版本聚焦软件侧的原理图到业务固件开发闭环，新增“AI 业务固件”和“软件仿真”工作区。

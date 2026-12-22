@@ -1,10 +1,29 @@
 # ESP32CubeMX
 
-面向 ESP32 的独立可视化配置工具。C# / .NET 10 + Avalonia 构建桌面界面，生成 ESP-IDF C 工程，也可生成 PlatformIO 工程。
+面向 ESP32 与 STM32 的独立可视化配置工具。C# / .NET 10 + Avalonia 构建桌面界面；ESP32 可生成 ESP-IDF / PlatformIO 工程，STM32F407VG 可生成 HAL + CMake 或 Keil MDK-ARM 工程。
 
 开源交付：中文安装、运行与复现说明见本页；验收目标、验证方法和结果见 [目标验收表](docs/目标验收表.md)。
 
-## 当前版本 v1.1.0
+## 当前版本 v1.2.0
+
+本版本把 STM32 做成和 ESP32 同级的配置工作区，首批支持 **STM32F407VGT6（LQFP100）**。
+
+- **STM32 同级工作台**：欢迎页可直接新建 STM32 工程或打开 `.stmx`；独立保存引脚、外设、时钟、固件包路径和工程选项，不占用 ESP32 的工程模型。命令行传入 `.stmx` 也能直接打开 STM32 工作台。
+- **引脚配置**：从本机 STM32CubeMX V3.0 官方数据库提取 STM32F407VGT6 的 100 个焊盘、82 个 I/O 和复用功能 AF 映射。每个引脚只列出该引脚真实支持的功能，并支持用户标签、内部上/下拉、初始电平和 GPIO 中断触发配置。外设页提供常用引脚组合的一键添加。
+- **完整交互式时钟树**：按 STM32F407 真实时钟结构绘制并编辑 HSI/HSE/LSI/LSE、PLL 输入源及 PLLM/PLLN/PLLP/PLLQ、SYSCLK 时钟源、AHB→HCLK、APB1/APB2、定时器倍频、ADC 预分频、PLL48CLK、RTC 时钟源和 IWDG。频率和分频数值都在图上直接填写，不使用 CPU 目标频率预设下拉框；每次应用都会按 F407 上限校验，并同步到生成的 HAL 时钟初始化代码。
+- **外设参数**：UART/USART、I2C、SPI、TIM PWM 和 ADC1 单通道；自动计算 SPI 波特率分频、定时器 PSC/ARR 和占空比。
+- **工程管理与代码生成**：选择 CMake、Keil MDK-ARM 或同时生成，写出 `Core/Src/main.c`、`Core/Inc/main.h`、HAL 配置头文件、`CMakeLists.txt`、链接脚本、向量表启动文件和 `.uvprojx`；同时写出 `.stmx`。重新生成会保留 `USER CODE BEGIN/END` 区块。
+- **验证**：新增 STM32 数据、时钟、规则、工程保存、代码生成和 USER CODE 保留测试。本机已用 Arm GCC + CMake + Ninja 编译链接生成的混合外设 HAL 工程，并用 Keil µVision 编译生成 `.uvprojx`（包含 RTC/LSE 分支的版本也经过 Arm GCC 编译验证）。测试数由 407 增至 471；加 `--stm32` 真实编译时为 473。
+
+### STM32 使用
+
+欢迎页点击“新建 STM32 工程”，在“引脚配置”里选功能，或在“外设配置”里一键添加常用外设；“时钟配置”中直接填写时钟源、PLL 和分频数值后点击“应用时钟设置（回车）”。在“工程管理”确认工程名、STM32CubeF4 路径和输出格式，再点“生成代码”。CMake 工程在本机 Arm GNU 工具链下使用 `cmake -S . -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/gcc-arm-none-eabi.cmake`，随后 `cmake --build build`；Keil 工程用 µVision 打开 `.uvprojx` 即可编译。若未自动发现 STM32CubeF4，可设置 `STM32_CUBE_F4_PATH` 或在“工程管理”中手动填写路径。
+
+### 范围说明
+
+当前原生 STM32 工作区仅支持 STM32F407VGT6 和上列外设。你截图里的 HSI 64 MHz、550 MHz 上限和多组 PLL 是 STM32H7（如 H723/H743）的时钟树，本版本没有把它硬套到 F407 上；F407 的时钟树按该型号真实的单 PLL（含 PLL48CLK）结构生成。MCO 和 PLLI2S/I²S 等专用输出、其他 STM32 型号仍需后续扩展。
+
+## v1.1.0 功能
 
 本版本集中于软件侧的嵌入式开发辅助，从原理图、器件手册与需求生成业务固件，再通过编译、静态检查和软件仿真验证。
 
@@ -169,14 +188,15 @@ dotnet run --project tests/ESP32CubeMX.Smoke -- artifacts/idf-smoke --idf
 
 ### 可运行验证案例
 
-以下命令在仓库根目录执行；第一个案例只需 .NET 10 SDK，后两个真实编译案例还需要本机已安装受支持的 ESP-IDF。若没有自动检测到 SDK，可把实际 SDK 路径写入 `.espmx` 的 `SdkPath` 后使用。
+以下命令在仓库根目录执行；普通回归只需 .NET 10 SDK。ESP-IDF 真实编译案例需要本机已安装受支持的 ESP-IDF；STM32 真实编译案例需要 STM32CubeF4 与 Arm GNU 工具链。若没有自动检测到 SDK，可把实际 SDK 路径写入 `.espmx` 的 `SdkPath` 后使用。
 
 | 案例 | 运行命令 | 预期结果 |
 |---|---|---|
 | 核心与工程验证回归 | `dotnet run --project tests/ESP32CubeMX.Smoke -- artifacts/smoke` | 检查既有功能以及 PDF、BSP、在环协议模拟、时序、波形和迁移 |
 | BSP 与在环固件实际编译 | `dotnet run --project tests/ESP32CubeMX.Smoke -- artifacts/smoke-idf --engineering-idf` | 使用本机 ESP-IDF 完成新功能测试固件构建 |
-| ESP-IDF 混合外设真实编译 | `dotnet run --project tests/ESP32CubeMX.Smoke -- artifacts/idf-smoke --idf` | 退出码为 0，包含 `PASS: ESP-IDF real firmware compile` 与 `407 checks passed` |
-| UART UHCI DMA 真实编译 | `dotnet run --project tests/ESP32CubeMX.Smoke -- artifacts/idf-uart-dma --idf-uart-dma` | 退出码为 0，包含 `PASS: ESP32-S3 generated UART DMA firmware compile` 与 `407 checks passed` |
+| STM32F407 CMake/GCC 真实编译 | `dotnet run --project tests/ESP32CubeMX.Smoke -- artifacts/smoke-stm32 --stm32` | 退出码为 0，包含 `PASS: CMake configures the generated STM32F407VGT6 project with ARM GCC`、`PASS: ARM GCC compiles and links the generated STM32 HAL project` 与 `473 checks passed` |
+| ESP-IDF 混合外设真实编译 | `dotnet run --project tests/ESP32CubeMX.Smoke -- artifacts/idf-smoke --idf` | 退出码为 0，包含 `PASS: ESP-IDF real firmware compile` 与 `471 checks passed` |
+| UART UHCI DMA 真实编译 | `dotnet run --project tests/ESP32CubeMX.Smoke -- artifacts/idf-uart-dma --idf-uart-dma` | 退出码为 0，包含 `PASS: ESP32-S3 generated UART DMA firmware compile` 与 `471 checks passed` |
 
 只复现 v0.7.1 的时钟树逻辑，可在一次冒烟测试的输出中查找 `clock tree` 开头的 `PASS:` 项（例如 `PASS: clock tree reports the current CPU frequency and its divider`）。
 

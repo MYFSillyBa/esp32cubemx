@@ -1,7 +1,7 @@
 {
-  "tag": "v1.3.0",
-  "size": 41994101,
-  "sha256": "e69449df9b6d8d42087582670e63d38d19d8d9996940ffc731a9b3106e44ff12",
-  "notes": "## v1.3.0\n\n本版本把 STM32 工作台升级为基于本机 STM32CubeMX 官方数据库的全型号入口，并按官方时钟树数据重画时钟配置页。\n\n- 新增 STM32CubeMX 官方工作台，读取本机 `families.xml`、MCU 描述、GPIO 与 IP 模式数据库；覆盖 **2,781 条型号记录**。欢迎页“新建 STM32 工程”默认进入该工作台，也可打开 `.stmx`（format 2）及 `.ioc`。\n- 晶片选择后从官方数据读取引脚、复用功能、外设实例、模式、参数以及时钟树。原有单型号 F407 工作台保留为旧 `.stmx` 或未安装 CubeMX 时的兼容入口。\n- 时钟配置页按 STM32CubeMX 官方 ClockTree XML 绘制：保留节点 id、类型、连接、`refParameter`、`refEnable`、坐标及全部官方标签；节点位置、控件尺寸、字体字号、标签偏移和配色对齐 CubeMX 的界面参数。F407 与本地 CubeMX 逐项核对，所有型号的官方时钟数据均可读取。\n- 官方校验与生成：调用本机 CubeMX 的脚本接口，真实校验工程并生成官方 CMake 和 MDK-ARM 工程；重新生成保留 `USER CODE` 内容并维护文件清单。修复了官方 USER CODE 区块名含空格时的解析，以及 MDK-ARM 不接受 `project compiler` 命令的问题。\n- 验证：基础冒烟 **485 项通过**；加 `--stm32-official` 的官方引擎测试 **492 项通过**，覆盖 F407 的 CPU 校验、CMake/Keil 生成和二次生成 USER CODE 保留，以及 F103/G474 的官方校验。H743 的引脚与时钟数据可读取，但本机首次官方校验超时，尚不能把这个型号记作生成验证通过。",
+  "tag": "v1.4.0",
+  "size": 41996829,
+  "sha256": "ce540f9f37b78bab49be25bef5eb2ec1a5956b766cfb710e42e3e9eca14ad95e",
+  "notes": "## v1.4.0\n\n本版本修复 STM32 封装图在 TFBGA100 等球栅封装上引脚名称互相重叠的问题，同时保持 CubeMX 官方引脚数据处理不变。\n\n- BGA/WLCSP 封装改为按官方球位行列显示可点击的球位矩阵，每个引脚单元格显示 GPIO 名，完整官方名称、球号、类型及已分配功能保留在悬停提示和右侧编辑器中。\n- LQFP/QFN 等四周引脚封装的上下边引脚名称改为竖排，避免相邻 20px 节距下水平文字重叠。\n- 已实际检查 STM32H743VIHx（TFBGA100）与 STM32F407VGTx（LQFP100）封装画面；基础冒烟 485 项通过，Release 构建 0 警告 0 错误。",
   "force_update": false
 }

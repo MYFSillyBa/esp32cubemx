@@ -62,28 +62,7 @@ internal sealed partial class Stm32OfficialWindow : Window
             ? new Dictionary<string, string>(StringComparer.Ordinal)
             : Stm32IocDocument.Parse(project.VerifiedIoc);
 
-    private IReadOnlyDictionary<string, string> PinAssignments
-    {
-        get
-        {
-            var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            if (project is null) return result;
-            if (!string.IsNullOrEmpty(project.VerifiedIoc))
-                foreach (var pair in Stm32IocDocument.ActivePins(project.VerifiedIoc)) result[pair.Key] = pair.Value;
-            foreach (var action in project.Actions)
-            {
-                if (action.Kind == Stm32OfficialActionKind.ClearPinout) result.Clear();
-                else if (action.Kind == Stm32OfficialActionKind.Pin)
-                {
-                    var pin = action.Target.Trim();
-                    if (pin.Length == 0) continue;
-                    if (string.IsNullOrWhiteSpace(action.Name)) result.Remove(pin);
-                    else result[pin] = action.Name.Trim();
-                }
-            }
-            return result;
-        }
-    }
+    private IReadOnlyDictionary<string, string> PinAssignments => project is null ? new Dictionary<string,string>() : Stm32OfficialPinEditing.Assignments(project);
 
     private Control BuildShell()
     {
@@ -196,6 +175,12 @@ internal sealed partial class Stm32OfficialWindow : Window
         }
         titleText.Text = $"ESP32CubeMX · {device.Entry.ReferenceName}";
         subtitleText.Text = $"{device.Entry.Family} · {device.Entry.Line} · {device.Entry.Package}";
+        if (NeedsTrustZoneChoice())
+        {
+            pageHost.Content=BuildTrustZoneChoice();
+            Title=$"ESP32CubeMX · {device.Entry.ReferenceName} · 选择工程配置";
+            return;
+        }
         pageHost.Content = activePage switch
         {
             "clock" => BuildClockConfiguration(),
@@ -416,6 +401,7 @@ internal sealed partial class Stm32OfficialWindow : Window
     private async Task<bool> ValidateAsync()
     {
         if (project is null || device is null) return false;
+        if (HoldForTrustZoneChoice()) return false;
         var snapshot = Stm32OfficialProjectStore.Clone(project);
         var fingerprint = Stm32OfficialProjectStore.Fingerprint(snapshot);
         var cts = new CancellationTokenSource();
@@ -454,6 +440,7 @@ internal sealed partial class Stm32OfficialWindow : Window
     private async Task GenerateAsync()
     {
         if (project is null || device is null) return;
+        if (HoldForTrustZoneChoice()) return;
         var dirs = await StorageProvider.OpenFolderPickerAsync(new() { Title = "选择 STM32 工程输出目录" });
         if (dirs.FirstOrDefault()?.TryGetLocalPath() is not string output) return;
         var snapshot = Stm32OfficialProjectStore.Clone(project);
@@ -534,6 +521,7 @@ internal sealed partial class Stm32OfficialWindow : Window
     private async Task QueryAsync(string kind, string target)
     {
         if (project is null) return;
+        if (HoldForTrustZoneChoice()) return;
         var snapshot = Stm32OfficialProjectStore.Clone(project);
         var cts = new CancellationTokenSource();
         operation = cts;
@@ -658,7 +646,23 @@ internal sealed partial class Stm32OfficialWindow : Window
             Background = accent ? Ui.Accent : Ui.Subtle, Foreground = accent ? Brushes.White : Ui.Ink,
             BorderThickness = new Thickness(0), FontSize = 13
         };
-        button.Click += async (_, _) => { try { await action(); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); } };
+        button.Click += async (_, _) =>
+        {
+            var root=TopLevel.GetTopLevel(button) as Window;
+            var shell=root as Stm32OfficialWindow ?? root?.Owner as Stm32OfficialWindow;
+            try { await action(); }
+            catch (OperationCanceledException) { shell?.SetStatus(label+"已取消。"); }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine(ex);
+                if(shell is not null)
+                {
+                    // Keep the error visible even if the command rebuilt or detached the clicked control.
+                    shell.lastErrors=[ex.Message];shell.lastLog=ex.ToString();
+                    shell.SetStatus(label+"失败："+ex.Message);
+                }
+            }
+        };
         return button;
     }
 

@@ -18,86 +18,58 @@ internal sealed partial class Stm32OfficialWindow
         "OPENAMP", "PDM2PCM", "LIBJPEG", "STEMWIN", "TOUCHGFX", "X_CUBE_AI", "X_CUBE_AI_"
     ];
 
+    private string? clockViewportDevice;
+    private Avalonia.Vector clockViewportOffset;
     private Control BuildClockConfiguration()
     {
-        if (device is null) return Card(Text("请先选择芯片。"));
-        var graph = database.LoadClock(device);
-        var view = new Stm32OfficialClockView(graph, IocValues, IsVerified, selectedClock, node =>
+        if (device is null || project is null) return Card(Text("请先选择芯片。"));
+        if(!string.Equals(clockViewportDevice, device.Entry.Id, StringComparison.Ordinal))
+        { clockViewportDevice=device.Entry.Id; clockViewportOffset=default; }
+        var graph=database.LoadClock(device);
+        var rcc=device.Peripherals.FirstOrDefault(p=>p.Name.Equals("RCC", StringComparison.OrdinalIgnoreCase));
+        var profile=rcc is null?null:database.LoadProfile(rcc);
+        var parameters=profile?.Parameters.ToArray()??Array.Empty<Stm32OfficialParameter>();
+        var fields=new Dictionary<string,string>(IocValues,StringComparer.OrdinalIgnoreCase);
+        if(!IsVerified)
         {
-            selectedClock = node.Id;
-            RefreshWorkspace();
-        });
-
-        var panel = Stack();
-        panel.Children.Add(Text("时钟配置", true));
-        panel.Children.Add(Text(IsVerified ? "已校验" : "待校验：以下数值来自上次快照，点击校验获取实际频率。"));
-        panel.Children.Add(view);
-
-        var selected = graph.Nodes.FirstOrDefault(n => string.Equals(n.Id, selectedClock, StringComparison.OrdinalIgnoreCase));
-        if (selected is not null)
-        {
-            panel.Children.Add(Text($"节点：{selected.Id} · 类型：{selected.Kind} · 参数：{selected.Parameter}", true));
-            panel.Children.Add(Text($"使能：{selected.Enable}"));
-            foreach (var input in selected.Inputs)
+            // Keep the user's last direct edits visible until a matching official engine
+            // snapshot arrives. A derived result is deliberately never guessed locally.
+            foreach(var action in project.Actions)
             {
-                panel.Children.Add(Text($"输入 {input.Signal} ← {input.From}（RefValue={input.RefValue}）"));
-            }
-            panel.Children.Add(Text($"输出：{string.Join(", ", selected.Outputs)}"));
-
-            var profile = device.Peripherals.FirstOrDefault(p => string.Equals(p.Name, "RCC", StringComparison.OrdinalIgnoreCase));
-            if (profile is not null)
-            {
-                var ipProfile = database.LoadProfile(profile);
-                foreach (var parameter in ipProfile.Parameters)
+                if(action.Kind==Stm32OfficialActionKind.IpParameter && action.Target.Equals("RCC",StringComparison.OrdinalIgnoreCase))
+                    fields["RCC."+action.Name]=action.Value;
+                if(action.Kind==Stm32OfficialActionKind.Clock)
                 {
-                    if (!parameter.Visible) continue;
-                    var current = IocValues.TryGetValue($"RCC.{parameter.Name}", out var v) ? v : parameter.DefaultValue;
-                    panel.Children.Add(Text($"{parameter.Label}（{parameter.Name}）当前={current} 范围=[{parameter.Minimum},{parameter.Maximum}] {parameter.Unit}"));
-                    if (parameter.Choices.Count > 0)
-                    {
-                        var combo = new ComboBox { ItemsSource = parameter.Choices.Select(c => c.Value).ToList(), SelectedItem = current };
-                        combo.SelectionChanged += (_, _) =>
-                        {
-                            if (combo.SelectedItem is string value)
-                                AddActions([new Stm32OfficialAction(Stm32OfficialActionKind.IpParameter, "RCC", parameter.Name, value)]);
-                        };
-                        panel.Children.Add(Field(parameter.Label, combo));
-                    }
-                    else
-                    {
-                        var box = new TextBox { Text = current };
-                        var apply = MakeButton("应用", () =>
-                        {
-                            AddActions([new Stm32OfficialAction(Stm32OfficialActionKind.IpParameter, "RCC", parameter.Name, box.Text ?? "")]);
-                            return Task.CompletedTask;
-                        });
-                        panel.Children.Add(Field(parameter.Label, Stack(box, apply)));
-                    }
+                    fields["clock."+action.Target]=action.Value;
+                    if(action.Name.Length>0&&action.Extra.Length>0) fields["RCC."+action.Name]=action.Extra;
                 }
             }
-
-            if (!string.IsNullOrWhiteSpace(selected.Parameter))
-            {
-                var valueBox = new TextBox { Text = IocValues.TryGetValue($"RCC.{selected.Parameter}", out var cv) ? cv : "" };
-                var queue = MakeButton("加入时钟动作", () =>
-                {
-                    AddActions([new Stm32OfficialAction(Stm32OfficialActionKind.Clock, selected.Id, "", valueBox.Text ?? "")]);
-                    return Task.CompletedTask;
-                });
-                panel.Children.Add(Field("节点值", Stack(valueBox, queue)));
-            }
-
-            var resolve = MakeButton("解析时钟", () =>
-            {
-                AddActions([new Stm32OfficialAction(Stm32OfficialActionKind.ClockResolve)]);
-                return Task.CompletedTask;
-            });
-            panel.Children.Add(resolve);
         }
-
-        panel.Children.Add(MakeButton("校验", async () => { await ValidateAsync(); RefreshWorkspace(); }, true));
-        return Scroll(panel);
+        var view=new Stm32OfficialClockView(graph,parameters,fields,action=>
+        {
+            if(busy) { SetStatus("官方校验正在运行，请稍后再修改。"); return; }
+            selectedClock=action.Target;
+            AddActions([action]);
+            if(action.Kind==Stm32OfficialActionKind.Mode){_ = ValidateAsync();return;}
+            SetStatus("已修改 "+(action.Kind==Stm32OfficialActionKind.Clock?action.Target:action.Name)+"；点「校验」更新派生频率。");
+        },(node,name,hz)=>_ = ResolveClockTargetAsync(graph,parameters,node,name,hz),SetStatus,clockViewportOffset,offset=>clockViewportOffset=offset,profile?.SelectableModes??[],device.Entry.ReferenceName);
+        var main=new DockPanel();
+        var bar=new DockPanel {Margin=new Avalonia.Thickness(8,4),LastChildFill=true};
+        var tools=new StackPanel {Orientation=Orientation.Horizontal,Spacing=6};
+        tools.Children.Add(MakeButton("校验",async()=>{await ValidateAsync();},true));
+        tools.Children.Add(MakeButton("解析时钟",async()=>
+        {
+            if(busy)return;
+            AddActions([new Stm32OfficialAction(Stm32OfficialActionKind.ClockResolve)]);
+            await ValidateAsync();
+        }));
+        DockPanel.SetDock(tools,Dock.Right); bar.Children.Add(tools);
+        var note=Text(IsVerified?"数值来自官方校验。点数值框修改，点圆点切换时钟源。":
+            "待校验：修改已保留，派生频率为上次官方结果或参数默认值。");
+        note.VerticalAlignment=VerticalAlignment.Center;bar.Children.Add(note);
+        DockPanel.SetDock(bar,Dock.Top); main.Children.Add(bar); main.Children.Add(view); return main;
     }
+
 
     private Control BuildProjectManagement()
     {

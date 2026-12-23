@@ -51,6 +51,8 @@ internal static class Stm32OfficialTests
         var zeroNodes = 0;
         var zeroLabels = 0;
         var duplicateNodes = 0;
+        var missingArtwork = 0;
+        var templates = new ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
         var nodeTotal = 0;
         var labelTotal = 0;
         var sw = Stopwatch.StartNew();
@@ -60,6 +62,9 @@ internal static class Stm32OfficialTests
             {
                 var device = db.LoadDevice(entry);
                 var clock = db.LoadClock(device);
+                templates.TryAdd(clock.SourceFile, 0);
+                if (!File.Exists(clock.BackgroundImagePath) || (clock.Backgrounds ?? []).Any(layer => !File.Exists(layer.ImagePath)))
+                    Interlocked.Increment(ref missingArtwork);
                 Interlocked.Add(ref nodeTotal, clock.Nodes.Count);
                 Interlocked.Add(ref labelTotal, clock.Labels?.Count ?? 0);
                 if (clock.Nodes.Count == 0) Interlocked.Increment(ref zeroNodes);
@@ -71,6 +76,37 @@ internal static class Stm32OfficialTests
         Check(failures.IsEmpty && zeroNodes == 0 && zeroLabels == 0 && duplicateNodes == 0,
             $"all {db.Entries.Count} official STM32 models load pins and clock graphs without errors or duplicate node ids ({nodeTotal} nodes, {labelTotal} labels, zeroNodes={zeroNodes}, zeroLabels={zeroLabels}, duplicates={duplicateNodes}, samples={string.Join("; ", failures.Take(3))}, {sw.Elapsed.TotalSeconds:0.0}s)");
 
+        Check(missingArtwork == 0 && templates.Count > 1,
+            $"all {db.Entries.Count} model-specific clock pages resolve their selected vendor base image and overlay paths ({templates.Count} distinct active XML templates; missing artwork={missingArtwork})");
+
+        // XML order matters: many layers deliberately reuse a name but paint
+        // different masks in sequence. Also check *inactive* source assets.
+        var clockDir = Path.Combine(root, "db", "plugins", "clock");
+        var pictures = Directory.EnumerateFiles(Path.Combine(clockDir, "images"))
+            .Where(file => new[] { ".png", ".jpg", ".jpeg" }.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase))
+            .Select(file => Path.GetFileNameWithoutExtension(file)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var allTrees = Directory.GetFiles(clockDir, "*.xml");
+        var references = allTrees.SelectMany(file => System.Xml.Linq.XDocument.Load(file).Descendants()
+            .Where(el => el.Name.LocalName == "Background").Select(el => (string?)el.Attribute("imageName") ?? "")).ToArray();
+        Check(allTrees.All(file => pictures.Contains(Path.GetFileNameWithoutExtension(file))) && references.All(pictures.Contains),
+            $"official artwork inventory: {allTrees.Length} base diagrams and {references.Length} declared overlay entries have source images");
+
+        Stm32OfficialDevice Mcu(string reference) => db.LoadDevice(db.Entries.First(e => e.ReferenceName == reference));
+        var f030 = db.LoadClock(Mcu("STM32F030K6Tx"));
+        var f042 = db.LoadClock(Mcu("STM32F042K6Tx"));
+        Check(f030.SourceFile == f042.SourceFile && !f030.Nodes.Any(n => n.Id == "HSIRC48") && f042.Nodes.Any(n => n.Id == "HSIRC48")
+            && f042.Backgrounds!.Any(b => b.Name == "STM32F0WithoutLSEWithHSI48" && b.ImageName == "STM32F0WithoutLSEWithHSI48"),
+            "F030/DIE444 value line and F042/DIE445 use the same XML without sharing the wrong oscillator or image mask");
+        var l031 = db.LoadClock(Mcu("STM32L031K6Tx"));
+        var l011 = db.LoadClock(Mcu("STM32L011K4Tx"));
+        Check(l031.Buttons!.Any(b => b.Id == "CSSEnable") && !l011.Buttons!.Any(b => b.Id == "CSSEnable")
+            && l031.Buttons!.Count(b => b.Id == "CSSLSEEnable") == 1 && l011.Buttons!.Count(b => b.Id == "CSSLSEEnable") == 1,
+            "L0 CSS button visibility and overlapping coordinates are selected by the actual die/package");
+        var u575 = Mcu("STM32U575ZITx");
+        var ordinary = db.LoadClock(u575);
+        var lowPower = db.LoadClock(u575, new Dictionary<string,bool> { ["S_LPBAM_CONF"] = true });
+        Check(!ordinary.Backgrounds!.Any(b => b.Name == "WKUPClock") && lowPower.Backgrounds!.Any(b => b.Name == "WKUPClock" && File.Exists(b.ImagePath)),
+            "U575 ordinary and LPBAM clock pages do not superimpose each other's artwork");
         var f103 = db.LoadClock(db.LoadDevice(entries["STM32F103C8Tx"]!));
         var h743 = db.LoadClock(db.LoadDevice(entries["STM32H743VITx"]!));
         var g474 = db.LoadClock(db.LoadDevice(entries["STM32G474RETx"]!));
@@ -80,12 +116,20 @@ internal static class Stm32OfficialTests
             && !h743.Labels!.Any(l => l.Text.Contains("CPU2", StringComparison.OrdinalIgnoreCase) || l.Text.Contains("DSI", StringComparison.OrdinalIgnoreCase)),
             "H743 single-core clock graph excludes dual-core CPU2 nodes and DSI-only nodes by official conditions");
 
+        var h745 = db.LoadClock(Mcu("STM32H745BGTx"));
+        Check(!h743.Backgrounds!.Any(b => b.ImageName == "STM32H7-dualcore")
+            && h745.Backgrounds!.Any(b => b.ImageName == "STM32H7-dualcore" && b.X == 1037 && b.Y == 22 && File.Exists(b.ImagePath)),
+            "single-core H743 and dual-core H745 select distinct vendor overlays at their original image coordinates");
         var usart = db.LoadProfile(f407.Peripherals.First(p => p.Instance == "USART1"));
         Check(usart.Modes.Any(m => m.Name == "Asynchronous") && usart.Parameters.Any(p => p.Name == "BaudRate") && usart.Signals.Count > 0,
             "official USART1 mode/parameter/signal database is readable for the pin-mode editor");
         var rcc = db.LoadProfile(f407.Peripherals.First(p => p.Instance == "RCC"));
         Check(rcc.Modes.Any(m => m.Name == "ClockTree") && rcc.Parameters.Any(p => p.Name == "PLLM") && rcc.Parameters.Any(p => p.Name == "AHBCLKDivider"),
             "official RCC clock-tree parameter catalogue is readable for all clock controls");
+
+        Check(rcc.Parameters.Any(p => p.Name == "HSE_VALUE" && p.Display == "value/1000000" && p.Unit.Equals("MHz", StringComparison.OrdinalIgnoreCase))
+            && rcc.Parameters.Any(p => p.Name == "LSE_VALUE" && p.Display == "value/1000" && p.Unit.Equals("KHz", StringComparison.OrdinalIgnoreCase)),
+            "frequency editors can convert MHz/kHz to raw RCC values using official Display rules, including the LSE exception");
 
         Directory.CreateDirectory(output);
         var sample = Stm32OfficialProjectStore.Create(f407Entry);
@@ -111,6 +155,12 @@ internal static class Stm32OfficialTests
         var target = Path.Combine(output, "official-f407");
         if (Directory.Exists(target)) Directory.Delete(target, true);
         var generated = await engine.GenerateAsync(project, target);
+        if (!generated.Succeeded)
+        {
+            var logPath = Path.Combine(output,"official-f407-generation-error.log");
+            File.WriteAllText(logPath,string.Join(Environment.NewLine,generated.Errors)+Environment.NewLine+generated.Log);
+            throw new InvalidOperationException("Official F407 generation failed: "+string.Join(" | ",generated.Errors)+" (log: "+logPath+")");
+        }
         var main = generated.Succeeded ? Directory.EnumerateFiles(target, "main.c", SearchOption.AllDirectories).FirstOrDefault() : null;
         Check(generated.Succeeded && main is not null && Directory.EnumerateFiles(target, "CMakeLists.txt", SearchOption.AllDirectories).Any(),
             "real STM32CubeMX generates the official F407 CMake project (including HAL/CMSIS and CMakeLists)");

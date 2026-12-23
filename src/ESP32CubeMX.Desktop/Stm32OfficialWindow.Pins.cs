@@ -11,298 +11,6 @@ namespace ESP32CubeMX.Desktop;
 
 internal sealed partial class Stm32OfficialWindow
 {
-    private const string GpioIpName = "GPIO";
-
-    private static readonly string[] GpioParameterNames =
-    {
-        "GPIO_PuPd", "GPIO_Speed", "GPIO_ModeDefaultOutputPP", "GPIO_ModeDefaultEXTI",
-        "GPIO_Label", "GPIO_OutputLevel", "GPIO_Alternate", "GPIO_ExtiPin", "GPIO_ExtiPort"
-    };
-
-    private static readonly string[] GpioModeTokens =
-    {
-        "GPIO_Input", "GPIO_Output", "GPIO_Analog", "GPIO_EVENTOUT", "GPIO_EXTI"
-    };
-
-    private static readonly string[] GpioModeSignalNames =
-    {
-        "GPIO_Input", "GPIO_Output", "GPIO_Analog", "GPIO_EVENTOUT", "GPIO_EXTI"
-    };
-
-    private Control BuildPinConfiguration()
-    {
-        var root = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("300,*,380"),
-            Margin = new Thickness(0)
-        };
-
-        var left = BuildPinLeftColumn();
-        Grid.SetColumn(left, 0);
-        root.Children.Add(left);
-
-        var center = BuildPinCenterColumn();
-        Grid.SetColumn(center, 1);
-        root.Children.Add(center);
-
-        var right = BuildPinRightColumn();
-        Grid.SetColumn(right, 2);
-        root.Children.Add(right);
-
-        return root;
-    }
-
-    private Control BuildPinLeftColumn()
-    {
-        var panel = new DockPanel { Margin = new Thickness(8) };
-
-        var search = new TextBox
-        {
-            Watermark = "搜索外设 / 实例",
-            Margin = new Thickness(0, 0, 0, 6)
-        };
-        search.TextChanged += (_, _) => RefreshIpList(search.Text);
-        DockPanel.SetDock(search, Dock.Top);
-        panel.Children.Add(search);
-
-        var filter = new ComboBox
-        {
-            ItemsSource = new[] { "全部", "已配置", "未配置" },
-            SelectedIndex = 0,
-            Margin = new Thickness(0, 0, 0, 6)
-        };
-        filter.SelectionChanged += (_, _) => RefreshIpList(search.Text);
-        DockPanel.SetDock(filter, Dock.Top);
-        panel.Children.Add(filter);
-
-        var list = new ListBox
-        {
-            Background = Ui.Panel,
-            BorderBrush = Ui.Edge,
-            BorderThickness = new Thickness(1),
-            ItemTemplate = new FuncDataTemplate<string>((s, _) => new TextBlock
-            {
-            Text = s ?? "",
-                FontSize = 12,
-                Foreground = Ui.Ink,
-                TextTrimming = TextTrimming.CharacterEllipsis
-            })
-        };
-        list.SelectionChanged += (_, _) =>
-        {
-            if (list.SelectedItem is string text && !string.IsNullOrWhiteSpace(text))
-            {
-                var ip = ResolveIpFromLabel(text);
-                if (ip is not null)
-                {
-                    selectedIp = ip.Instance;
-                    selectedPin = null;
-                    RefreshWorkspace();
-                }
-            }
-        };
-        panel.Children.Add(list);
-
-        _pinIpList = list;
-        _pinIpFilter = filter;
-        _pinIpSearch = search;
-        RefreshIpList("");
-        return panel;
-    }
-
-    private Control BuildPinCenterColumn()
-    {
-        var panel = new DockPanel { Margin = new Thickness(8) };
-
-        var header = new TextBlock
-        {
-            Text = "物理封装",
-            FontSize = 13,
-            FontWeight = FontWeight.SemiBold,
-            Foreground = Ui.Ink,
-            Margin = new Thickness(0, 0, 0, 6)
-        };
-        DockPanel.SetDock(header, Dock.Top);
-        panel.Children.Add(header);
-
-        if (device is null)
-        {
-            panel.Children.Add(new TextBlock
-            {
-                Text = "尚未加载芯片。",
-                Foreground = Ui.Muted,
-                Margin = new Thickness(8)
-            });
-            return panel;
-        }
-
-        var view = new Stm32OfficialPackageView(
-            device,
-            PinAssignments,
-            selectedPin,
-            pin =>
-            {
-                selectedPin = pin.Name;
-                selectedIp = null;
-                RefreshWorkspace();
-            });
-        panel.Children.Add(view);
-        return panel;
-    }
-
-    private Control BuildPinRightColumn()
-    {
-        var scroll = new ScrollViewer
-        {
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            Background = Ui.Subtle
-        };
-
-        var content = new StackPanel { Spacing = 8, Margin = new Thickness(8) };
-
-        if (device is null)
-        {
-            content.Children.Add(Text("尚未加载芯片。", false));
-            scroll.Content = content;
-            return scroll;
-        }
-
-        if (!string.IsNullOrWhiteSpace(selectedPin))
-        {
-            content.Children.Add(BuildPinEditor(selectedPin));
-        }
-        else if (!string.IsNullOrWhiteSpace(selectedIp))
-        {
-            content.Children.Add(BuildIpEditor(selectedIp));
-        }
-        else
-        {
-            content.Children.Add(Text("请选择左侧外设或中间封装上的引脚。", false));
-        }
-
-        scroll.Content = content;
-        return scroll;
-    }
-
-    private Control BuildPinEditor(string pinName)
-    {
-        var pin = device!.Pins.FirstOrDefault(p => string.Equals(p.Name, pinName, StringComparison.OrdinalIgnoreCase));
-        if (pin is null)
-        {
-            return Card(Text($"引脚 {pinName} 不在当前芯片描述符中。", false));
-        }
-
-        var stack = new StackPanel { Spacing = 6 };
-        stack.Children.Add(Text($"引脚 {pin.Name}", true));
-        stack.Children.Add(Text($"位置 {pin.Position} · 类型 {pin.Type}", false));
-
-        if (pin.IsVirtual)
-        {
-            stack.Children.Add(Text("虚拟引脚", false));
-        }
-
-        var signals = pin.Signals;
-        if (signals.Count == 0)
-        {
-            stack.Children.Add(Text("该引脚没有官方信号定义。", false));
-            return Card(stack);
-        }
-
-        var signalLabels = new List<string>();
-        var signalMap = new Dictionary<string, Stm32OfficialSignal>(StringComparer.Ordinal);
-        foreach (var signal in signals)
-        {
-            var label = signal.Name;
-            if (signal.Alternate is int af) label += $" · AF{af}";
-            if (!string.IsNullOrWhiteSpace(signal.IoModes)) label += $" · {signal.IoModes}";
-            signalLabels.Add(label);
-            signalMap[label] = signal;
-        }
-
-        var signalList = new ListBox
-        {
-            ItemsSource = signalLabels,
-            Height = 180,
-            Background = Ui.Panel,
-            BorderBrush = Ui.Edge,
-            BorderThickness = new Thickness(1),
-            ItemTemplate = new FuncDataTemplate<string>((s, _) => new TextBlock
-            {
-            Text = s ?? "",
-                FontSize = 12,
-                Foreground = Ui.Ink,
-                TextTrimming = TextTrimming.CharacterEllipsis
-            })
-        };
-        stack.Children.Add(signalList);
-
-        var pendingSignal = new TextBlock { Foreground = Ui.Muted, FontSize = 12 };
-        stack.Children.Add(pendingSignal);
-
-        var gpioParams = new List<Control>();
-        var gpioValues = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var gpioProfile = LoadGpioProfile();
-
-        if (gpioProfile is not null)
-        {
-            foreach (var name in GpioParameterNames)
-            {
-                var parameter = gpioProfile.Parameters.FirstOrDefault(p =>
-                    string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
-                if (parameter is null) continue;
-
-                var control = BuildParameterControl(parameter, gpioValues, name);
-                gpioParams.Add(Field(parameter.Label.Length > 0 ? parameter.Label : parameter.Name, control));
-            }
-        }
-
-        foreach (var control in gpioParams) stack.Children.Add(control);
-
-        var apply = MakeButton("应用", async () =>
-        {
-            if (signalList.SelectedItem is not string selectedLabel || !signalMap.TryGetValue(selectedLabel, out var signal))
-            {
-                SetStatus("请先选择一个信号。");
-                return;
-            }
-
-            var actions = new List<Stm32OfficialAction>
-            {
-                new(Stm32OfficialActionKind.Pin, pin.Name, signal.Name)
-            };
-
-            foreach (var pair in gpioValues)
-            {
-                if (string.IsNullOrWhiteSpace(pair.Value)) continue;
-                actions.Add(new Stm32OfficialAction(Stm32OfficialActionKind.GpioParameter, pin.Name, pair.Key, pair.Value));
-            }
-
-            AddActions(actions);
-            SetStatus($"已添加引脚 {pin.Name} → {signal.Name} 的待执行动作。");
-            await Task.CompletedTask;
-        }, true);
-        stack.Children.Add(apply);
-
-        var clear = MakeButton("清除引脚", async () =>
-        {
-            AddActions(new[] { new Stm32OfficialAction(Stm32OfficialActionKind.Pin, pin.Name, "") });
-            SetStatus($"已添加清除引脚 {pin.Name} 的动作。");
-            await Task.CompletedTask;
-        });
-        stack.Children.Add(clear);
-
-        signalList.SelectionChanged += (_, _) =>
-        {
-            if (signalList.SelectedItem is string label && signalMap.TryGetValue(label, out var signal))
-            {
-                pendingSignal.Text = $"待应用：{signal.Name}" + (signal.Alternate is int af ? $" (AF{af})" : "");
-            }
-        };
-
-        return Card(stack);
-    }
-
     private Control BuildIpEditor(string instance)
     {
         var ip = device!.Peripherals.FirstOrDefault(p =>
@@ -324,37 +32,24 @@ internal sealed partial class Stm32OfficialWindow
             return Card(stack);
         }
 
-        var modes = profile.Modes.Where(m => !m.Abstract).ToList();
-        var modeLabels = modes.Select(m => m.Name).ToList();
-        var modeList = new ListBox
+        var modes = profile.Modes.Where(m => !m.Abstract).Select(m=>m.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var pending=project?.Actions.LastOrDefault(a=>a.Kind==Stm32OfficialActionKind.Mode&&string.Equals(a.Target,ip.Instance,StringComparison.OrdinalIgnoreCase))?.Name;
+        if(pending is null && project is not null)
         {
-            ItemsSource = modeLabels,
-            Height = 140,
-            Background = Ui.Panel,
-            BorderBrush = Ui.Edge,
-            BorderThickness = new Thickness(1),
-            ItemTemplate = new FuncDataTemplate<string>((s, _) => new TextBlock
-            {
-            Text = s ?? "",
-                FontSize = 12,
-                Foreground = Ui.Ink,
-                TextTrimming = TextTrimming.CharacterEllipsis
-            })
-        };
-        stack.Children.Add(modeList);
+            var doc=Stm32IocDocument.Parse(string.IsNullOrEmpty(project.VerifiedIoc)?project.InitialIoc:project.VerifiedIoc);
+            pending=PinAssignments.Where(k=>k.Value.StartsWith(ip.Instance+"_",StringComparison.OrdinalIgnoreCase))
+                .Select(k=>Stm32IocDocument.GetValue(doc,k.Key+".Mode")).FirstOrDefault(v=>v is not null&&modes.Contains(v,StringComparer.OrdinalIgnoreCase));
+        }
+        var modeList=PinId(new ComboBox{ItemsSource=modes,SelectedItem=pending,HorizontalAlignment=HorizontalAlignment.Stretch},"Stm32PeripheralMode");
+        var applyMode=PinId(MakeButton("应用外设模式",()=>
+        {
+            if(modeList.SelectedItem is not string modeName){SetStatus("请先选择此实例的官方工作模式。");return Task.CompletedTask;}
+            if(string.Equals(modeName,pending,StringComparison.Ordinal)){SetStatus("外设模式没有变化。");return Task.CompletedTask;}
+            AddActions([new(Stm32OfficialActionKind.Mode,ip.Instance,modeName)]);SetStatus($"已应用 {ip.Instance} → {modeName}。");return Task.CompletedTask;
+        },true),"Stm32PeripheralModeApply");
+        if(modes.Length!=0){stack.Children.Add(Field("工作模式",modeList));stack.Children.Add(applyMode);}
+        else stack.Children.Add(Text("此实例没有可手动选择的工作模式。"));
 
-        var addMode = MakeButton("添加模式", async () =>
-        {
-            if (modeList.SelectedItem is not string modeName)
-            {
-                SetStatus("请先选择一个模式。");
-                return;
-            }
-            AddActions(new[] { new Stm32OfficialAction(Stm32OfficialActionKind.Mode, ip.Instance, modeName) });
-            SetStatus($"已添加模式 {modeName}。");
-            await Task.CompletedTask;
-        }, true);
-        stack.Children.Add(addMode);
 
         var queryRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         queryRow.Children.Add(MakeButton("查询可用模式", async () => await QueryAsync("available", ip.Instance)));
@@ -391,83 +86,78 @@ internal sealed partial class Stm32OfficialWindow
         return Card(stack);
     }
 
-    private Control BuildIpParameterTab(Stm32OfficialIp ip, Stm32OfficialIpProfile profile, ListBox modeList)
+    private Control BuildIpParameterTab(Stm32OfficialIp ip, Stm32OfficialIpProfile profile, ComboBox modeList)
     {
-        var panel = new StackPanel { Spacing = 6 };
-
-        var search = new TextBox { Watermark = "搜索参数" };
-        panel.Children.Add(search);
-
-        var paramList = new ListBox
+        var panel=new StackPanel{Spacing=6};
+        var search=PinId(new TextBox{Watermark="搜索参数名或说明"},"Stm32PeripheralParamSearch");
+        var list=PinId(new ComboBox{HorizontalAlignment=HorizontalAlignment.Stretch},"Stm32PeripheralParameter");
+        var valueHost=new ContentControl();
+        var hint=Text("");
+        var entries=new List<Stm32OfficialParameter>();
+        string selectedValue="", originalValue="";
+        panel.Children.Add(search);panel.Children.Add(Field("参数",list));panel.Children.Add(valueHost);panel.Children.Add(hint);
+        var apply=PinId(MakeButton("应用参数",()=>
         {
-            Height = 200,
-            Background = Ui.Panel,
-            BorderBrush = Ui.Edge,
-            BorderThickness = new Thickness(1),
-            ItemTemplate = new FuncDataTemplate<string>((s, _) => new TextBlock
-            {
-            Text = s ?? "",
-                FontSize = 12,
-                Foreground = Ui.Ink,
-                TextTrimming = TextTrimming.CharacterEllipsis
-            })
-        };
-        panel.Children.Add(paramList);
-
-        var valueBox = new TextBox { Watermark = "参数值" };
-        panel.Children.Add(Field("值", valueBox));
-
-        var apply = MakeButton("应用参数", async () =>
-        {
-            if (paramList.SelectedItem is not string label || string.IsNullOrWhiteSpace(valueBox.Text))
-            {
-                SetStatus("请选择参数并填写值。");
-                return;
-            }
-            var name = label.Split(' ')[0];
-            AddActions(new[] { new Stm32OfficialAction(Stm32OfficialActionKind.IpParameter, ip.Instance, name, valueBox.Text.Trim()) });
-            SetStatus($"已添加参数 {name}。");
-            await Task.CompletedTask;
-        }, true);
+            if(project is null||list.SelectedIndex<0||list.SelectedIndex>=entries.Count)return Task.CompletedTask;
+            var p=entries[list.SelectedIndex];var v=selectedValue.Trim();
+            if(v.Length==0){SetStatus("请选择或填写参数值。");return Task.CompletedTask;}
+            if(v==originalValue){SetStatus("参数没有变化。");return Task.CompletedTask;}
+            if(double.TryParse(v,NumberStyles.Float,CultureInfo.InvariantCulture,out var number) &&
+               ((double.TryParse(p.Minimum,NumberStyles.Float,CultureInfo.InvariantCulture,out var min)&&number<min)||
+                (double.TryParse(p.Maximum,NumberStyles.Float,CultureInfo.InvariantCulture,out var max)&&number>max)))
+                {SetStatus($"超出 {p.Name} 的官方范围：{p.Minimum} ～ {p.Maximum} {p.Unit}。");return Task.CompletedTask;}
+            var action=new Stm32OfficialAction(Stm32OfficialActionKind.IpParameter,ip.Instance,p.Name,v);
+            try{_ = Stm32CubeMxEngine.RenderAction(action);}catch(InvalidOperationException e){SetStatus(e.Message);return Task.CompletedTask;}
+            AddActions([action]);SetStatus($"已应用 {ip.Instance}.{p.Name} = {v}。");return Task.CompletedTask;
+        },true),"Stm32PeripheralParamApply");
         panel.Children.Add(apply);
-
-        void Refresh(string? filter)
+        void ShowValue()
         {
-            var names = new List<string>();
-            var modeName = modeList.SelectedItem as string;
-            var mode = profile.Modes.FirstOrDefault(m => string.Equals(m.Name, modeName, StringComparison.OrdinalIgnoreCase));
-            var inherited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            if (mode is not null)
+            valueHost.Content=null;hint.Text="";apply.IsEnabled=list.SelectedIndex>=0&&list.SelectedIndex<entries.Count;
+            if(!apply.IsEnabled||project is null)return;
+            var p=entries[list.SelectedIndex];
+            var doc=Stm32IocDocument.Parse(string.IsNullOrEmpty(project.VerifiedIoc)?project.InitialIoc:project.VerifiedIoc);
+            var edit=project.Actions.LastOrDefault(a=>a.Kind==Stm32OfficialActionKind.IpParameter&&Stm32OfficialPinEditing.Same(a.Target,ip.Instance)&&Stm32OfficialPinEditing.Same(a.Name,p.Name));
+            originalValue=selectedValue=edit?.Value??Stm32IocDocument.GetValue(doc,ip.Instance+"."+p.Name)??p.DefaultValue;
+            if(p.Choices.Count>0)
             {
-                foreach (var p in mode.Parameters) inherited.Add(p);
-                var baseName = mode.BaseMode;
-                while (!string.IsNullOrWhiteSpace(baseName))
-                {
-                    var baseMode = profile.Modes.FirstOrDefault(m => string.Equals(m.Name, baseName, StringComparison.OrdinalIgnoreCase));
-                    if (baseMode is null) break;
-                    foreach (var p in baseMode.Parameters) inherited.Add(p);
-                    baseName = baseMode.BaseMode;
-                }
+                var values=p.Choices.Select(c=>c.Value).Distinct(StringComparer.Ordinal).ToList();
+                if(originalValue.Length>0&&!values.Contains(originalValue))values.Add(originalValue);
+                var combo=PinId(new ComboBox{ItemsSource=values,SelectedItem=originalValue,HorizontalAlignment=HorizontalAlignment.Stretch},"Stm32PeripheralParamValue");
+                combo.SelectionChanged+=(_,_)=>selectedValue=combo.SelectedItem?.ToString()??"";
+                valueHost.Content=Field("值",combo);
             }
-
-            foreach (var parameter in profile.Parameters)
+            else
             {
-                if (!parameter.Visible) continue;
-                if (mode is not null && inherited.Count > 0 && !inherited.Contains(parameter.Name)) continue;
-                if (!string.IsNullOrWhiteSpace(filter) && parameter.Name.IndexOf(filter, StringComparison.OrdinalIgnoreCase) < 0) continue;
-                var text = parameter.Name;
-                if (!string.IsNullOrWhiteSpace(parameter.DefaultValue)) text += $" = {parameter.DefaultValue}";
-                if (parameter.Choices.Count > 0) text += $" [{string.Join("/", parameter.Choices.Select(c => c.Value))}]";
-                names.Add(text);
+                var box=PinId(new TextBox{Text=originalValue,Watermark=string.IsNullOrWhiteSpace(p.DefaultValue)?"填写参数值":p.DefaultValue},"Stm32PeripheralParamValue");
+                box.TextChanged+=(_,_)=>selectedValue=box.Text??"";
+                valueHost.Content=Field("值",box);
             }
-            paramList.ItemsSource = names;
+            string range=p.Minimum.Length+p.Maximum.Length>0?$" · 范围 {p.Minimum} ～ {p.Maximum} {p.Unit}":"";
+            hint.Text=$"{p.Name}"+(p.Label.Length>0?" · "+p.Label:"")+range;
         }
-
-        search.TextChanged += (_, _) => Refresh(search.Text);
-        modeList.SelectionChanged += (_, _) => Refresh(search.Text);
-        Refresh("");
-        return panel;
+        void Filter()
+        {
+            var old=list.SelectedIndex>=0&&list.SelectedIndex<entries.Count?entries[list.SelectedIndex].Name:"";
+            var names=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var visited=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var mode=modeList.SelectedItem as string;
+            while(!string.IsNullOrWhiteSpace(mode)&&visited.Add(mode))
+            {
+                var m=profile.Modes.FirstOrDefault(x=>Stm32OfficialPinEditing.Same(x.Name,mode));
+                if(m is null)break;names.UnionWith(m.Parameters);mode=m.BaseMode;
+            }
+            string q=search.Text?.Trim()??"";
+            entries=profile.Parameters.Where(p=>p.Visible&&(names.Count==0||names.Contains(p.Name))&&
+                (q.Length==0||p.Name.Contains(q,StringComparison.OrdinalIgnoreCase)||p.Label.Contains(q,StringComparison.OrdinalIgnoreCase)))
+                .DistinctBy(p=>p.Name,StringComparer.OrdinalIgnoreCase).ToList();
+            list.ItemsSource=entries.Select(p=>p.Name+(p.Label.Length>0?" · "+p.Label:"")).ToArray();
+            list.SelectedIndex=entries.Count==0?-1:Math.Max(0,entries.FindIndex(p=>p.Name==old));ShowValue();
+        }
+        list.SelectionChanged+=(_,_)=>ShowValue();search.TextChanged+=(_,_)=>Filter();modeList.SelectionChanged+=(_,_)=>Filter();
+        Filter();return panel;
     }
+
 
     private Control BuildIpDmaTab(Stm32OfficialIp ip)
     {
@@ -565,10 +255,25 @@ internal sealed partial class Stm32OfficialWindow
 
     private Control BuildIpGpioTab(Stm32OfficialIp ip)
     {
-        var panel = new StackPanel { Spacing = 6 };
-        panel.Children.Add(Text("GPIO 参数请在上方引脚编辑器中选择具体引脚后配置。", false));
+        var panel=new StackPanel{Spacing=5};
+        if(device is null)return panel;
+        var map=PinAssignments;
+        var assigned=device.Pins.Where(pin=>map.TryGetValue(pin.Name,out var signal)&&
+            (signal.StartsWith(ip.Instance+"_",StringComparison.OrdinalIgnoreCase)||
+                ip.Name=="GPIO"&&(signal.StartsWith("GPXTI",StringComparison.OrdinalIgnoreCase)||signal=="EVENTOUT")))
+            .DistinctBy(pin=>pin.Name,StringComparer.OrdinalIgnoreCase).ToArray();
+        panel.Children.Add(Text(assigned.Length==0?"此实例还没有已分配的引脚。可在右侧搜索信号并点选焊盘。":"点击已分配的焊盘，可直接回到它的引脚属性。"));
+        foreach(var pin in assigned)
+        {
+            var b=MakeButton(pin.DisplayLabel+" · "+map[pin.Name],()=>
+            {
+                selectedPin=pin.Name;_selectedPosition=pin.Position;_inspectorIndex=0;RefreshWorkspace();return Task.CompletedTask;
+            });
+            panel.Children.Add(b);
+        }
         return panel;
     }
+
 
     private Stm32OfficialIpProfile? LoadGpioProfile()
     {
@@ -578,58 +283,4 @@ internal sealed partial class Stm32OfficialWindow
         return gpio is null ? null : database.LoadProfile(gpio);
     }
 
-    private Control BuildParameterControl(Stm32OfficialParameter parameter, Dictionary<string, string> values, string key)
-    {
-        if (parameter.Choices.Count > 0)
-        {
-            var combo = new ComboBox
-            {
-                ItemsSource = parameter.Choices.Select(c => c.Value).ToList(),
-                SelectedItem = parameter.DefaultValue
-            };
-            combo.SelectionChanged += (_, _) =>
-            {
-                if (combo.SelectedItem is string v) values[key] = v;
-            };
-            return combo;
-        }
-
-        var box = new TextBox { Text = parameter.DefaultValue };
-        box.TextChanged += (_, _) => values[key] = box.Text ?? "";
-        return box;
-    }
-
-    private void RefreshIpList(string? filter)
-    {
-        if (_pinIpList is null || device is null) return;
-
-        var filterMode = _pinIpFilter?.SelectedIndex ?? 0;
-        var labels = new List<string>();
-        foreach (var ip in device.Peripherals)
-        {
-            var label = $"{ip.Name} · {ip.Instance}";
-            if (!string.IsNullOrWhiteSpace(filter) && label.IndexOf(filter, StringComparison.OrdinalIgnoreCase) < 0) continue;
-
-            bool configured = PinAssignments.Values.Any(v =>
-                !string.IsNullOrWhiteSpace(v) && v.StartsWith(ip.Instance, StringComparison.OrdinalIgnoreCase));
-            if (filterMode == 1 && !configured) continue;
-            if (filterMode == 2 && configured) continue;
-
-            labels.Add(label);
-        }
-
-        _pinIpList.ItemsSource = labels;
-    }
-
-    private Stm32OfficialIp? ResolveIpFromLabel(string label)
-    {
-        if (device is null) return null;
-        var instance = label.Contains('·') ? label[(label.IndexOf('·') + 1)..].Trim() : label.Trim();
-        return device.Peripherals.FirstOrDefault(p =>
-            string.Equals(p.Instance, instance, StringComparison.OrdinalIgnoreCase));
-    }
-
-    private ListBox? _pinIpList;
-    private ComboBox? _pinIpFilter;
-    private TextBox? _pinIpSearch;
 }

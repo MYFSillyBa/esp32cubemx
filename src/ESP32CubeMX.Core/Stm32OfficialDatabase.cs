@@ -10,7 +10,7 @@ public sealed record Stm32DeviceEntry(string Id, string ReferenceName, string De
 
 public sealed record Stm32OfficialSignal(string Name, string IoModes, int? Alternate);
 
-public sealed record Stm32OfficialPin(string Name, string Position, string Type, IReadOnlyList<Stm32OfficialSignal> Signals)
+public sealed record Stm32OfficialPin(string Name, string Position, string Type, IReadOnlyList<Stm32OfficialSignal> Signals, string Variant = "")
 {
     public bool IsIo => string.Equals(Type, "I/O", StringComparison.OrdinalIgnoreCase);
     public bool IsVirtual => string.Equals(Type, "VIRTUAL", StringComparison.OrdinalIgnoreCase)
@@ -24,11 +24,11 @@ public sealed record Stm32OfficialDevice(Stm32DeviceEntry Entry, string ClockTre
 
 public sealed record Stm32OfficialChoice(string Value, string Label, string Condition);
 
-public sealed record Stm32OfficialParameter(string Name, string Label, string Type, string DefaultValue, string Minimum, string Maximum, string Unit, string Group, bool Visible, IReadOnlyList<Stm32OfficialChoice> Choices, IReadOnlyList<string> Conditions);
+public sealed record Stm32OfficialParameter(string Name, string Label, string Type, string DefaultValue, string Minimum, string Maximum, string Unit, string Group, bool Visible, IReadOnlyList<Stm32OfficialChoice> Choices, IReadOnlyList<string> Conditions, string Display = "");
 
 public sealed record Stm32OfficialMode(string Name, string BaseMode, string HalMode, bool Abstract, IReadOnlyList<string> Parameters, IReadOnlyList<string> Signals, IReadOnlyList<string> Conditions);
 
-public sealed record Stm32OfficialIpProfile(Stm32OfficialIp Ip, IReadOnlyList<Stm32OfficialMode> Modes, IReadOnlyList<Stm32OfficialParameter> Parameters, IReadOnlyList<string> Signals, string SourceFile, string? MissingReason);
+public sealed record Stm32OfficialIpProfile(Stm32OfficialIp Ip, IReadOnlyList<Stm32OfficialMode> Modes, IReadOnlyList<Stm32OfficialParameter> Parameters, IReadOnlyList<string> Signals, string SourceFile, string? MissingReason, IReadOnlyList<string>? SelectableModes = null);
 
 public sealed record Stm32OfficialClockInput(string Signal, string From, string RefValue);
 
@@ -36,9 +36,11 @@ public sealed record Stm32OfficialClockNode(string Id, string Kind, string Param
 
 public sealed record Stm32OfficialClockLabel(string Id, string Kind, string Text, int X, int Y, string Enable, string Condition = "");
 
-public sealed record Stm32OfficialClockButton(string Id, string Text, string Parameter, int X, int Y);
+public sealed record Stm32OfficialClockButton(string Id, string Text, string Parameter, int X, int Y, string Condition = "");
 
-public sealed record Stm32OfficialClockGraph(string Name, IReadOnlyList<Stm32OfficialClockNode> Nodes, string SourceFile, string? MissingReason, IReadOnlyList<Stm32OfficialClockLabel>? Labels = null, IReadOnlyList<Stm32OfficialClockButton>? Buttons = null);
+public sealed record Stm32OfficialClockBackground(string Name, string ImageName, int X, int Y, string Condition = "", string? ImagePath = null);
+
+public sealed record Stm32OfficialClockGraph(string Name, IReadOnlyList<Stm32OfficialClockNode> Nodes, string SourceFile, string? MissingReason, IReadOnlyList<Stm32OfficialClockLabel>? Labels = null, IReadOnlyList<Stm32OfficialClockButton>? Buttons = null, string? BackgroundImagePath = null, IReadOnlyList<Stm32OfficialClockBackground>? Backgrounds = null);
 
 public sealed class Stm32OfficialDatabase
 {
@@ -57,6 +59,7 @@ public sealed class Stm32OfficialDatabase
     private readonly ConcurrentDictionary<string, Lazy<Stm32OfficialClockGraph>> _clockCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, Lazy<Dictionary<string, int?>>> _gpioAfCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Lazy<IReadOnlyDictionary<string, string>> _ipModeIndex;
+    private readonly Lazy<IReadOnlyDictionary<string, string>> _clockImages;
 
     private Stm32OfficialDatabase(string installationPath, string mcuDir, string ipDir, string clockDir, IReadOnlyList<Stm32DeviceEntry> entries)
     {
@@ -75,6 +78,7 @@ public sealed class Stm32OfficialDatabase
         }
 
         _ipModeIndex = new Lazy<IReadOnlyDictionary<string, string>>(BuildIpModeIndex, LazyThreadSafetyMode.ExecutionAndPublication);
+        _clockImages = new Lazy<IReadOnlyDictionary<string, string>>(IndexClockImages, LazyThreadSafetyMode.ExecutionAndPublication);
     }
 
     public string InstallationPath => _installationPath;
@@ -168,7 +172,10 @@ public sealed class Stm32OfficialDatabase
         return ReferenceEquals(cached.Ip, ip) ? cached : cached with { Ip = ip };
     }
 
-    public Stm32OfficialClockGraph LoadClock(Stm32OfficialDevice device)
+    /// <param name="device">MCU descriptor from this installation.</param>
+    /// <param name="contextFlags">Confirmed project conditions, e.g. S_SECURE or S_LPBAM_CONF.
+    /// Without a selected project context the ordinary (not LPBAM) clock page is shown.</param>
+    public Stm32OfficialClockGraph LoadClock(Stm32OfficialDevice device, IReadOnlyDictionary<string, bool>? contextFlags = null)
     {
         ArgumentNullException.ThrowIfNull(device);
         var clockTree = device.ClockTree ?? "";
@@ -176,7 +183,17 @@ public sealed class Stm32OfficialDatabase
         var raw = _clockCache.GetOrAdd(key, _ => new Lazy<Stm32OfficialClockGraph>(() => LoadClockCore(clockTree), LazyThreadSafetyMode.ExecutionAndPublication)).Value;
         if (raw.Nodes.Count == 0) return raw;
 
-        var filtered = raw.Nodes.Where(node => KeepClockCondition(node.Condition, device)).ToArray();
+        // Cache predicates only for this descriptor+project context. A shared XML can serve
+        // different dies, packages and configurations whose mutually exclusive artwork overlaps.
+        var predicates = new Dictionary<string, bool?>(StringComparer.OrdinalIgnoreCase);
+        bool? Condition(string condition)
+        {
+            if (string.IsNullOrWhiteSpace(condition)) return true;
+            if (!predicates.TryGetValue(condition, out var known))
+                predicates[condition] = known = EvaluateClockCondition(condition, device, contextFlags);
+            return known;
+        }
+        var filtered = raw.Nodes.Where(node => Condition(node.Condition) != false).ToArray();
         var byId = new Dictionary<string, Stm32OfficialClockNode>(StringComparer.OrdinalIgnoreCase);
         var order = new List<string>();
         foreach (var node in filtered)
@@ -198,14 +215,15 @@ public sealed class Stm32OfficialDatabase
                 byId[node.Id] = node;
             }
         }
-        var labels = (raw.Labels ?? []).Where(label => KeepClockCondition(label.Condition, device)).ToArray();
-        return raw with { Nodes = order.Select(id => byId[id]).ToArray(), Labels = labels };
+        var labels = (raw.Labels ?? []).Where(label => Condition(label.Condition) != false).ToArray();
+        var buttons = (raw.Buttons ?? []).Where(button => Condition(button.Condition) != false).ToArray();
+        // An unknown overlay can literally paint over the correct diagram. Use only
+        // positively selected overlays and keep their XML order (multiple share a name).
+        var backgrounds = (raw.Backgrounds ?? []).Where(bg => Condition(bg.Condition) == true).ToArray();
+        return raw with { Nodes = order.Select(id => byId[id]).ToArray(), Labels = labels, Buttons = buttons, Backgrounds = backgrounds };
     }
 
-    private static bool KeepClockCondition(string condition, Stm32OfficialDevice device) =>
-        string.IsNullOrWhiteSpace(condition) || EvaluateClockCondition(condition, device) != false;
-
-    private static bool? EvaluateClockCondition(string expression, Stm32OfficialDevice device)
+    private static bool? EvaluateClockCondition(string expression, Stm32OfficialDevice device, IReadOnlyDictionary<string, bool>? contextFlags)
     {
         var tokens = Regex.Matches(expression, @"!|&|\||\(|\)|[^!&|()\s]+")
             .Cast<Match>().Select(match => match.Value).ToArray();
@@ -245,12 +263,13 @@ public sealed class Stm32OfficialDatabase
             {
                 position++;
                 var inner = Or();
-                if (position < tokens.Length && tokens[position] == ")") position++;
+                if (position >= tokens.Length || tokens[position++] != ")") return null;
                 return inner;
             }
-            return ResolveClockConditionToken(tokens[position++], device);
+            return ResolveClockConditionToken(tokens[position++], device, contextFlags);
         }
-        return Or();
+        var result = Or();
+        return position == tokens.Length ? result : null;
     }
 
     private static bool? OrValue(bool? a, bool? b) =>
@@ -258,13 +277,30 @@ public sealed class Stm32OfficialDatabase
     private static bool? AndValue(bool? a, bool? b) =>
         a == false || b == false ? false : a == true && b == true ? true : null;
 
-    private static bool? ResolveClockConditionToken(string token, Stm32OfficialDevice device)
+    private static bool? ResolveClockConditionToken(string token, Stm32OfficialDevice device, IReadOnlyDictionary<string, bool>? contextFlags)
     {
+        if (contextFlags is not null && contextFlags.TryGetValue(token, out var explicitFlag)) return explicitFlag;
         if (token.Equals("true", StringComparison.OrdinalIgnoreCase)) return true;
         if (token.Equals("false", StringComparison.OrdinalIgnoreCase)) return false;
 
+        if (Regex.IsMatch(token, "^DIE[0-9A-F]+$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+            return device.Properties.TryGetValue("Die", out var die) ? die.Equals(token, StringComparison.OrdinalIgnoreCase) : null;
+        if (token.Equals("S_SINGLE_CORE", StringComparison.OrdinalIgnoreCase))
+            return device.Properties.ContainsKey("Core") ? !device.Properties.ContainsKey("Core[1]") : null;
+        if (token.Equals("S_LPBAM_CONF", StringComparison.OrdinalIgnoreCase)) return false;
+        if (token.Equals("S_SECURE", StringComparison.OrdinalIgnoreCase))
+        {
+            var projects = device.Properties.Where(pair => pair.Key == "ContextProject" || pair.Key.StartsWith("ContextProject[", StringComparison.Ordinal)).Select(pair => pair.Value).ToArray();
+            // On e.g. STM32N6 *all* offered projects use secure contexts; on
+            // optional-TrustZone devices wait for an explicit secure selection.
+            return projects.Length != 0 && projects.All(value => Regex.IsMatch(value, @"\bAttributes=[^;]*\bTZ\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant));
+        }
         if (token.StartsWith("STM32", StringComparison.OrdinalIgnoreCase))
         {
+            // The device descriptor provides the marketing/silicon line verbatim.
+            // F0/G0/L0/WB value-line tokens use underscores in condition XML.
+            if (device.Entry.Line.Replace(' ', '_').Equals(token, StringComparison.OrdinalIgnoreCase)) return true;
+            if (token.EndsWith("_Value_Line", StringComparison.OrdinalIgnoreCase)) return false;
             var reference = device.Entry.ReferenceName;
             string[] alternatives;
             if (token.Contains('_'))
@@ -272,9 +308,10 @@ public sealed class Stm32OfficialDatabase
                 int split = token.IndexOf('_');
                 string head = token[..split];
                 string tail = token[(split + 1)..];
-                int digit = head.Length;
-                while (digit > 0 && (char.IsDigit(head[digit - 1]) || head[digit - 1] is 'x' or 'X')) digit--;
-                alternatives = [head, head[..digit] + tail];
+                // H745_755 represents H745 or H755; L4P5_Q5 represents L4P5 or
+                // L4Q5. Replace the indicated suffix, not all trailing digits.
+                alternatives = tail.Length > 0 && tail.Length <= head.Length
+                    ? [head, head[..(head.Length-tail.Length)] + tail] : [head];
             }
             else alternatives = [token];
             foreach (var alternative in alternatives)
@@ -292,12 +329,18 @@ public sealed class Stm32OfficialDatabase
             return device.Peripherals.Any(ip =>
                 ip.Name.Equals(prefix, StringComparison.OrdinalIgnoreCase)
                 || ip.Instance.Equals(prefix, StringComparison.OrdinalIgnoreCase)
-                || ip.Instance.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+                || (!char.IsDigit(prefix.LastOrDefault()) && ip.Instance.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+                    && ip.Instance.Length > prefix.Length && ip.Instance.AsSpan(prefix.Length).IndexOfAnyExceptInRange('0', '9') < 0));
         }
 
         if (Regex.IsMatch(token, "(QFP|QFN|BGA|CSP|SOIC|SSOP|TSSOP|MSOP|DFN|WLCSP)", RegexOptions.IgnoreCase))
-            return device.Entry.Package.Equals(token, StringComparison.OrdinalIgnoreCase);
+            return device.Entry.Package.Equals(token, StringComparison.OrdinalIgnoreCase)
+                || (token.Equals("WLCSP", StringComparison.OrdinalIgnoreCase) && device.Entry.Package.StartsWith("WLCSP", StringComparison.OrdinalIgnoreCase));
 
+        // Some older diagrams spell the existence predicate as the bare IP
+        // instance (e.g. USART3 in STM32F3.xml).
+        if (Regex.IsMatch(token, "^[A-Z][A-Z0-9_]*[0-9]+$", RegexOptions.CultureInvariant))
+            return device.Peripherals.Any(ip => ip.Instance.Equals(token, StringComparison.OrdinalIgnoreCase));
         return null;
     }
 
@@ -473,7 +516,7 @@ public sealed class Stm32OfficialDatabase
                 signals.Add(new Stm32OfficialSignal(signalName, ioModes, alternate));
             }
 
-            pins.Add(new Stm32OfficialPin(name, position, type, signals));
+            pins.Add(new Stm32OfficialPin(name, position, type, signals, Attr(pinElement, "Variant")));
         }
 
         return new Stm32OfficialDevice(effectiveEntry, clockTree, pins, ips, properties);
@@ -671,7 +714,7 @@ public sealed class Stm32OfficialDatabase
                 }
 
                 parametersList.Add(new Stm32OfficialParameter(
-                    name, label, type, defaultValue, minimum, maximum, unit, group, visible, choices, conditions));
+                    name, label, type, defaultValue, minimum, maximum, unit, group, visible, choices, conditions, Attr(paramElement, "Display")));
             }
 
             var signalNames = new List<string>();
@@ -681,7 +724,12 @@ public sealed class Stm32OfficialDatabase
                 if (!string.IsNullOrWhiteSpace(s)) signalNames.Add(s);
             }
 
-            return new Stm32OfficialIpProfile(ip, modes, parametersList, signalNames, modesPath, null);
+            // The selectable RCC oscillator modes are leaves of the official ModeLogicOperator tree.
+            // They are not necessarily represented by a RefMode (e.g. F103 HSE crystal).
+            var selectableModes = root.Descendants().Where(e => NameIs(e, "Mode") && !e.Descendants().Any(c => NameIs(c, "Mode")))
+                .Select(e => Attr(e, "Name")).Where(n => !string.IsNullOrWhiteSpace(n))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            return new Stm32OfficialIpProfile(ip, modes, parametersList, signalNames, modesPath, null, selectableModes);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or XmlException or InvalidDataException)
         {
@@ -751,6 +799,28 @@ public sealed class Stm32OfficialDatabase
         }
 
         return null;
+    }
+
+    private IReadOnlyDictionary<string, string> IndexClockImages()
+    {
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var dir = Path.Combine(_clockDir, "images");
+        if (!Directory.Exists(dir)) return result;
+        foreach (var file in Directory.EnumerateFiles(dir).OrderBy(p => p, StringComparer.Ordinal))
+        {
+            var ext = Path.GetExtension(file).ToLowerInvariant();
+            if (ext is not (".png" or ".jpg" or ".jpeg")) continue;
+            result.TryAdd(Path.GetFileName(file), file);
+            var stem = Path.GetFileNameWithoutExtension(file);
+            if (ext == ".png") result[stem] = file; else result.TryAdd(stem, file);
+        }
+        return result;
+    }
+
+    private string? ClockImage(string name)
+    {
+        var leaf = SafeLeaf(name);
+        return leaf is not null && _clockImages.Value.TryGetValue(leaf, out var image) ? image : null;
     }
 
     private Stm32OfficialClockGraph LoadClockCore(string clockTree)
@@ -850,9 +920,19 @@ public sealed class Stm32OfficialDatabase
                 .Select(button => new Stm32OfficialClockButton(
                     Attr(button, "id"), Attr(button, "text"), Attr(button, "refParameter"),
                     int.TryParse(Attr(button, "x"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var bx) ? bx : 0,
-                    int.TryParse(Attr(button, "y"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var by) ? by : 0))
+                    int.TryParse(Attr(button, "y"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var by) ? by : 0,
+                    ConditionText(button)))
                 .ToArray();
-            return new Stm32OfficialClockGraph(name, rawNodes.ToArray(), path, null, labels, buttons);
+            var imageStem = Path.GetFileNameWithoutExtension(path);
+            var backgroundPath = ClockImage(imageStem);
+            var backgrounds = root.Descendants().Where(e => NameIs(e, "Background"))
+                .Select(bg => new Stm32OfficialClockBackground(
+                    Attr(bg, "name"), Attr(bg, "imageName"),
+                    int.TryParse(Attr(bg, "x"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var bgx) ? bgx : 0,
+                    int.TryParse(Attr(bg, "y"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var bgy) ? bgy : 0,
+                    ConditionText(bg), ClockImage(Attr(bg, "imageName"))))
+                .ToArray();
+            return new Stm32OfficialClockGraph(name, rawNodes.ToArray(), path, null, labels, buttons, backgroundPath, backgrounds);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or XmlException or InvalidDataException)
         {

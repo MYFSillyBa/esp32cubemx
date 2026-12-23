@@ -19,12 +19,15 @@ public sealed class PackageDiagram : Control
     private DevicePackage? package;
     private PhysicalPin? selected,hovered;
     private string search="";
-    private double zoom=1, scale=1;
+    private double scale=1;
+    private readonly Stm32PackageCamera _camera = new();
+    private readonly PackagePointerGesture _gesture = new();
+    private IPointer? _pointer;
+    private PhysicalPin? _pressedPin;
+    private readonly Cursor _arrow = new(StandardCursorType.Arrow), _hand = new(StandardCursorType.Hand);
     private double unitsPerMm=1;
     private double labelSide=186,labelTop=150,labelBottom=158;
     private Point origin;
-    private Vector pan;
-    private Point? dragStart;
     private readonly bool previewOnly;
     public event Action<PhysicalPin>? PinSelected;
     public event Action<PhysicalPin>? PinMenuRequested;
@@ -44,16 +47,19 @@ public sealed class PackageDiagram : Control
     {
         project=config;
         var next=PackageCatalog.ForProject(config);
-        if(package?.Id!=next.Id){package=next;zoom=1;pan=default;ZoomChanged?.Invoke(zoom);}
+        if(package?.Id!=next.Id){package=next;_camera.UseDevice(next.Id);ZoomChanged?.Invoke(_camera.Zoom);}
         selected=selection;search=filter.Trim();
         InvalidateVisual();
     }
 
-    public void ResetView(){zoom=1;pan=default;ZoomChanged?.Invoke(zoom);InvalidateVisual();}
-    public void ZoomBy(double factor)
+    public double ZoomFactor => _camera.Zoom;
+    public Vector PanOffset => _camera.Pan;
+    public void ResetView(){_camera.Reset();ZoomChanged?.Invoke(_camera.Zoom);InvalidateVisual();}
+    public void ZoomBy(double factor) => ZoomAt(factor, new Point(Bounds.Width / 2, Bounds.Height / 2));
+    private void ZoomAt(double factor, Point anchor)
     {
-        zoom=Math.Clamp(zoom*factor,.65,3.5);
-        ZoomChanged?.Invoke(zoom);InvalidateVisual();
+        _camera.ZoomAt(_camera.Zoom * factor, anchor, Bounds.Size);
+        ZoomChanged?.Invoke(_camera.Zoom); InvalidateVisual();
     }
 
     public override void Render(DrawingContext context)
@@ -84,9 +90,7 @@ public sealed class PackageDiagram : Control
         labelBottom=previewOnly?20:sides[1]>0?Math.Max(158,package.Pins.Where(p=>p.Side==1).Select(LabelLength).DefaultIfEmpty(0).Max()*7.2+27):34;
         double sideMargin=labelSide,topMargin=labelTop,bottomMargin=labelBottom;
         double totalWidth=bodyWidth+sideMargin*2,totalHeight=bodyHeight+topMargin+bottomMargin;
-        scale=Math.Min((Bounds.Width-20)/totalWidth,(Bounds.Height-16)/totalHeight)*zoom;
-        scale=Math.Max(.1,scale);
-        origin=new Point((Bounds.Width-totalWidth*scale)/2+pan.X,(Bounds.Height-totalHeight*scale)/2+pan.Y);
+        (scale, origin) = _camera.Placement(Bounds.Size, new Size(totalWidth, totalHeight));
         using var transform=context.PushTransform(Matrix.CreateScale(scale,scale)*Matrix.CreateTranslation(origin.X,origin.Y));
         Rect body=new(sideMargin,topMargin,bodyWidth,bodyHeight);
         DrawBody(context,body,antennaHeight);
@@ -232,33 +236,70 @@ public sealed class PackageDiagram : Control
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
-        var point=e.GetPosition(this);Focus();
-        var pin=Hit(point);
-        if(pin is not null)
+        if (previewOnly) return;
+        var mouse = e.GetCurrentPoint(this).Properties;
+        var button = mouse.PointerUpdateKind switch
         {
-            selected=pin;PinSelected?.Invoke(pin);InvalidateVisual();
-            if(e.GetCurrentPoint(this).Properties.IsRightButtonPressed)PinMenuRequested?.Invoke(pin);
-        }
-        else if(e.GetCurrentPoint(this).Properties.IsLeftButtonPressed){dragStart=point;e.Pointer.Capture(this);Cursor=new Cursor(StandardCursorType.Hand);}
-        e.Handled=true;
+            PointerUpdateKind.LeftButtonPressed => MouseButton.Left,
+            PointerUpdateKind.RightButtonPressed => MouseButton.Right,
+            _ when e.Pointer.Type != PointerType.Mouse => MouseButton.Left,
+            _ => MouseButton.None
+        };
+        var point = e.GetPosition(this);
+        if (!_gesture.Begin(point, button)) return;
+        _pressedPin = Hit(point); _pointer = e.Pointer;
+        Focus(); e.Pointer.Capture(this); e.Handled = true;
+    }
+    private void MovePackage(Point point)
+    {
+        var delta = _gesture.Move(point);
+        if (!_gesture.Dragging) return;
+        _camera.PanBy(delta); Cursor = _hand; InvalidateVisual();
     }
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
         var point=e.GetPosition(this);
-        if(dragStart is Point start){pan+=point-start;dragStart=point;InvalidateVisual();return;}
+        if(e.Pointer == _pointer) { MovePackage(point); e.Handled=true; return; }
         var pin=Hit(point);
         if(pin?.Number==hovered?.Number)return;
-        hovered=pin;Cursor=new Cursor(pin is null?StandardCursorType.Arrow:StandardCursorType.Hand);
+        hovered=pin;Cursor=pin is null?_arrow:_hand;
         ToolTip.SetTip(this,pin is null?null:$"Pad {pin.Number} · {pin.Name}"+(pin.Gpio.HasValue?$" · GPIO{pin.Gpio}":" · "+pin.Category));
         InvalidateVisual();
     }
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
-        base.OnPointerReleased(e);dragStart=null;e.Pointer.Capture(null);Cursor=new Cursor(StandardCursorType.Arrow);
+        base.OnPointerReleased(e);
+        if (e.Pointer != _pointer) return;
+        e.Handled = true;
+        if (e.Pointer.Type == PointerType.Mouse && e.InitialPressMouseButton != _gesture.Button) return;
+        var point = e.GetPosition(this);
+        MovePackage(point);
+        var pin = _gesture.Dragging ? null : _pressedPin;
+        var button = _gesture.Button;
+        ClearPressed();
+        if (e.Pointer.Captured == this) e.Pointer.Capture(null);
+        if (pin is null || Hit(point)?.Number != pin.Number) return;
+        selected=pin; PinSelected?.Invoke(pin); InvalidateVisual();
+        if (button == MouseButton.Right) PinMenuRequested?.Invoke(pin);
+    }
+    private void ClearPressed()
+    {
+        _pointer=null; _pressedPin=null; _gesture.Clear(); Cursor=_arrow;
+    }
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    {
+        base.OnPointerCaptureLost(e);
+        if (e.Pointer == _pointer && e.Pointer.Captured != this) ClearPressed();
     }
     protected override void OnPointerExited(PointerEventArgs e){base.OnPointerExited(e);hovered=null;InvalidateVisual();}
-    protected override void OnPointerWheelChanged(PointerWheelEventArgs e){base.OnPointerWheelChanged(e);ZoomBy(e.Delta.Y>0?1.15:1/1.15);e.Handled=true;}
+    protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
+    {
+        base.OnPointerWheelChanged(e);
+        if (previewOnly || e.Delta.Y == 0) return;
+        ZoomAt(Stm32PackageCamera.WheelFactor(e.Delta.Y), e.GetPosition(this));
+        e.Handled=true;
+    }
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);

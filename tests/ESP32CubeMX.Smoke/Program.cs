@@ -10,6 +10,23 @@ void Check(bool value,string label){if(!value)throw new Exception("FAIL: "+label
 bool Errors(ProjectConfig p)=>ConfigValidator.Validate(p).Any(d=>d.Severity=="错误");
 var output=Path.GetFullPath(args.FirstOrDefault()??Path.Combine(Path.GetTempPath(),"ESP32CubeMX-tests-"+Guid.NewGuid().ToString("N")));
 Directory.CreateDirectory(output);
+if(args.Contains("--backend-queue-hold")) { await Stm32BackendQueueTests.HoldAsync(output); return; }
+if(args.Contains("--backend-queue-only")) { int passed=await Stm32BackendQueueTests.RunAsync(output); Console.WriteLine($"{passed} backend queue checks passed."); return; }
+if(args.Contains("--stm32-context-only"))
+{
+    int contextChecks=await Stm32ContextAndClockTests.RunAsync(Path.Combine(output,"contexts"),args.Contains("--stm32-official"));
+    Console.WriteLine($"{contextChecks} context and clock checks passed.");
+    return;
+}
+if(args.Contains("--pin-alias-official")) { int passed=await Stm32PinWorkflowTests.AliasOfficialAsync(output,args.FirstOrDefault(a=>a.StartsWith("--pin-alias-case=",StringComparison.Ordinal))?["--pin-alias-case=".Length..]); Console.WriteLine($"{passed} official pin alias cases passed."); return; }
+if(args.Contains("--pin-catalog")) { Stm32PinWorkflowTests.CheckCatalog(output); return; }
+if(args.Contains("--pin-workflow-only"))
+{
+    int pinChecks=await Stm32PinWorkflowTests.RunAsync(output,args.Contains("--stm32-pin-official")||args.Contains("--stm32-official"));
+    Console.WriteLine($"{pinChecks} pin workflow checks passed.");
+    return;
+}
+
 string FakeSdk(string version)
 {
     string[] parts=version.TrimStart('v').Split('.');
@@ -223,7 +240,10 @@ checks += await SchematicSyncTests.RunAsync(output, fake55);
 checks += await SchematicV071Tests.RunAsync(fake55);
 checks += ClockTreeTests.Run(fake55, projectSdk);
 checks += await Stm32Tests.RunAsync(output,args.Contains("--stm32"));
+if(args.Contains("--stm32-official")) checks += await Stm32BackendQueueTests.RunAsync(Path.Combine(output,"backend-queue"));
 checks += await Stm32OfficialTests.RunAsync(output,args.Contains("--stm32-official"));
+checks += await Stm32ContextAndClockTests.RunAsync(Path.Combine(output,"contexts"),args.Contains("--stm32-official"));
+checks += await Stm32PinWorkflowTests.RunAsync(output,args.Contains("--stm32-official") || args.Contains("--stm32-pin-official"));
 checks += await EngineeringTests.RunAsync(output,args.Contains("--engineering-idf")?projectSdk:fake55,args.Contains("--engineering-idf"));
 string? Option(string flag){int index=Array.IndexOf(args,flag);return index>=0&&index+1<args.Length?args[index+1]:null;}
 checks += await PortableFirmwareTests.RunAsync(output,args.Contains("--portable-idf")||args.Contains("--repair-idf")?projectSdk:fake55,args.Contains("--portable-idf"),args.Contains("--repair-idf"),Option("--native-compiler"),Option("--static-compiler"),Option("--repair-cache"));

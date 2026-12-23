@@ -69,9 +69,15 @@ public sealed class Stm32OfficialProject
     public bool SplitPeripheralFiles { get; set; } = true;
     public string LibraryCopyMode { get; set; } = "copy only";
     public string Compiler { get; set; } = "GCC";
+    // No implicit selection. This choice only shapes a new offline project; never programs an MCU.
+    public Stm32TrustZoneProjectMode? TrustZoneMode { get; set; }
+    // Other official choices (e.g. an N6 secure-only layout) are not an on/off switch.
+    public string? ContextProjectName { get; set; }
     public string InitialIoc { get; set; } = "";
     public string VerifiedIoc { get; set; } = "";
     public List<Stm32OfficialAction> Actions { get; set; } = [];
+    // Editor-only: prevent accidental reassignment, independently of CubeMX auto-routing locks.
+    public List<string> PinEditLocks { get; set; } = [];
     public string VerifiedFingerprint { get; set; } = "";
 }
 
@@ -144,6 +150,8 @@ public static class Stm32OfficialProjectStore
 
         var project = Create(entry);
         project.InitialIoc = text;
+        project.TrustZoneMode = Stm32OfficialTrustZone.ReadChoice(text);
+        if (project.TrustZoneMode is null) project.ContextProjectName = Stm32OfficialTrustZone.ReadContext(text);
         // Imported IOC is only a starting point; it must be validated by STM32CubeMX before it is trusted.
         project.VerifiedIoc = "";
         project.VerifiedFingerprint = "";
@@ -186,6 +194,9 @@ public static class Stm32OfficialProjectStore
         builder.Append("split=").Append(project.SplitPeripheralFiles ? '1' : '0').Append('\n');
         builder.Append("copy=").Append(project.LibraryCopyMode).Append('\n');
         builder.Append("compiler=").Append(project.Compiler).Append('\n');
+        // Keep the previous fingerprint for ordinary projects without an explicit context.
+        if (project.TrustZoneMode.HasValue) builder.Append("trustzone=").Append(Stm32OfficialTrustZone.ContextFor(project.TrustZoneMode.Value)).Append('\n');
+        if (!string.IsNullOrEmpty(project.ContextProjectName)) builder.Append("context=").Append(project.ContextProjectName).Append('\n');
         builder.Append("initial=").Append(Sha256(project.InitialIoc ?? "")).Append('\n');
         foreach (var action in project.Actions ?? [])
         {
@@ -245,10 +256,16 @@ public static class Stm32IocDocument
     {
         var values = Parse(text);
         var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        // Some CubeMX saves leave residual Mcu.PinN and Pin.Signal keys above the declared
+        // count. They are not active pads. Older IOC files may omit a usable count.
+        var counted = int.TryParse(GetValue(values, "Mcu.PinsNb")?.Trim(), NumberStyles.None,
+            CultureInfo.InvariantCulture, out int pinCount);
         foreach (var pair in values)
         {
             var match = PinKeyRegex.Match(pair.Key);
             if (!match.Success) continue;
+            if (counted && (!int.TryParse(match.Groups["n"].Value, NumberStyles.None,
+                CultureInfo.InvariantCulture, out int n) || n >= pinCount)) continue;
             var pin = pair.Value.Trim();
             if (pin.Length == 0) continue;
 

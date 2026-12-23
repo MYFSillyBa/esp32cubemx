@@ -15,7 +15,7 @@ public sealed record Stm32OfficialRun(
     string GeneratedDirectory = "",
     IReadOnlyList<string>? QueryLines = null);
 
-public sealed class Stm32CubeMxEngine
+public sealed partial class Stm32CubeMxEngine
 {
     private const int MaxLogChars = 2_000_000;
     private const int MaxQueryLines = 20_000;
@@ -85,21 +85,54 @@ public sealed class Stm32CubeMxEngine
             var script = BuildScript(project, device, initial, scratch, null, null, null);
             var result = await RunCubeMxAsync(script, scratch, ValidationTimeout, progress, cancellationToken).ConfigureAwait(false);
             var errors = new List<string>(result.Errors);
+            string verifiedLog=result.Log;
             var iocPath = Path.Combine(scratch, "snapshot.ioc");
             string ioc = "";
             if (File.Exists(iocPath))
             {
                 ioc = File.ReadAllText(iocPath);
+                if(result.ExitCode==0&&errors.Count==0&&project.Actions.Any(a=>Stm32OfficialPinAliases.AliasParameter(a,device)))
+                {
+                    try
+                    {
+                        if(!Stm32IocDocument.MatchesReference(Stm32IocDocument.Parse(ioc),device.Entry.ReferenceName))
+                            throw new InvalidDataException("不能将 GPIO 参数应用到不匹配的官方型号。");
+                        var overlay=Stm32OfficialPinAliases.Prepare(project,device,_db,ioc);
+                        if(overlay.Text!=ioc)
+                        {
+                            var second=Path.Combine(scratch,"pin-properties");Directory.CreateDirectory(second);
+                            var patched=Path.Combine(second,"input.ioc");var final=Path.Combine(second,"confirmed.ioc");
+                            File.WriteAllText(patched,overlay.Text,new UTF8Encoding(false));
+                            var cmds="config load "+Quote(patched)+"\nconfig saveext "+Quote(final)+"\nexit\n";
+                            var checkedRun=await RunCubeMxAsync(cmds,second,ValidationTimeout,progress,cancellationToken).ConfigureAwait(false);
+                            verifiedLog+="\n"+checkedRun.Log;errors.AddRange(checkedRun.Errors);
+                            if(checkedRun.ExitCode!=0||!File.Exists(final))errors.Add("官方引擎未完成别名引脚参数复核。");
+                            else
+                            {
+                                var reloaded=File.ReadAllText(final);
+                                Stm32OfficialPinAliases.Verify(overlay,ioc,reloaded,errors);
+                                ioc=reloaded;
+                            }
+                        }
+                        else Stm32OfficialPinAliases.Verify(overlay,ioc,ioc,errors);
+                    }
+                    catch(InvalidDataException ex){errors.Add(ex.Message);}
+                }
                 var values = Stm32IocDocument.Parse(ioc);
                 if (!Stm32IocDocument.MatchesReference(values, device.Entry.ReferenceName))
                     errors.Add($"Official snapshot does not match device '{device.Entry.ReferenceName}'.");
                 else
+                {
+                    var expectedContext = Stm32OfficialTrustZone.ReadContext(initial);
+                    if (expectedContext is not null && Stm32OfficialTrustZone.ReadContext(ioc) != expectedContext)
+                        errors.Add($"官方引擎没有保留所选工程上下文 {expectedContext}；此结果不会用于生成。");
                     VerifyRequested(project, ioc, values, errors);
+                }
             }
             else errors.Add("Official snapshot IOC was not produced.");
 
             var succeeded = result.ExitCode == 0 && errors.Count == 0 && ioc.Length > 0;
-            return new Stm32OfficialRun(succeeded, succeeded ? ioc : "", result.Log, errors.Distinct(StringComparer.Ordinal).ToArray());
+            return new Stm32OfficialRun(succeeded, succeeded ? ioc : "", verifiedLog, errors.Distinct(StringComparer.Ordinal).ToArray());
         }
         finally
         {
@@ -196,7 +229,20 @@ public sealed class Stm32CubeMxEngine
             var initial = ResolveInitialIoc(project, device, out var initialError);
             if (initial is null) return Failure(initialError ?? "Initial IOC is missing.", "");
 
-            var script = BuildScript(project, device, initial, scratch, null, null, queryLine);
+            var queryProject=project;
+            if(project.Actions.Any(a=>Stm32OfficialPinAliases.AliasParameter(a,device)))
+            {
+                if(!string.IsNullOrEmpty(project.VerifiedIoc)&&project.VerifiedFingerprint==Stm32OfficialProjectStore.Fingerprint(project))
+                    initial=project.VerifiedIoc;
+                else
+                {
+                    var preflight=await ValidateAsync(project,progress,cancellationToken).ConfigureAwait(false);
+                    if(!preflight.Succeeded)return preflight;
+                    initial=preflight.Ioc;
+                }
+                queryProject=Stm32OfficialProjectStore.Clone(project);queryProject.Actions.Clear();
+            }
+            var script = BuildScript(queryProject, device, initial, scratch, null, null, queryLine);
             var result = await RunCubeMxAsync(script, scratch, ValidationTimeout, progress, cancellationToken).ConfigureAwait(false);
             var lines = result.Lines
                 .Where(l => !string.IsNullOrWhiteSpace(l))
@@ -222,8 +268,10 @@ public sealed class Stm32CubeMxEngine
         {
             Stm32OfficialActionKind.Mode => $"set mode {RequireIdentifier(T(action.Target), "mode target")} {RequireIdentifier(T(action.Name), "mode name")}",
             Stm32OfficialActionKind.Pin => string.IsNullOrWhiteSpace(action.Name)
-                ? "set pin " + RequireIdentifier(T(action.Target), "pin") + " \"\""
+                ? "reset pin " + RequireIdentifier(T(action.Target), "pin")
                 : $"set pin {RequireIdentifier(T(action.Target), "pin")} {RequireIdentifier(T(action.Name), "pin signal")}",
+            Stm32OfficialActionKind.GpioParameter when T(action.Name) == "GPIO_Label" && T(action.Value).Length == 0
+                => $"set gpio parameters {RequireIdentifier(T(action.Target), "gpio target")} GPIO_Label \"\"",
             Stm32OfficialActionKind.GpioParameter => $"set gpio parameters {RequireIdentifier(T(action.Target), "gpio target")} {RequireIdentifier(T(action.Name), "gpio parameter")} {RequireValue(T(action.Value), "gpio value")}",
             Stm32OfficialActionKind.IpParameter => $"set ip parameters {RequireIdentifier(T(action.Target), "ip target")} {RequireIdentifier(T(action.Name), "ip parameter")} {RequireValue(T(action.Value), "ip value")}",
             Stm32OfficialActionKind.Clock => $"clock set {RequireIdentifier(T(action.Target), "clock target")} {RequireValue(T(action.Value), "clock value")}",
@@ -268,6 +316,8 @@ public sealed class Stm32CubeMxEngine
         return variant.Length > 0 ? command + " " + variant : command;
     }
 
+    public static bool CanAddressPinToken(string value) => !string.IsNullOrWhiteSpace(value) && SafeIdentifierRegex.IsMatch(value);
+
     private static string RequireIdentifier(string value, string label)
     {
         if (string.IsNullOrWhiteSpace(value) || !SafeIdentifierRegex.IsMatch(value))
@@ -299,25 +349,15 @@ public sealed class Stm32CubeMxEngine
         return device;
     }
 
-    private static string? ResolveInitialIoc(Stm32OfficialProject project, Stm32OfficialDevice device, out string? error)
-    {
-        error = null;
-        if (string.IsNullOrWhiteSpace(project.InitialIoc)) return "";
-        var values = Stm32IocDocument.Parse(project.InitialIoc);
-        if (!Stm32IocDocument.MatchesReference(values, device.Entry.ReferenceName))
-        {
-            error = $"Initial IOC does not match device '{device.Entry.ReferenceName}'.";
-            return null;
-        }
-        return project.InitialIoc;
-    }
+    private static string? ResolveInitialIoc(Stm32OfficialProject project, Stm32OfficialDevice device, out string? error) =>
+        Stm32OfficialTrustZone.PrepareInput(project, device, out error);
 
     private static string BuildScript(Stm32OfficialProject project, Stm32OfficialDevice device, string initialIoc, string scratch, string? outputDirectory, string? acceptedIocPath, string? extraQuery)
     {
         var builder = new StringBuilder();
-        builder.Append("load ").Append(device.Entry.ReferenceName).Append('\n');
-
-        if (!string.IsNullOrWhiteSpace(initialIoc))
+        if (string.IsNullOrWhiteSpace(initialIoc))
+            builder.Append("load ").Append(device.Entry.ReferenceName).Append('\n');
+        else
         {
             var initialPath = Path.Combine(scratch, "initial.ioc");
             File.WriteAllText(initialPath, initialIoc, new UTF8Encoding(false));
@@ -326,8 +366,22 @@ public sealed class Stm32CubeMxEngine
 
         if (outputDirectory is null)
         {
+            // The selected project context is established before loading; do not reassign it afterward.
             foreach (var action in project.Actions ?? [])
-                builder.Append(RenderAction(action)).Append('\n');
+                if (action.Kind != Stm32OfficialActionKind.ContextProject && !Stm32OfficialPinAliases.DeferredParameter(action,device))
+                    builder.Append(Stm32OfficialPinAliases.Command(action,device)).Append('\n');
+        }
+
+        // The public RCC parameter setter saves oscillator values but does not refresh the
+        // running clock solver. Reload once after all actions, before asking for the final
+        // state. Otherwise e.g. an 8 MHz F407 HSE can be reported as 25 MHz SYSCLK.
+        if (outputDirectory is null && (project.Actions ?? []).Any(a =>
+                a.Kind == Stm32OfficialActionKind.IpParameter && string.Equals(a.Target, "RCC", StringComparison.OrdinalIgnoreCase)
+                && (a.Name.Equals("HSE_VALUE", StringComparison.OrdinalIgnoreCase) || a.Name.Equals("LSE_VALUE", StringComparison.OrdinalIgnoreCase))))
+        {
+            string oscillatorSnapshot = Quote(Path.Combine(scratch, "oscillator-values.ioc"));
+            builder.Append("config saveext ").Append(oscillatorSnapshot).Append('\n');
+            builder.Append("config load ").Append(oscillatorSnapshot).Append('\n');
         }
 
         if (!string.IsNullOrWhiteSpace(extraQuery))
@@ -388,6 +442,12 @@ public sealed class Stm32CubeMxEngine
         await Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            // CubeMX shares some application state even when multiple copies use different
+            // scratch directories and isolated desktops. Serialize our own Windows app
+            // instances, not just windows within one process (the in-process Gate above).
+            using var lease = OperatingSystem.IsWindows()
+                ? await AcquireBackendLeaseAsync(Path.Combine(Path.GetTempPath(), "ESP32CubeMX-CubeMX-backend-v1.lock"), timeout, progress, cancellationToken).ConfigureAwait(false)
+                : null;
             var info = new ProcessStartInfo(java)
             {
                 WorkingDirectory = _db.InstallationPath,
@@ -408,9 +468,8 @@ public sealed class Stm32CubeMxEngine
             info.ArgumentList.Add("-q");
             info.ArgumentList.Add(scriptPath);
 
-            using var process = new Process { StartInfo = info };
-            if (!process.Start())
-                return new ProcessResult(-1, "", ["Failed to start STM32CubeMX."], []);
+            using var owned = QuietCubeMx.Start(info);
+            var process = owned.Child;
 
             var log = new StringBuilder();
             var lines = new List<string>();
@@ -430,11 +489,20 @@ public sealed class Stm32CubeMxEngine
                 try { progress?.Invoke(line); } catch { /* progress must not break the run */ }
             }
 
-            var stdout = ReadAsync(process.StandardOutput, Append);
-            var stderr = ReadAsync(process.StandardError, Append);
+            var stdout = ReadAsync(owned.Output, Append);
+            var stderr = ReadAsync(owned.Error, Append);
 
             using var timeoutCts = new CancellationTokenSource(timeout);
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
+            int waitingForPrompt = 0;
+            using var monitorStop = CancellationTokenSource.CreateLinkedTokenSource(linked.Token);
+            var promptMonitor = owned.WatchForPromptAsync(message =>
+            {
+                if (Interlocked.Exchange(ref waitingForPrompt, 1) != 0) return;
+                lock (gate) errors.Add(message);
+                try { progress?.Invoke(message); } catch { }
+                linked.Cancel();
+            }, monitorStop.Token);
             using var registration = linked.Token.Register(() =>
             {
                 try { if (!process.HasExited) process.Kill(true); } catch { /* best effort */ }
@@ -446,15 +514,47 @@ public sealed class Stm32CubeMxEngine
             }
             catch (OperationCanceledException)
             {
-                errors.Add(cancellationToken.IsCancellationRequested ? "STM32CubeMX run was cancelled." : "STM32CubeMX run timed out.");
+                if (Volatile.Read(ref waitingForPrompt) == 0)
+                    lock (gate) errors.Add(cancellationToken.IsCancellationRequested ? "STM32CubeMX run was cancelled." : "STM32CubeMX run timed out; no external confirmation was performed.");
             }
 
-            await Task.WhenAll(stdout, stderr).ConfigureAwait(false);
-            return new ProcessResult(process.HasExited ? process.ExitCode : -1, log.ToString(), errors, lines);
+            finally { monitorStop.Cancel(); }
+            await promptMonitor.ConfigureAwait(false);
+            try { await Task.WhenAll(stdout, stderr).WaitAsync(TimeSpan.FromSeconds(8)).ConfigureAwait(false); }
+            catch (TimeoutException) { lock (gate) errors.Add("STM32CubeMX 后台输出未正常结束，结果不予采用。"); }
+            lock (gate) return new ProcessResult(process.HasExited ? process.ExitCode : -1, log.ToString(), errors.ToArray(), lines.ToArray());
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            return new ProcessResult(-1, "", ["无法完成 STM32CubeMX 后台操作（不会切换到可见窗口）：" + ex.Message], []);
         }
         finally
         {
             Gate.Release();
+        }
+    }
+
+    // Exclusive handles are released by Windows if an instance exits unexpectedly. Leave
+    // the empty rendezvous file in place; deleting a shared lock file would introduce a race.
+    private static async Task<FileStream> AcquireBackendLeaseAsync(string path, TimeSpan timeout, Action<string>? progress, CancellationToken cancellationToken)
+    {
+        var elapsed = Stopwatch.StartNew();
+        bool reported = false;
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try { return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+            catch (IOException ex) when ((ex.HResult & 0xffff) is 32 or 33)
+            {
+                if (elapsed.Elapsed >= timeout)
+                    throw new IOException("等待另一 ESP32CubeMX 实例释放官方后端超时；没有启动另一个 CubeMX 进程。", ex);
+                if (!reported)
+                {
+                    try { progress?.Invoke("正在等待另一 ESP32CubeMX 实例释放官方后端。"); } catch { /* a progress display cannot block the job */ }
+                    reported = true;
+                }
+                await Task.Delay(125,cancellationToken).ConfigureAwait(false);
+            }
         }
     }
 
@@ -476,20 +576,25 @@ public sealed class Stm32CubeMxEngine
     private static void VerifyRequested(Stm32OfficialProject project, string snapshot, IReadOnlyDictionary<string, string> values, List<string> errors)
     {
         var expectedPins = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var resetPins = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var pinLabels = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
         var expectedParams = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var action in project.Actions ?? [])
         {
             if (action.Kind == Stm32OfficialActionKind.ClearPinout)
             {
                 expectedPins.Clear();
+                resetPins.Clear(); pinLabels.Clear();
             }
             else if (action.Kind == Stm32OfficialActionKind.Pin)
             {
                 var pin = action.Target.Trim();
                 if (pin.Length == 0) continue;
-                if (string.IsNullOrWhiteSpace(action.Name)) expectedPins.Remove(pin);
-                else expectedPins[pin] = action.Name.Trim();
+                if (string.IsNullOrWhiteSpace(action.Name)) { expectedPins.Remove(pin); resetPins.Add(pin); pinLabels.Remove(pin); }
+                else { expectedPins[pin] = action.Name.Trim(); resetPins.Remove(pin); }
             }
+            else if (action.Kind==Stm32OfficialActionKind.GpioParameter && action.Name=="GPIO_Label")
+                pinLabels[action.Target.Trim()] = action.Value.Trim();
             else if (action.Kind == Stm32OfficialActionKind.IpParameter)
             {
                 var target = action.Target.Trim();
@@ -499,15 +604,21 @@ public sealed class Stm32CubeMxEngine
             }
         }
 
-        if (expectedPins.Count > 0)
+        if (expectedPins.Count > 0 || resetPins.Count > 0)
         {
             var active = Stm32IocDocument.ActivePins(snapshot);
+            foreach(var reset in resetPins)
+                if(active.ContainsKey(reset))errors.Add($"Pin '{reset}' is still assigned in the official snapshot.");
             foreach (var pair in expectedPins)
             {
-                if (!active.TryGetValue(pair.Key, out var signal) || !string.Equals(signal, pair.Value, StringComparison.OrdinalIgnoreCase))
+                if (!active.TryGetValue(pair.Key, out var signal) || !Stm32OfficialPinEditing.MatchesSnapshotSignal(pair.Value, signal, values))
                     errors.Add($"Requested pin '{pair.Key}' -> '{pair.Value}' was not applied by STM32CubeMX.");
             }
         }
+
+        foreach(var (pin,requested) in pinLabels)
+            if(!string.Equals(Stm32IocDocument.GetValue(values,pin+".GPIO_Label")??"",requested,StringComparison.Ordinal))
+                errors.Add($"GPIO label for '{pin}' did not match the official snapshot.");
 
         foreach (var pair in expectedParams)
         {

@@ -1,349 +1,396 @@
 using System.Globalization;
-using System.Text.RegularExpressions;
+using Path = System.IO.Path;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Shapes;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using ESP32CubeMX.Core;
 
 namespace ESP32CubeMX.Desktop;
 
-/// <summary>
-/// STM32CubeMX clock-tree view. Every node, label and position comes from the
-/// official clock-tree XML used by STM32CubeMX (x/y and posX/posY kept 1:1).
-/// The view itself does not invent, rename or lay out clock elements.
-/// </summary>
+/// <summary>Paint installed CubeMX artwork in its native pixel coordinate system; place live editors over it.</summary>
 internal sealed class Stm32OfficialClockView : UserControl
 {
-    private const double OriginX = 190;
-    private const double OriginY = 140;
-    private const double LabelOriginX = 188;
-    private const double LabelOriginY = 140;
-    private static readonly IBrush SourceFill = Brush.Parse("#39A9DC");
-    private static readonly IBrush SignalInk = Brush.Parse("#03234B");
-    private static readonly IBrush ConstraintInk = Brush.Parse("#39A9DC");
-    private static readonly IBrush ValueInk = Brush.Parse("#4F5251");
-    private readonly Stm32OfficialClockGraph _graph;
-    private readonly IReadOnlyDictionary<string, string> _iocValues;
-    private readonly bool _verified;
-    private readonly Action<Stm32OfficialClockNode> _select;
-    private readonly string? _selected;
+    // CubeMX ZoomPanel uses artwork zoom 0.75 at its native XML control layout; base and overlays use the same transform.
+    private const double BaseArtScale = 0.75;
+    private static readonly IBrush SourceFill = Brush.Parse("#39A9DC"), Ink = Brush.Parse("#233749"), Edge = Brush.Parse("#6C7780");
+    private readonly Stm32OfficialClockGraph graph;
+    private readonly Dictionary<string, Stm32OfficialParameter> parameters;
+    private readonly IReadOnlyDictionary<string,string> values;
+    private readonly HashSet<string> rccModes;
+    private readonly string model;
+    private bool FourPixelVariant=>new[]{"STM32F427","STM32F429","STM32F437","STM32F439"}.Any(prefix=>model.StartsWith(prefix,StringComparison.OrdinalIgnoreCase));
+    private readonly Action<Stm32OfficialAction> commit;
+    private readonly Action<Stm32OfficialClockNode,string,double> resolve;
+    private readonly Action<string> status;
+    private readonly Dictionary<string, Bitmap> bitmaps = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Canvas canvas = new() { Background = Brushes.White, ClipToBounds = true };
+    private readonly ScrollViewer viewport;
+    private bool released;
 
-    public Stm32OfficialClockView(
-        Stm32OfficialClockGraph graph,
-        IReadOnlyDictionary<string, string> iocValues,
-        bool verified,
-        string? selected,
-        Action<Stm32OfficialClockNode> select)
+    public Stm32OfficialClockView(Stm32OfficialClockGraph graph, IEnumerable<Stm32OfficialParameter> parameters,
+        IReadOnlyDictionary<string,string> values, Action<Stm32OfficialAction> commit, Action<Stm32OfficialClockNode,string,double> resolve, Action<string> status,
+        Vector offset, Action<Vector> offsetChanged, IEnumerable<string> modes, string model)
     {
-        _graph = graph ?? throw new ArgumentNullException(nameof(graph));
-        _iocValues = iocValues ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        _verified = verified;
-        _selected = selected;
-        _select = select ?? throw new ArgumentNullException(nameof(select));
-
-        var canvas = new Canvas { Background = Brushes.Transparent };
-        var scroll = new ScrollViewer
+        this.graph = graph; this.values = values; this.commit = commit; this.resolve=resolve; this.status = status;
+        rccModes=modes.ToHashSet(StringComparer.OrdinalIgnoreCase);this.model=model;
+        this.parameters = parameters.GroupBy(p=>p.Name,StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g=>g.Key,g=>g.FirstOrDefault(p=>p.Conditions.Count>0&&p.Conditions.All(ConfirmedCondition))??g.FirstOrDefault(p=>p.Conditions.Count==0)??g.First(),StringComparer.OrdinalIgnoreCase);
+        viewport = new ScrollViewer { Content = canvas, Background = Brushes.White,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        AutomationProperties.SetAutomationId(viewport,"stm32-clock-scroll");
+        Content = viewport;
+        Build();
+        bool restored = false;
+        AttachedToVisualTree += (_,_) =>
         {
-            Content = canvas,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            Background = Ui.Subtle,
-            Height = 600
+            if(released) { released=false; Build(); }
+            Dispatcher.UIThread.Post(() => { viewport.Offset=offset; restored=true; }, DispatcherPriority.Loaded);
         };
-        var root = new DockPanel();
-        if (!_verified)
+        viewport.ScrollChanged += (_,_) => { if(restored && !released) offsetChanged(viewport.Offset); };
+        DetachedFromVisualTree += (_,_) =>
         {
-            var status = new Border
-            {
-                Background = Ui.BrandYellowSoft,
-                BorderBrush = Ui.BrandYellow,
-                BorderThickness = new Thickness(0, 0, 0, 1),
-                Padding = new Thickness(10, 6),
-                Child = new TextBlock { Text = "配置待校验 · 以下为上次快照的官方时钟节点", Foreground = Ui.BrandYellowInk, FontSize = 12 }
-            };
-            DockPanel.SetDock(status, Dock.Top);
-            root.Children.Add(status);
+            restored=false; released=true;
+            canvas.Children.Clear();
+            foreach(var image in bitmaps.Values) image.Dispose();
+            bitmaps.Clear();
+        };
+    }
+
+    private void Build()
+    {
+        double width=0,height=0;
+        void Place(Control c,double x,double y,double w,double h)
+        {
+            Canvas.SetLeft(c,x); Canvas.SetTop(c,y);
+            c.Width=w; c.Height=h; canvas.Children.Add(c);
+            width=Math.Max(width,x+w); height=Math.Max(height,y+h);
         }
-        var source = new Border
+        bool Artwork(string? path,int x,int y,string id)
         {
-            Background = Brush.Parse("#F7FAFC"),
-            BorderBrush = Ui.Edge,
-            BorderThickness = new Thickness(1, 0, 1, 0),
-            Padding = new Thickness(8, 3),
-            Child = new TextBlock
+            if(string.IsNullOrWhiteSpace(path)||!File.Exists(path))return false;
+            try
             {
-                Text = $"官方时钟树 · {graph.Name} · {graph.Nodes.Count} 个节点 / {graph.Labels?.Count ?? 0} 个标签 · 坐标来自 {Path.GetFileName(graph.SourceFile)}",
-                FontSize = 11,
-                Foreground = Ui.Muted
+                if(!bitmaps.TryGetValue(path,out var bitmap))
+                {
+                    using var stream=File.OpenRead(path);
+                    bitmap=new Bitmap(stream); bitmaps[path]=bitmap;
+                }
+                var image=new Image {Source=bitmap,Stretch=Stretch.Fill,IsHitTestVisible=false};
+                AutomationProperties.SetAutomationId(image,id);
+                RenderOptions.SetBitmapInterpolationMode(image,BitmapInterpolationMode.LowQuality);
+                Place(image,x*BaseArtScale,y*BaseArtScale,bitmap.PixelSize.Width*BaseArtScale,bitmap.PixelSize.Height*BaseArtScale); return true;
             }
-        };
-        DockPanel.SetDock(source, Dock.Bottom);
-        root.Children.Add(source);
-        root.Children.Add(scroll);
-        Content = root;
-
-        Build(canvas);
-    }
-
-    private void Build(Canvas canvas)
-    {
-        var nodes = _graph.Nodes;
-        if (nodes.Count == 0)
-        {
-            canvas.Children.Add(new TextBlock
-            {
-                Text = string.IsNullOrWhiteSpace(_graph.MissingReason) ? "当前芯片没有可显示的时钟图资料。" : $"时钟图资料不可用：{_graph.MissingReason}",
-                Foreground = Ui.Muted,
-                FontSize = 13,
-                Margin = new Thickness(16)
-            });
-            canvas.Width = 480;
-            canvas.Height = 120;
-            return;
+            catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or NotSupportedException)
+            { return false; }
         }
-
-        var byId = new Dictionary<string, Stm32OfficialClockNode>(StringComparer.OrdinalIgnoreCase);
-        foreach (var node in nodes) byId.TryAdd(node.Id, node);
-        var rects = nodes.ToDictionary(node => node, NodeRect);
-
-        // Wires are drawn first, using the official node coordinates and from/to ids.
-        foreach (var node in nodes)
+        bool hasBase=Artwork(graph.BackgroundImagePath,0,0,"stm32-clock-artwork");
+        foreach(var layer in graph.Backgrounds??[])
+            Artwork(layer.ImagePath,layer.X,layer.Y,"stm32-clock-layer-"+layer.Name);
+        // The base and the optional opaque masks already contain the exact routes. A generic
+        // orthogonal connector would double-draw or add non-existent connections.
+        void Caption(string value,double x,double y,double w,double h,IBrush color,bool bold=false)
         {
-            if (!rects.TryGetValue(node, out var to)) continue;
-            foreach (var input in node.Inputs)
+            if(string.IsNullOrWhiteSpace(value))return;
+            TextBlock Line(string line)=>new() {Text=line,FontSize=9,FontFamily=new("Arial, Microsoft YaHei UI"),
+                FontWeight=bold?FontWeight.Bold:FontWeight.Normal,Foreground=color,VerticalAlignment=VerticalAlignment.Center,
+                IsHitTestVisible=false,TextWrapping=TextWrapping.NoWrap};
+            var lines=value.Split('\n');
+            if(lines.Length>1)
             {
-                if (string.IsNullOrWhiteSpace(input.From)) continue;
-                if (!byId.TryGetValue(input.From, out var fromNode) || !rects.TryGetValue(fromNode, out var from)) continue;
-                AddWire(canvas, from, to, node.Kind);
+                // Separate controls keep Avalonia's no-wrap paragraph formatter from
+                // dropping text after the line break in ST's two-line AHB bus label.
+                var stack=new StackPanel {VerticalAlignment=VerticalAlignment.Center,Spacing=0,IsHitTestVisible=false};
+                foreach(var line in lines)stack.Children.Add(Line(line));
+                Place(new Border{Child=stack,IsHitTestVisible=false},x,y-2,w,Math.Max(h,lines.Length*12));
+            }
+            else Place(new Border{Child=Line(value),IsHitTestVisible=false},x,y,w,h);
+        }
+        void Icon(string entry,double x,double y)
+        {
+            try
+            {
+                if(!bitmaps.TryGetValue(entry,out var bm))
+                {
+                    var install=new DirectoryInfo(Path.GetDirectoryName(graph.SourceFile)!).Parent?.Parent?.Parent?.FullName;
+                    if(install is null)return;
+                    var path=Path.Combine(install,"plugins","clock.jar");if(!File.Exists(path))return;
+                    using var zip=System.IO.Compression.ZipFile.OpenRead(path);var image=zip.GetEntry("com/st/microxplorer/plugins/clock/gui/"+entry);
+                    if(image is null)return;
+                    using var bytes=new MemoryStream();using(var stream=image.Open())stream.CopyTo(bytes);bytes.Position=0;
+                    bm=new Bitmap(bytes);bitmaps[entry]=bm;
+                }
+                Place(new Image{Source=bm,Stretch=Stretch.Fill,IsHitTestVisible=false},x,y,bm.PixelSize.Width,bm.PixelSize.Height);
+            }catch(Exception ex)when(ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or NotSupportedException){}
+        }
+        foreach(var node in graph.Nodes)
+        {
+            var rect=NodeRect(node);
+            var c=node.Kind.Equals("multiplexor",StringComparison.OrdinalIgnoreCase)?BuildMux(node,rect):BuildField(node);
+            Place(c,rect.X,rect.Y,rect.Width,rect.Height);
+            if(node.Kind.Equals("variedsource",StringComparison.OrdinalIgnoreCase))
+            {
+                var (name,p,_)=Binding(node);if(p is null)continue;
+                var key=p.Label.Split(' ',StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()??"";
+                bool inside=InternalSource(node);
+                bool crystal=name.Equals("HSE_VALUE",StringComparison.OrdinalIgnoreCase)||name.Equals("LSE_VALUE",StringComparison.OrdinalIgnoreCase);
+                string caption=inside?key:crystal?"Input frequency":p.Label;
+                Caption(caption,rect.X,rect.Y-19,115,25,Ink);
+                string unit=p.Unit,range=unit;
+                if(Number(p.Minimum,out var low)&&Number(p.Maximum,out var high)&&high>low)
+                    range=Format(low/Scale(p))+"–"+Format(high/Scale(p))+" "+unit;
+                Caption(range,rect.X+2,rect.Y+25,95,20,SourceFill);
+                var stateKey=key+"State";var state=Raw(stateKey)??FindParameter(stateKey)?.DefaultValue;
+                if(!inside&&state is not null)
+                {
+                    var nameLabel=new TextBlock {Text=key,FontSize=12,Foreground=Ink,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
+                    var stateBox=new Border {Child=nameLabel,BorderThickness=new Thickness(1),BorderBrush=Edge,
+                        Background=state.EndsWith("_OFF",StringComparison.OrdinalIgnoreCase)?Brush.Parse("#E5E6E8"):Brushes.White};
+                    AutomationProperties.SetAutomationId(stateBox,Id(node)+"-source"); ToolTip.SetTip(stateBox,state);
+                    Place(stateBox,rect.X+95,rect.Y,50,25);
+                    if(state.EndsWith("_ON",StringComparison.OrdinalIgnoreCase)||state.Contains("BYPASS",StringComparison.OrdinalIgnoreCase))
+                    {
+                        Icon("inputPin.png",rect.X+55,rect.Y+1);
+                        if(state.EndsWith("_ON",StringComparison.OrdinalIgnoreCase)) Icon("outputPin.png",rect.X+55,rect.Y+15);
+                    }
+                }
             }
         }
-
-        foreach (var node in nodes)
+        foreach(var label in graph.Labels??[])
         {
-            if (rects.TryGetValue(node, out var rect)) canvas.Children.Add(BuildNodeControl(node, rect));
+            if(string.IsNullOrWhiteSpace(label.Text))continue;
+            var labelInk=!IsAvailable(label.Enable)?Edge:label.Kind.Contains("constraint",StringComparison.OrdinalIgnoreCase)?SourceFill:Ink;
+            string caption=label.Text.Replace("AHB bus, core, memory and DMA (MHz)","AHB bus, core,\nmemory and DMA (MHz)",StringComparison.Ordinal);
+            Caption(caption,label.X-188,label.Y-(FourPixelVariant?144:140),Math.Max(45,caption.Length*6.0+4),20,labelInk,
+                label.Kind.Contains("muxLabel",StringComparison.OrdinalIgnoreCase)||label.Kind.Contains("SpecialInfo",StringComparison.OrdinalIgnoreCase));
         }
-
-        // Labels come after nodes and never participate in hit testing, so every
-        // visible text from the official clock XML remains readable on top.
-        foreach (var label in _graph.Labels ?? [])
+        foreach(var button in graph.Buttons??[])
         {
-            if (string.IsNullOrWhiteSpace(label.Text)) continue;
-            var block = new TextBlock
-            {
-                Text = label.Text,
-                FontSize = 12,
-                FontWeight = label.Kind.Contains("muxLabel", StringComparison.OrdinalIgnoreCase) ? FontWeight.SemiBold : FontWeight.Normal,
-                Foreground = label.Kind.Equals("Signal", StringComparison.OrdinalIgnoreCase) ? SignalInk
-                    : label.Kind.Contains("constraint", StringComparison.OrdinalIgnoreCase) ? ConstraintInk
-                    : ValueInk,
-                IsHitTestVisible = false
-            };
-            if (label.Kind.Contains("SpecialInfo", StringComparison.OrdinalIgnoreCase))
-                block.FontWeight = FontWeight.Bold;
-            Canvas.SetLeft(block, label.X - LabelOriginX);
-            Canvas.SetTop(block, label.Y - LabelOriginY);
-            canvas.Children.Add(block);
+            var parameter=FindParameter(button.Parameter);
+            var current=Raw(button.Parameter)??parameter?.DefaultValue;
+            var check=new CheckBox {Content=button.Text,FontSize=11,Padding=new Thickness(0),MinHeight=0,MinWidth=0,IsChecked=Truth(current)};
+            AutomationProperties.SetAutomationId(check,"stm32-clock-check-"+button.Id);
+            var yes=parameter?.Choices.FirstOrDefault(c=>Truth(c.Value))?.Value;
+            var no=parameter?.Choices.FirstOrDefault(c=>IsFalse(c.Value))?.Value;
+            bool boolean=Truth(current)||IsFalse(current)||parameter?.Type.Equals("boolean",StringComparison.OrdinalIgnoreCase)==true;
+            check.IsEnabled=parameter is not null&&(boolean||(yes is not null&&no is not null));
+            check.Click += (_,_)=> { if(parameter is not null)Apply(parameter.Name,check.IsChecked==true?(yes??"true"):(no??"false")); };
+            Place(check,button.X-190,button.Y-137,Math.Max(80,button.Text.Length*7+24),21);
         }
-
-        foreach (var button in _graph.Buttons ?? [])
+        if(!hasBase)
         {
-            var check = new CheckBox { Content = button.Text, FontSize = 11, IsHitTestVisible = false, IsChecked = false };
-            Canvas.SetLeft(check, button.X - OriginX);
-            Canvas.SetTop(check, button.Y - OriginY);
-            canvas.Children.Add(check);
+            var info=new TextBlock {Text=graph.MissingReason??"未找到本机该型号的官方底图。下方仅显示 XML 控件，不补画推测连线。",Foreground=Ui.Muted};
+            Place(info,4,Math.Max(4,height+8),600,22);
         }
-
-        double maxX = rects.Values.Max(r => r.Right) + 24;
-        double maxY = rects.Values.Max(r => r.Bottom) + 24;
-        foreach (var label in _graph.Labels ?? [])
-        {
-            maxX = Math.Max(maxX, label.X - LabelOriginX + Math.Min(420, Math.Max(30, label.Text.Length * 6.5)));
-            maxY = Math.Max(maxY, label.Y - LabelOriginY + 22);
-        }
-        canvas.Width = Math.Max(1150, maxX + 24);
-        canvas.Height = Math.Max(560, maxY + 24);
+        canvas.Width=Math.Max(1,width); canvas.Height=Math.Max(1,height);
     }
 
-    private static Rect NodeRect(Stm32OfficialClockNode node)
+    private static bool Truth(string? value)=>value is not null && (value=="1"||value.Equals("true",StringComparison.OrdinalIgnoreCase)||value.Equals("ENABLE",StringComparison.OrdinalIgnoreCase));
+    private static bool IsFalse(string? value)=>value is not null && (value=="0"||value.Equals("false",StringComparison.OrdinalIgnoreCase)||value.Equals("DISABLE",StringComparison.OrdinalIgnoreCase));
+    private void Apply(string parameter,string value)=>commit(new(Stm32OfficialActionKind.IpParameter,"RCC",parameter,value));
+    private string? Raw(string key)=>values.TryGetValue("RCC."+key,out var v)&&v.Length>0?v:
+        values.TryGetValue("RCC."+key+".Ext",out v)&&v.Length>0?v:null;
+    private Stm32OfficialParameter? FindParameter(string name)=>parameters.TryGetValue(name,out var p)?p:null;
+    private (string Name,Stm32OfficialParameter? Parameter,string? Raw) Binding(Stm32OfficialClockNode node)
     {
-        int inputs = node.Inputs.Count(i => !string.IsNullOrWhiteSpace(i.From));
-        if (node.Id.Equals("CortexPrescaler", StringComparison.OrdinalIgnoreCase))
-            return new Rect(node.X - OriginX, node.Y - 136, 55, 20);
-        return node.Kind.ToLowerInvariant() switch
-        {
-            "fixedsource" => new Rect(node.X - OriginX, node.Y - 136, 55, 25),
-            "variedsource" => new Rect(node.X - OriginX, node.Y - 135, 55, 27),
-            "devisor" or "multiplicator" => new Rect(node.X - OriginX, node.Y - 136, 34, 24),
-            "output" or "activeoutput" => new Rect(node.X - OriginX, node.Y - OriginY, 60, 24),
-            "multiplexor" => new Rect(node.X - (inputs >= 4 ? 192 : inputs == 2 ? 190 : 189), node.Y - (inputs == 2 ? 135 : 138), 17, inputs <= 2 ? 50 : 90),
-            _ => new Rect(node.X - OriginX, node.Y - 136, 60, 24)
-        };
+        var names=node.Parameter.Split(',',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries)
+            .Select(n=>n.Split('/')[0].Trim()).ToArray();
+        foreach(var n in names) if(FindParameter(n) is {} known && Raw(n) is {} raw)return(n,known,raw);
+        foreach(var n in names) if(FindParameter(n) is {} known)return(n,known,Raw(n)??known.DefaultValue);
+        foreach(var n in names) if(Raw(n) is {} raw)return(n,null,raw);
+        return(names.FirstOrDefault()??"",null,null);
     }
-
-    private static void AddWire(Canvas canvas, Rect from, Rect to, string destinationKind)
+    private static double Scale(Stm32OfficialParameter? p)
     {
-        var pen = new Pen(Brush.Parse("#91AFC1"), 1.15);
-        var start = new Point(from.Right, from.Y + from.Height / 2);
-        var end = new Point(to.Left, to.Y + to.Height / 2);
-        double mid = start.X + (end.X - start.X) / 2;
-        // Mostly-horizontal pins use the familiar CubeMX elbow; long hops use a short vertical bus.
-        var points = new List<Point> { start };
-        if (Math.Abs(end.Y - start.Y) > 1)
-        {
-            points.Add(new Point(mid, start.Y));
-            points.Add(new Point(mid, end.Y));
-        }
-        points.Add(end);
-        for (int i = 1; i < points.Count; i++)
-        {
-            canvas.Children.Add(new Avalonia.Controls.Shapes.Line
-            {
-                StartPoint = points[i - 1], EndPoint = points[i],
-                Stroke = pen.Brush, StrokeThickness = pen.Thickness
-            });
-        }
+        if(p is null)return 1;
+        string expression=(p.Display??"").Replace(" ","",StringComparison.Ordinal);
+        if(expression.StartsWith("value/",StringComparison.OrdinalIgnoreCase)&&
+           double.TryParse(expression[6..],NumberStyles.Float,CultureInfo.InvariantCulture,out var divisor)&&divisor>0)return divisor;
+        return 1;
     }
-
-    private Control BuildNodeControl(Stm32OfficialClockNode node, Rect rect)
+    private bool ConfirmedCondition(string expression)
     {
-        if (node.Kind.Equals("multiplexor", StringComparison.OrdinalIgnoreCase)) return BuildMuxControl(node, rect);
-        bool selected = string.Equals(_selected, node.Id, StringComparison.OrdinalIgnoreCase);
-        bool source = node.Kind.Contains("source", StringComparison.OrdinalIgnoreCase);
-        IBrush fill = selected ? Ui.Accent : source ? SourceFill : Brushes.White;
-        IBrush border = selected ? Ui.BrandYellow : Brush.Parse("#4F5251");
-        IBrush ink = selected ? Brushes.White : ValueInk;
-
-        var button = new Button
+        // Prefer an active official profile variant only when the IOC establishes
+        // its condition. Device capability by itself never means an oscillator is on.
+        var key=expression.Trim().Trim('(',')');
+        string? exact=Raw(key);
+        if(exact is not null)return Truth(exact);
+        foreach(var osc in new[]{"HSE","LSE"})
         {
-            Width = rect.Width,
-            Height = rect.Height,
-            Padding = new Thickness(1, 0, 1, 0),
-            Background = fill,
-            BorderBrush = border,
-            BorderThickness = new Thickness(selected ? 2 : 1),
-            CornerRadius = new CornerRadius(0),
-            HorizontalContentAlignment = HorizontalAlignment.Left,
-            VerticalContentAlignment = VerticalAlignment.Center,
-            FontSize = 15.5,
-            Foreground = ink,
-            Content = new TextBlock
+            var state=Raw(osc+"State");
+            if(state is null)continue;
+            if(key.Equals(osc+"Bypass",StringComparison.OrdinalIgnoreCase))return state.Contains("BYPASS",StringComparison.OrdinalIgnoreCase);
+            if(key.Equals(osc+"Oscillator",StringComparison.OrdinalIgnoreCase))return state.Equals("RCC_"+osc+"_ON",StringComparison.OrdinalIgnoreCase);
+        }
+        return false;
+    }
+    private bool IsAvailable(string enable)
+    {
+        var names=enable.Split(',',StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries);
+        return names.Length==0||names.Any(n=>!IsFalse(Raw(n)??FindParameter(n)?.DefaultValue));
+    }
+    private static bool Number(string? text,out double value)=>double.TryParse(text,NumberStyles.Float,CultureInfo.InvariantCulture,out value)&&double.IsFinite(value);
+    private static string Format(double v)=>v.ToString("0.#########",CultureInfo.InvariantCulture);
+    private static string CurrentText(Stm32OfficialParameter? p,string? raw)
+    {
+        if(string.IsNullOrWhiteSpace(raw))return "—";
+        var choice=p?.Choices.FirstOrDefault(c=>string.Equals(c.Value,raw,StringComparison.OrdinalIgnoreCase));
+        if(choice is not null&&!string.IsNullOrWhiteSpace(choice.Label))return choice.Label;
+        return Number(raw,out var n)?Format(n/Scale(p)):raw;
+    }
+    private static string Id(Stm32OfficialClockNode n)=>"stm32-clock-"+n.Id;
+
+    private Control BuildField(Stm32OfficialClockNode node)
+    {
+        var (name,p,raw)=Binding(node);
+        string kind=node.Kind.ToLowerInvariant(), displayed=CurrentText(p,raw);
+        bool available=IsAvailable(node.Enable);
+        bool editable=available&&p is not null&&kind!="fixedsource"&&kind!="output"&&!(Number(p.Minimum,out var mn)&&Number(p.Maximum,out var mx)&&mn==mx);
+        bool numeric=p is not null && (p.Type.Contains("int",StringComparison.OrdinalIgnoreCase)||p.Type.Equals("float",StringComparison.OrdinalIgnoreCase)||
+            p.Type.Equals("double",StringComparison.OrdinalIgnoreCase)||Number(raw,out _));
+        var tooltip=node.Id+(p is null?"":" · "+p.Label)+"\nRCC."+name+
+            (p is not null&&!string.IsNullOrWhiteSpace(p.Unit)?" ("+p.Unit+")":"")+
+            (editable?"\n点击直接修改；回车确认，Esc 取消。":"\n官方固定值或派生结果。");
+        Control field;
+        if(editable && p!.Choices.Count>0)
+        {
+            var menu = new ContextMenu();
+            var options = new List<MenuItem>();
+            foreach(var choice in p.Choices.DistinctBy(c=>c.Value))
             {
-                Text = DisplayValue(node), FontSize = 15.5, FontWeight = source ? FontWeight.Bold : FontWeight.Normal,
-                Foreground = ink, HorizontalAlignment = HorizontalAlignment.Left, TextTrimming = TextTrimming.CharacterEllipsis
+                var captured=choice;
+                var item = new MenuItem { Header=string.IsNullOrWhiteSpace(choice.Label)?choice.Value:choice.Label,
+                    ToggleType=MenuItemToggleType.Radio, IsChecked=string.Equals(raw,choice.Value,StringComparison.OrdinalIgnoreCase) };
+                AutomationProperties.SetAutomationId(item,Id(node)+"-choice-"+choice.Value);
+                item.Click+=(_,_)=>{if(!string.Equals(captured.Value,raw,StringComparison.OrdinalIgnoreCase))
+                    {
+                        if((kind=="devisor"||kind=="multiplicator")&&Number(captured.Label,out var divisor))
+                            commit(new(Stm32OfficialActionKind.Clock,name,name,Format(divisor),captured.Value));
+                        else Apply(name,captured.Value);
+                    }};
+                options.Add(item);
             }
-        };
-        ToolTip.SetTip(button, $"STM32CubeMX 时钟节点：{node.Id}\n类型：{node.Kind}\n参数：{node.Parameter}"
-            + (node.Enable.Length > 0 ? $"\n使能条件：{node.Enable}" : "")
-            + $"\n官方坐标：({node.X}, {node.Y})");
-        Avalonia.Automation.AutomationProperties.SetName(button, $"STM32CubeMX 时钟节点 {node.Id}");
-        button.Click += (_, _) => _select(node);
-        Canvas.SetLeft(button, rect.X);
-        Canvas.SetTop(button, rect.Y);
-        return button;
+            menu.ItemsSource=options;
+            var button=new Button { Content=displayed, MinWidth=0,MinHeight=0,Padding=new Thickness(0),
+                HorizontalContentAlignment=HorizontalAlignment.Center, CornerRadius=new CornerRadius(0),
+                BorderThickness=new Thickness(1),BorderBrush=Edge, Background=Brushes.White, Foreground=Ink,FontSize=13,
+                ContextMenu=menu };
+            button.Click+=(_,_)=>menu.Open(button); field=button;
+        }
+        else
+        {
+            var box=new TextBox { Text=displayed, IsReadOnly=!editable||!numeric, MinWidth=0,MinHeight=0,
+                Padding=new Thickness(1,0), CornerRadius=new CornerRadius(0),BorderThickness=new Thickness(1),
+                BorderBrush=Edge, FontSize=14, Foreground=Ink, FontFamily=new("Arial, Microsoft YaHei UI"),
+                VerticalContentAlignment=VerticalAlignment.Center, HorizontalContentAlignment=HorizontalAlignment.Center,
+                TextAlignment=TextAlignment.Center, Background=!available?Brush.Parse("#E3E4E5"):kind.Contains("source",StringComparison.OrdinalIgnoreCase)?SourceFill:Brushes.White };
+            if(!box.IsReadOnly&&p is not null)
+            {
+                bool consumed=false,cancelled=false;
+                void Accept()
+                {
+                    if(released||consumed||cancelled)return;
+                    var txt=(box.Text??"").Trim();
+                    if(txt==displayed)return;
+                    if(!Number(txt,out var entered)&&(!double.TryParse(txt,NumberStyles.Float,CultureInfo.CurrentCulture,out entered)||!double.IsFinite(entered)))
+                    {status(node.Id+"：请输入有效数字。");box.Text=displayed;return;}
+                    double actual=entered*Scale(p);
+                    if(!double.IsFinite(actual)||(Number(p.Minimum,out var min)&&actual<min)||(Number(p.Maximum,out var max)&&actual>max)
+                        ||(p.Type.Contains("int",StringComparison.OrdinalIgnoreCase)&&actual!=Math.Truncate(actual)))
+                    {status(node.Id+"：数值不在官方 RCC 参数允许的范围内。");box.Text=displayed;return;}
+                    if(Number(raw,out var old)&&actual.Equals(old)){box.Text=displayed;return;}
+                    consumed=true;
+                    if(kind=="activeoutput")resolve(node,name,actual);
+                    else if(kind is "devisor" or "multiplicator" or "multiplicatorfrac" or "fractional")
+                        commit(new(Stm32OfficialActionKind.Clock,name,name,Format(actual),Format(actual)));
+                    else Apply(name,Format(actual));
+                }
+                box.GotFocus+=(_,_)=>{cancelled=false;box.SelectAll();};
+                box.KeyDown+=(_,e)=>{if(e.Key==Key.Enter){Accept();e.Handled=true;}else if(e.Key==Key.Escape){cancelled=true;box.Text=displayed;box.SelectAll();e.Handled=true;}};
+                box.LostFocus+=(_,_)=>Accept();
+            }
+            field=box;
+        }
+        if(!available)
+        {
+            var osc=name.Equals("HSE_VALUE",StringComparison.OrdinalIgnoreCase)?"HSE":name.Equals("LSE_VALUE",StringComparison.OrdinalIgnoreCase)?"LSE":null;
+            string hint=osc is null?"需先满足本机 CubeMX 条件："+node.Enable+"。可在「引脚与配置」启用对应外设。":
+                $"当前 RCC 的 {osc} 未启用。点此框选择外部晶振或外部时钟源，校验通过后再改频率。";
+            tooltip+="\n"+hint;
+            var supported=osc is null?Array.Empty<string>():new[]{osc+"-External-Oscillator",osc+"-External-Clock-Source"}.Where(rccModes.Contains).ToArray();
+            ContextMenu? menu=null;
+            if(supported.Length>0)
+            {
+                menu=new ContextMenu();
+                menu.ItemsSource=supported.Select(mode=>
+                {
+                    var item=new MenuItem {Header=mode.EndsWith("Oscillator",StringComparison.Ordinal)?"启用 "+osc+" 外部晶体/陶瓷谐振器":"启用 "+osc+" 外部时钟旁路（有源输入）"};
+                    AutomationProperties.SetAutomationId(item,Id(node)+"-enable-"+mode);
+                    item.Click+=(_,_)=>commit(new(Stm32OfficialActionKind.Mode,"RCC",mode));return item;
+                }).ToArray();
+                field.ContextMenu=menu;
+            }
+            field.AddHandler(PointerPressedEvent,(_,e)=>
+            {
+                if(!e.GetCurrentPoint(field).Properties.IsLeftButtonPressed)return;
+                status(hint);
+                if(menu is not null){menu.Open(field);e.Handled=true;}
+            },Avalonia.Interactivity.RoutingStrategies.Tunnel,handledEventsToo:true);
+            AutomationProperties.SetHelpText(field,hint);
+        }
+        field.Tag=node.Id; AutomationProperties.SetAutomationId(field,Id(node));
+        AutomationProperties.SetName(field,"STM32CubeMX 时钟节点 "+node.Id);ToolTip.SetTip(field,tooltip+(available?"":"\n启用此分支所需的 RCC 条件："+node.Enable));
+        return field;
     }
 
-    private Control BuildMuxControl(Stm32OfficialClockNode node, Rect rect)
+    private Control BuildMux(Stm32OfficialClockNode node,Rect rect)
     {
-        // CubeMX lays out multiplexers as a narrow radio-button column, while the
-        // option names come from the separate official signal labels.
-        var host = new Canvas { Width = rect.Width, Height = rect.Height };
-        var current = CurrentRaw(node);
-        var inputs = node.Inputs.Where(i => !string.IsNullOrWhiteSpace(i.From)).ToArray();
-        for (int i = 0; i < inputs.Length; i++)
+        var host=new Canvas {Background=Brushes.Transparent,Tag=node.Id};AutomationProperties.SetAutomationId(host,Id(node));
+        var (name,p,raw)=Binding(node); var inputs=node.Inputs.Where(i=>!string.IsNullOrWhiteSpace(i.From)).ToArray();
+        for(int i=0;i<inputs.Length;i++)
         {
-            var input = inputs[i];
-            var radio = new RadioButton
-            {
-                Width = 16, Height = 16, MinWidth = 0, Padding = new Thickness(0), Margin = new Thickness(0),
-                IsChecked = !string.IsNullOrWhiteSpace(input.RefValue) && string.Equals(input.RefValue, current, StringComparison.OrdinalIgnoreCase),
-                IsHitTestVisible = false, Focusable = false, GroupName = "official_mux_" + node.Id
-            };
-            double y = inputs.Length <= 1 ? (rect.Height - 16) / 2 : (rect.Height - 16) * i / (inputs.Length - 1);
-            Canvas.SetLeft(radio, 0);
-            Canvas.SetTop(radio, y);
-            host.Children.Add(radio);
+            var input=inputs[i];var match=p?.Choices.FirstOrDefault(c=>string.Equals(c.Label,input.Signal,StringComparison.OrdinalIgnoreCase));
+            string mapped=string.IsNullOrEmpty(input.RefValue)?match?.Value??"":input.RefValue;
+            int inputIndex=i;
+            bool chosen=values.TryGetValue("clock."+node.Id,out var draft)&&int.TryParse(draft,out int selectedIndex)?inputIndex==selectedIndex:
+                mapped.Length>0&&string.Equals(mapped,raw,StringComparison.OrdinalIgnoreCase);
+            var ring=new Ellipse {Width=11,Height=11,Stroke=Edge,StrokeThickness=1.2,Fill=chosen?Ink:Brushes.White,IsHitTestVisible=false};
+            var b=new Button { MinWidth=0,MinHeight=0,Width=17,Height=17,Padding=new Thickness(0),BorderThickness=new Thickness(0),
+                Background=Brushes.Transparent,CornerRadius=new CornerRadius(0),HorizontalContentAlignment=HorizontalAlignment.Center,
+                VerticalContentAlignment=VerticalAlignment.Center,Content=ring,IsEnabled=inputs.Length>1 };
+            AutomationProperties.SetAutomationId(b,Id(node)+"-"+input.Signal);AutomationProperties.SetName(b,node.Id+" / "+input.Signal);
+            ToolTip.SetTip(b,input.Signal+" ← "+input.From);
+            b.Click+=(_,_)=>{ if(!chosen)commit(new(Stm32OfficialActionKind.Clock,node.Id,name,inputIndex.ToString(CultureInfo.InvariantCulture),mapped)); };
+            Canvas.SetTop(b,inputs.Length<=1?(rect.Height-17)/2:(rect.Height-17)*i/(inputs.Length-1));
+            host.Children.Add(b);
         }
-        var hit = new Button
-        {
-            Width = rect.Width, Height = rect.Height, Padding = new Thickness(0),
-            Background = Brushes.Transparent, BorderThickness = new Thickness(0), CornerRadius = new CornerRadius(0)
-        };
-        ToolTip.SetTip(hit, $"STM32CubeMX 时钟选择节点：{node.Id}\n类型：{node.Kind}\n参数：{node.Parameter}"
-            + (node.Enable.Length > 0 ? $"\n使能条件：{node.Enable}" : ""));
-        Avalonia.Automation.AutomationProperties.SetName(hit, $"STM32CubeMX 时钟节点 {node.Id}");
-        hit.Click += (_, _) => _select(node);
-        host.Children.Add(hit);
-        Canvas.SetLeft(host, rect.X);
-        Canvas.SetTop(host, rect.Y);
         return host;
     }
 
-    private string? CurrentRaw(Stm32OfficialClockNode node)
+    private bool InternalSource(Stm32OfficialClockNode node)=>Truth(Raw(node.Id+"isInternal")??FindParameter(node.Id+"isInternal")?.DefaultValue);
+    private Rect NodeRect(Stm32OfficialClockNode node)
     {
-        foreach (var part in node.Parameter.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        int count=node.Inputs.Count(i=>!string.IsNullOrWhiteSpace(i.From));
+        if(node.Id.Equals("CortexPrescaler",StringComparison.OrdinalIgnoreCase))return new(node.X-190,node.Y-136,55,20);
+        var bounds=node.Kind.ToLowerInvariant() switch
         {
-            var raw = Lookup(part);
-            if (!string.IsNullOrWhiteSpace(raw)) return raw.Trim();
-        }
-        return null;
-    }
-
-    private string DisplayValue(Stm32OfficialClockNode node)
-    {
-        if (string.IsNullOrWhiteSpace(node.Parameter)) return string.Empty;
-        string? raw = null;
-        foreach (var part in node.Parameter.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            raw = Lookup(part);
-            if (!string.IsNullOrWhiteSpace(raw)) break;
-        }
-        if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
-
-        raw = raw.Trim();
-        if (double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var number))
-        {
-            bool frequency = node.Parameter.Contains("Freq", StringComparison.OrdinalIgnoreCase)
-                || node.Parameter.Contains("Value", StringComparison.OrdinalIgnoreCase)
-                || node.Parameter.Contains("HSE_VALUE", StringComparison.OrdinalIgnoreCase)
-                || node.Parameter.Contains("HSI_VALUE", StringComparison.OrdinalIgnoreCase)
-                || node.Parameter.Contains("LSI_VALUE", StringComparison.OrdinalIgnoreCase)
-                || node.Parameter.Contains("LSE_VALUE", StringComparison.OrdinalIgnoreCase);
-            return frequency ? FormatFrequencyValue(number) : number.ToString("0.###", CultureInfo.InvariantCulture);
-        }
-
-        // Official RCC values are enum names. Show the same short form CubeMX
-        // puts in the editable clock boxes, e.g. RCC_HCLK_DIV4 -> 4, RCC_SYSCLKSOURCE_PLLCLK -> PLLCLK.
-        var div = Regex.Match(raw, @"(?:^|_)DIV(?<n>\d+)$", RegexOptions.IgnoreCase);
-        if (div.Success) return div.Groups["n"].Value;
-        if (raw.All(ch => char.IsUpper(ch) || char.IsDigit(ch) || ch == '_') && raw.Contains('_'))
-        {
-            var last = raw.LastIndexOf('_');
-            if (last >= 0 && last + 1 < raw.Length) return raw[(last + 1)..];
-        }
-        return raw;
-    }
-
-    private string? Lookup(string parameter)
-    {
-        string[] candidates = { $"RCC.{parameter}", $"RCC.{parameter}.Ext", parameter };
-        foreach (var candidate in candidates)
-            if (_iocValues.TryGetValue(candidate, out var value) && !string.IsNullOrWhiteSpace(value)) return value;
-        foreach (var pair in _iocValues)
-            if ((pair.Key.EndsWith($"RCC.{parameter}", StringComparison.OrdinalIgnoreCase)
-                || pair.Key.EndsWith($"RCC.{parameter}.Ext", StringComparison.OrdinalIgnoreCase))
-                && !string.IsNullOrWhiteSpace(pair.Value)) return pair.Value;
-        return null;
-    }
-
-    private static string FormatFrequencyValue(double value)
-    {
-        // CubeMX exposes the unit separately in the label (for example
-        // "SYSCLK (MHz)" / "To RTC (KHz)"), so the numeric field itself is
-        // scaled without appending a unit. Keep up to three decimal places.
-        if (value >= 1_000_000) return (value / 1_000_000).ToString("0.###", CultureInfo.InvariantCulture);
-        if (value >= 1_000) return (value / 1_000).ToString("0.###", CultureInfo.InvariantCulture);
-        return value.ToString("0.###", CultureInfo.InvariantCulture);
+            "multiplexor"=>new(node.X-(count>=4?192:count==3?189:190),node.Y-(count==2?135:count is 3 or 4 or 6?138:137),17,
+                count switch{<=1=>17,2=>50,3 or 4=>90,5=>120,6=>140,7=>170,8=>190,9=>213,_=>24*count}),
+            "fixedsource"=>new(node.X-190,node.Y-136,55,25),
+            "variedsource"=>new Rect(node.X-190+(InternalSource(node)?95:0),node.Y-135,55,27),
+            "devisor" or "multiplicator" or "multiplicatorfrac"=>new(node.X-190,node.Y-136,34,24),
+            "distinctvalssource" or "pixelclocksource"=>new(node.X-190,node.Y-136,70,25),
+            "xbar"=>new(node.X-190,node.Y-136,140,25),
+            "fractional"=>new Rect(node.X-190,node.Y-135,node.Parameter.Split('/').LastOrDefault() is {} div && int.TryParse(div,out var den)&&den>9999?60:30,25),
+            _=>new Rect(node.X-190,node.Y-136,60,24)
+        };
+        return FourPixelVariant&&!node.Kind.Equals("multiplexor",StringComparison.OrdinalIgnoreCase)?
+            new Rect(bounds.X,bounds.Y-4,bounds.Width,bounds.Height):bounds;
     }
 }

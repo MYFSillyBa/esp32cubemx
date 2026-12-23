@@ -74,8 +74,11 @@ internal static class Stm32OfficialTests
         var f103 = db.LoadClock(db.LoadDevice(entries["STM32F103C8Tx"]!));
         var h743 = db.LoadClock(db.LoadDevice(entries["STM32H743VITx"]!));
         var g474 = db.LoadClock(db.LoadDevice(entries["STM32G474RETx"]!));
-        Check(f103.Nodes.Count == 43 && h743.Nodes.Count > 100 && g474.Nodes.Count > 60,
+        Check(f103.Nodes.Count == 37 && h743.Nodes.Count == 130 && g474.Nodes.Count == 80,
             $"F1/H7/G4 clock graphs have their own official node sets (F103={f103.Nodes.Count}, H743={h743.Nodes.Count}, G474={g474.Nodes.Count})");
+        Check(!h743.Nodes.Any(n => n.Id.Contains("CPU2", StringComparison.OrdinalIgnoreCase) || n.Id.Contains("DSI", StringComparison.OrdinalIgnoreCase))
+            && !h743.Labels!.Any(l => l.Text.Contains("CPU2", StringComparison.OrdinalIgnoreCase) || l.Text.Contains("DSI", StringComparison.OrdinalIgnoreCase)),
+            "H743 single-core clock graph excludes dual-core CPU2 nodes and DSI-only nodes by official conditions");
 
         var usart = db.LoadProfile(f407.Peripherals.First(p => p.Instance == "USART1"));
         Check(usart.Modes.Any(m => m.Name == "Asynchronous") && usart.Parameters.Any(p => p.Name == "BaudRate") && usart.Signals.Count > 0,
@@ -141,6 +144,10 @@ internal static class Stm32OfficialTests
         var g474Validate = await engine.ValidateAsync(g474Project);
         Check(g474Validate.Succeeded && g474Validate.Ioc.Contains("STM32G474RETx", StringComparison.Ordinal),
             "real STM32CubeMX also validates an STM32G474RE official project");
+        var h743Project = Stm32OfficialProjectStore.Create(entries["STM32H743VITx"]!);
+        var h743Validate = await engine.ValidateAsync(h743Project);
+        Check(h743Validate.Succeeded && h743Validate.Ioc.Contains("STM32H743VITx", StringComparison.Ordinal),
+            "real STM32CubeMX also validates an STM32H743VITx official project without the Cortex-M7 MPU dialog blocking scripting");
 
         var keilProject = Stm32OfficialProjectStore.Clone(project);
         keilProject.Toolchain = "MDK-ARM";

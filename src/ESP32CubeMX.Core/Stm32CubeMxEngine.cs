@@ -398,6 +398,11 @@ public sealed class Stm32CubeMxEngine
                 StandardOutputEncoding = Encoding.UTF8,
                 StandardErrorEncoding = Encoding.UTF8
             };
+            // CubeMX 6.17 opens a modal "Memory Protection Unit for Cortex-M7"
+            // dialog for STM32F7/H7 devices.  In unattended scripting that dialog
+            // blocks the run forever.  MX_SKIP_POPUP is the official CubeMX
+            // system-property switch that skips this prompt.
+            info.ArgumentList.Add("-DMX_SKIP_POPUP=true");
             info.ArgumentList.Add("-jar");
             info.ArgumentList.Add(exe);
             info.ArgumentList.Add("-q");

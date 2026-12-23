@@ -372,14 +372,20 @@ internal sealed class Stm32OfficialPackageView : UserControl
 
         static string ShortName(string name)
         {
-            int dash = name.IndexOf('-');
-            return dash > 0 ? name[..dash] : name;
+            int cut = name.IndexOfAny(['-', '(', ' ']);
+            if (cut > 0) name = name[..cut];
+            if (name.Length > 7)
+            {
+                int underscore = name.IndexOf('_');
+                if (underscore > 0) name = name[..underscore];
+            }
+            return name;
         }
 
         int maxName = parsed.Max(p => ShortName(p.Pin.Name).Length);
-        double cellWidth = Math.Clamp(maxName * 7.0 + 18, 56, 110);
-        const double cellHeight = 28;
-        const double cellGap = 4;
+        const double cellWidth = 42;
+        const double cellHeight = 42;
+        const double cellGap = 6;
         double strideX = cellWidth + cellGap;
         double strideY = cellHeight + cellGap;
         const double leftHeader = 30;
@@ -432,11 +438,11 @@ internal sealed class Stm32OfficialPackageView : UserControl
             IBrush ink = selected || assigned ? Brushes.White : Ui.Ink;
             var button = new Button
             {
-                Width = cellWidth, Height = cellHeight, Padding = new Thickness(1, 0), CornerRadius = new CornerRadius(4),
+                Width = cellWidth, Height = cellHeight, Padding = new Thickness(0), CornerRadius = new CornerRadius(21),
                 Background = fill, BorderBrush = selected ? Ui.BrandYellow : Ui.Muted,
                 BorderThickness = new Thickness(selected ? 2 : 1),
                 HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
-                Content = new TextBlock { Text = ShortName(pin.Name), FontSize = maxName > 10 ? 10.5 : 11.5, Foreground = ink, TextTrimming = TextTrimming.CharacterEllipsis }
+                Content = new TextBlock { Text = ShortName(pin.Name), FontSize = maxName > 5 ? 7.8 : maxName > 4 ? 9 : 10.2, Foreground = ink, TextTrimming = TextTrimming.CharacterEllipsis }
             };
             string accessible = $"引脚 {pin.Name}，位置 {pin.Position}" + (assigned ? $"，已分配 {assignment}" : "");
             Avalonia.Automation.AutomationProperties.SetName(button, accessible);

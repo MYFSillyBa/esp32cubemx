@@ -32,9 +32,9 @@ public sealed record Stm32OfficialIpProfile(Stm32OfficialIp Ip, IReadOnlyList<St
 
 public sealed record Stm32OfficialClockInput(string Signal, string From, string RefValue);
 
-public sealed record Stm32OfficialClockNode(string Id, string Kind, string Parameter, string Enable, IReadOnlyList<Stm32OfficialClockInput> Inputs, IReadOnlyList<string> Outputs, int X = 0, int Y = 0, bool IsKey = false, string Orientation = "");
+public sealed record Stm32OfficialClockNode(string Id, string Kind, string Parameter, string Enable, IReadOnlyList<Stm32OfficialClockInput> Inputs, IReadOnlyList<string> Outputs, int X = 0, int Y = 0, bool IsKey = false, string Orientation = "", string Condition = "");
 
-public sealed record Stm32OfficialClockLabel(string Id, string Kind, string Text, int X, int Y, string Enable);
+public sealed record Stm32OfficialClockLabel(string Id, string Kind, string Text, int X, int Y, string Enable, string Condition = "");
 
 public sealed record Stm32OfficialClockButton(string Id, string Text, string Parameter, int X, int Y);
 
@@ -173,7 +173,132 @@ public sealed class Stm32OfficialDatabase
         ArgumentNullException.ThrowIfNull(device);
         var clockTree = device.ClockTree ?? "";
         var key = string.IsNullOrWhiteSpace(clockTree) ? "<none>" : clockTree;
-        return _clockCache.GetOrAdd(key, _ => new Lazy<Stm32OfficialClockGraph>(() => LoadClockCore(clockTree), LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+        var raw = _clockCache.GetOrAdd(key, _ => new Lazy<Stm32OfficialClockGraph>(() => LoadClockCore(clockTree), LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+        if (raw.Nodes.Count == 0) return raw;
+
+        var filtered = raw.Nodes.Where(node => KeepClockCondition(node.Condition, device)).ToArray();
+        var byId = new Dictionary<string, Stm32OfficialClockNode>(StringComparer.OrdinalIgnoreCase);
+        var order = new List<string>();
+        foreach (var node in filtered)
+        {
+            if (byId.TryGetValue(node.Id, out var existing))
+            {
+                byId[node.Id] = existing with
+                {
+                    Kind = string.IsNullOrWhiteSpace(existing.Kind) ? node.Kind : existing.Kind,
+                    Parameter = string.IsNullOrWhiteSpace(existing.Parameter) ? node.Parameter : existing.Parameter,
+                    Enable = string.IsNullOrWhiteSpace(existing.Enable) ? node.Enable : existing.Enable,
+                    Inputs = existing.Inputs.Concat(node.Inputs).GroupBy(i => (i.Signal, i.From, i.RefValue)).Select(g => g.First()).ToArray(),
+                    Outputs = existing.Outputs.Concat(node.Outputs).Distinct(StringComparer.Ordinal).ToArray()
+                };
+            }
+            else
+            {
+                order.Add(node.Id);
+                byId[node.Id] = node;
+            }
+        }
+        var labels = (raw.Labels ?? []).Where(label => KeepClockCondition(label.Condition, device)).ToArray();
+        return raw with { Nodes = order.Select(id => byId[id]).ToArray(), Labels = labels };
+    }
+
+    private static bool KeepClockCondition(string condition, Stm32OfficialDevice device) =>
+        string.IsNullOrWhiteSpace(condition) || EvaluateClockCondition(condition, device) != false;
+
+    private static bool? EvaluateClockCondition(string expression, Stm32OfficialDevice device)
+    {
+        var tokens = Regex.Matches(expression, @"!|&|\||\(|\)|[^!&|()\s]+")
+            .Cast<Match>().Select(match => match.Value).ToArray();
+        if (tokens.Length == 0) return null;
+        int position = 0;
+
+        bool? Or()
+        {
+            var value = And();
+            while (position < tokens.Length && tokens[position] == "|")
+            {
+                position++;
+                value = OrValue(value, And());
+            }
+            return value;
+        }
+        bool? And()
+        {
+            var value = Unary();
+            while (position < tokens.Length && tokens[position] == "&")
+            {
+                position++;
+                value = AndValue(value, Unary());
+            }
+            return value;
+        }
+        bool? Unary()
+        {
+            if (position >= tokens.Length) return null;
+            if (tokens[position] == "!")
+            {
+                position++;
+                var inner = Unary();
+                return inner is null ? null : !inner;
+            }
+            if (tokens[position] == "(")
+            {
+                position++;
+                var inner = Or();
+                if (position < tokens.Length && tokens[position] == ")") position++;
+                return inner;
+            }
+            return ResolveClockConditionToken(tokens[position++], device);
+        }
+        return Or();
+    }
+
+    private static bool? OrValue(bool? a, bool? b) =>
+        a == true || b == true ? true : a == false && b == false ? false : null;
+    private static bool? AndValue(bool? a, bool? b) =>
+        a == false || b == false ? false : a == true && b == true ? true : null;
+
+    private static bool? ResolveClockConditionToken(string token, Stm32OfficialDevice device)
+    {
+        if (token.Equals("true", StringComparison.OrdinalIgnoreCase)) return true;
+        if (token.Equals("false", StringComparison.OrdinalIgnoreCase)) return false;
+
+        if (token.StartsWith("STM32", StringComparison.OrdinalIgnoreCase))
+        {
+            var reference = device.Entry.ReferenceName;
+            string[] alternatives;
+            if (token.Contains('_'))
+            {
+                int split = token.IndexOf('_');
+                string head = token[..split];
+                string tail = token[(split + 1)..];
+                int digit = head.Length;
+                while (digit > 0 && (char.IsDigit(head[digit - 1]) || head[digit - 1] is 'x' or 'X')) digit--;
+                alternatives = [head, head[..digit] + tail];
+            }
+            else alternatives = [token];
+            foreach (var alternative in alternatives)
+            {
+                // Product references end with an orderable suffix (for example H743VITx).
+                if (Regex.IsMatch(reference, "^" + Regex.Escape(alternative).Replace("x", "[0-9A-Za-z]").Replace("X", "[0-9A-Za-z]"), RegexOptions.IgnoreCase))
+                    return true;
+            }
+            return false;
+        }
+
+        if (token.EndsWith("_Exist", StringComparison.OrdinalIgnoreCase))
+        {
+            string prefix = token[..^6];
+            return device.Peripherals.Any(ip =>
+                ip.Name.Equals(prefix, StringComparison.OrdinalIgnoreCase)
+                || ip.Instance.Equals(prefix, StringComparison.OrdinalIgnoreCase)
+                || ip.Instance.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (Regex.IsMatch(token, "(QFP|QFN|BGA|CSP|SOIC|SSOP|TSSOP|MSOP|DFN|WLCSP)", RegexOptions.IgnoreCase))
+            return device.Entry.Package.Equals(token, StringComparison.OrdinalIgnoreCase);
+
+        return null;
     }
 
     private static string? ResolveInstallationRoot(string? path)
@@ -657,12 +782,12 @@ public sealed class Stm32OfficialDatabase
             var name = Attr(trees[0], "Id");
             if (string.IsNullOrWhiteSpace(name)) name = clockTree;
 
-            // The clock XML contains nested <Tree> blocks (for example PLL and PLLI2S)
-            // inside the top-level ClockTree. Walking every Tree and every descendant
-            // adds the same PLL element multiple times and gives the diagram duplicate
-            // nodes. Keep one canonical node per id and merge any extra connections.
-            var nodeById = new Dictionary<string, Stm32OfficialClockNode>(StringComparer.OrdinalIgnoreCase);
-            var order = new List<string>();
+            // Keep every conditional variant here. The same file is shared by
+            // several device variants (for example single- and dual-core H7 or
+            // package-specific F1 parts), so the per-device filter happens in
+            // LoadClock(device).
+            var rawNodes = new List<Stm32OfficialClockNode>();
+            var rawIndex = new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
             foreach (var tree in trees)
             {
                 foreach (var element in tree.Descendants().Where(e => NameIs(e, "Element")))
@@ -672,60 +797,54 @@ public sealed class Stm32OfficialDatabase
                     var kind = Attr(element, "type");
                     var parameter = Attr(element, "refParameter");
                     var enable = Attr(element, "refEnable");
+                    var condition = ConditionText(element);
                     int.TryParse(Attr(element, "x"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var x);
                     int.TryParse(Attr(element, "y"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var y);
+                    var candidate = new Stm32OfficialClockNode(id, kind, parameter, enable, [], [], x, y, ParseBool(Attr(element, "isKey")), Attr(element, "orientation"), condition);
 
                     var inputs = new List<Stm32OfficialClockInput>();
                     var outputs = new List<string>();
-
                     foreach (var child in element.Elements())
                     {
                         if (NameIs(child, "Input"))
-                        {
-                            inputs.Add(new Stm32OfficialClockInput(
-                                Attr(child, "signalId"),
-                                Attr(child, "from"),
-                                Attr(child, "refValue")));
-                        }
+                            inputs.Add(new Stm32OfficialClockInput(Attr(child, "signalId"), Attr(child, "from"), Attr(child, "refValue")));
                         else if (NameIs(child, "Output"))
                         {
                             var to = Attr(child, "to");
                             if (!string.IsNullOrWhiteSpace(to)) outputs.Add(to);
                         }
                     }
+                    candidate = candidate with { Inputs = inputs, Outputs = outputs };
 
-                    if (nodeById.TryGetValue(id, out var existing))
+                    // Nested <Tree> blocks repeat the same element at the same
+                    // position; merge only exact duplicates, never conditional variants.
+                    var key = $"{id}|{x}|{y}|{condition}";
+                    if (rawIndex.TryGetValue(key, out var index))
                     {
-                        var mergedInputs = existing.Inputs
-                            .Concat(inputs)
-                            .GroupBy(i => (i.Signal, i.From, i.RefValue))
-                            .Select(g => g.First())
-                            .ToArray();
-                        var mergedOutputs = existing.Outputs.Concat(outputs).Distinct(StringComparer.Ordinal).ToArray();
-                        nodeById[id] = existing with
+                        var existing = rawNodes[index];
+                        rawNodes[index] = existing with
                         {
                             Kind = string.IsNullOrWhiteSpace(existing.Kind) ? kind : existing.Kind,
                             Parameter = string.IsNullOrWhiteSpace(existing.Parameter) ? parameter : existing.Parameter,
                             Enable = string.IsNullOrWhiteSpace(existing.Enable) ? enable : existing.Enable,
-                            Inputs = mergedInputs,
-                            Outputs = mergedOutputs
+                            Inputs = existing.Inputs.Concat(inputs).GroupBy(i => (i.Signal, i.From, i.RefValue)).Select(g => g.First()).ToArray(),
+                            Outputs = existing.Outputs.Concat(outputs).Distinct(StringComparer.Ordinal).ToArray()
                         };
                     }
                     else
                     {
-                        order.Add(id);
-                        nodeById[id] = new Stm32OfficialClockNode(id, kind, parameter, enable, inputs, outputs, x, y, ParseBool(Attr(element, "isKey")), Attr(element, "orientation"));
+                        rawIndex[key] = rawNodes.Count;
+                        rawNodes.Add(candidate);
                     }
                 }
             }
 
-            var nodes = order.Select(id => nodeById[id]).ToArray();
             var labels = new List<Stm32OfficialClockLabel>();
             foreach (var label in root.Descendants().Where(e => NameIs(e, "Label")))
             {
                 int.TryParse(Attr(label, "posX"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var lx);
                 int.TryParse(Attr(label, "posY"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var ly);
-                labels.Add(new Stm32OfficialClockLabel(Attr(label, "id"), Attr(label, "type"), Attr(label, "text"), lx, ly, Attr(label, "refEnable")));
+                labels.Add(new Stm32OfficialClockLabel(Attr(label, "id"), Attr(label, "type"), Attr(label, "text"), lx, ly, Attr(label, "refEnable"), ConditionText(label)));
             }
             var buttons = root.Descendants().Where(e => NameIs(e, "BButton"))
                 .Select(button => new Stm32OfficialClockButton(
@@ -733,7 +852,7 @@ public sealed class Stm32OfficialDatabase
                     int.TryParse(Attr(button, "x"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var bx) ? bx : 0,
                     int.TryParse(Attr(button, "y"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var by) ? by : 0))
                 .ToArray();
-            return new Stm32OfficialClockGraph(name, nodes, path, null, labels, buttons);
+            return new Stm32OfficialClockGraph(name, rawNodes.ToArray(), path, null, labels, buttons);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or XmlException or InvalidDataException)
         {
@@ -783,6 +902,12 @@ public sealed class Stm32OfficialDatabase
 
     private static bool ParseBool(string value) =>
         string.Equals(value, "true", StringComparison.OrdinalIgnoreCase) || value == "1";
+
+    private static string ConditionText(XElement element)
+    {
+        var condition = element.Elements().FirstOrDefault(e => NameIs(e, "Condition"));
+        return condition is null ? "" : ReadCondition(condition);
+    }
 
     private static string ReadCondition(XElement element)
     {

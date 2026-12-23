@@ -178,11 +178,12 @@ internal sealed class Stm32OfficialPackageView : UserControl
         int count = ordered.Count;
         int perSide = (int)Math.Ceiling(count / 4.0);
         double bodySide = perSide * (PadSize + PadGap) + PadGap;
+        double labelBand = LabelWidth + PadSize + 12;
         double totalWidth = bodySide + 2 * (BodyMargin + LabelWidth);
-        double totalHeight = bodySide + 2 * (BodyMargin + LabelHeight);
+        double totalHeight = bodySide + 2 * labelBand;
 
         double bodyX = BodyMargin + LabelWidth;
-        double bodyY = BodyMargin + LabelHeight;
+        double bodyY = labelBand;
 
         var body = new Border
         {
@@ -230,6 +231,7 @@ internal sealed class Stm32OfficialPackageView : UserControl
 
             double padX, padY;
             double labelX, labelY;
+            double labelRotation = 0;
             switch (side)
             {
                 case 0: // left, top to bottom
@@ -241,8 +243,9 @@ internal sealed class Stm32OfficialPackageView : UserControl
                 case 1: // bottom, left to right
                     padX = bodyX + offset;
                     padY = bodyY + bodySide + 2;
-                    labelX = padX - LabelWidth / 2 + PadSize / 2;
-                    labelY = padY + PadSize + 2;
+                    labelX = padX + PadSize / 2 - LabelWidth / 2;
+                    labelY = padY + PadSize + 6 + LabelWidth / 2 - LabelHeight / 2;
+                    labelRotation = -90;
                     break;
                 case 2: // right, bottom to top
                     padX = bodyX + bodySide + 2;
@@ -253,12 +256,13 @@ internal sealed class Stm32OfficialPackageView : UserControl
                 default: // top, right to left
                     padX = bodyX + bodySide - offset - PadSize;
                     padY = bodyY - PadSize - 2;
-                    labelX = padX - LabelWidth / 2 + PadSize / 2;
-                    labelY = padY - LabelHeight - 2;
+                    labelX = padX + PadSize / 2 - LabelWidth / 2;
+                    labelY = padY - 6 - LabelWidth / 2 - LabelHeight / 2;
+                    labelRotation = 90;
                     break;
             }
 
-            AddPin(pin, padX, padY, labelX, labelY, LabelWidth);
+            AddPin(pin, padX, padY, labelX, labelY, LabelWidth, labelRotation);
         }
 
         _canvas.Width = totalWidth * _zoom;
@@ -278,11 +282,12 @@ internal sealed class Stm32OfficialPackageView : UserControl
         int perSide = (int)Math.Ceiling(count / 2.0);
         double bodyWidth = perSide * (PadSize + PadGap) + PadGap;
         double bodyHeight = 90;
+        double labelBand = LabelWidth + PadSize + 12;
         double totalWidth = bodyWidth + 2 * (BodyMargin + LabelWidth);
-        double totalHeight = bodyHeight + 2 * (BodyMargin + LabelHeight);
+        double totalHeight = bodyHeight + 2 * labelBand;
 
         double bodyX = BodyMargin + LabelWidth;
-        double bodyY = BodyMargin + LabelHeight;
+        double bodyY = labelBand;
 
         var body = new Border
         {
@@ -330,10 +335,12 @@ internal sealed class Stm32OfficialPackageView : UserControl
 
             double padX = bodyX + offset;
             double padY = bottom ? bodyY + bodyHeight + 2 : bodyY - PadSize - 2;
-            double labelX = padX - LabelWidth / 2 + PadSize / 2;
-            double labelY = bottom ? padY + PadSize + 2 : padY - LabelHeight - 2;
+            double labelX = padX + PadSize / 2 - LabelWidth / 2;
+            double labelY = bottom
+                ? padY + PadSize + 6 + LabelWidth / 2 - LabelHeight / 2
+                : padY - 6 - LabelWidth / 2 - LabelHeight / 2;
 
-            AddPin(pin, padX, padY, labelX, labelY, LabelWidth);
+            AddPin(pin, padX, padY, labelX, labelY, LabelWidth, bottom ? -90 : 90);
         }
 
         _canvas.Width = totalWidth * _zoom;
@@ -360,63 +367,90 @@ internal sealed class Stm32OfficialPackageView : UserControl
 
         var rows = parsed.Select(p => p.Row).Distinct().OrderBy(r => r, StringComparer.Ordinal).ToList();
         var columns = parsed.Select(p => p.Column).Distinct().OrderBy(c => c).ToList();
-        int rowCount = rows.Count;
-        int columnCount = columns.Count;
+        var rowIndex = rows.Select((row, i) => (row, i)).ToDictionary(x => x.row, x => x.i, StringComparer.Ordinal);
+        var columnIndex = columns.Select((column, i) => (column, i)).ToDictionary(x => x.column, x => x.i);
 
-        double cell = PadSize + PadGap;
-        double gridWidth = columnCount * cell + PadGap;
-        double gridHeight = rowCount * cell + PadGap;
-        double totalWidth = gridWidth + 2 * (BodyMargin + LabelWidth);
-        double totalHeight = gridHeight + 2 * (BodyMargin + LabelHeight);
+        static string ShortName(string name)
+        {
+            int dash = name.IndexOf('-');
+            return dash > 0 ? name[..dash] : name;
+        }
 
-        double gridX = BodyMargin + LabelWidth;
-        double gridY = BodyMargin + LabelHeight;
+        int maxName = parsed.Max(p => ShortName(p.Pin.Name).Length);
+        double cellWidth = Math.Clamp(maxName * 7.0 + 18, 56, 110);
+        const double cellHeight = 28;
+        const double cellGap = 4;
+        double strideX = cellWidth + cellGap;
+        double strideY = cellHeight + cellGap;
+        const double leftHeader = 30;
+        const double topHeader = 20;
+        const double margin = 12;
+        double gridX = leftHeader + margin;
+        double gridY = topHeader + margin;
+        double gridWidth = columns.Count * strideX - cellGap;
+        double gridHeight = rows.Count * strideY - cellGap;
 
         var body = new Border
         {
-            Width = gridWidth,
-            Height = gridHeight,
+            Width = gridWidth + 16,
+            Height = gridHeight + 16,
             Background = Ui.Ink,
             BorderBrush = Ui.Muted,
             BorderThickness = new Thickness(1.5),
             CornerRadius = new CornerRadius(6)
         };
-        Canvas.SetLeft(body, gridX);
-        Canvas.SetTop(body, gridY);
+        Canvas.SetLeft(body, gridX - 8);
+        Canvas.SetTop(body, gridY - 8);
         _canvas.Children.Add(body);
 
-        var pin1 = new Border
+        // BGA/WLCSP ball labels are displayed inside their own cells.  The
+        // previous implementation put a 168px label under every 20px ball,
+        // causing labels to overlap over the whole package.
+        for (int c = 0; c < columns.Count; c++)
         {
-            Width = 8,
-            Height = 8,
-            Background = Ui.BrandYellow,
-            CornerRadius = new CornerRadius(4)
-        };
-        Canvas.SetLeft(pin1, gridX + 6);
-        Canvas.SetTop(pin1, gridY + 6);
-        _canvas.Children.Add(pin1);
-
-        var rowIndex = new Dictionary<string, int>(StringComparer.Ordinal);
-        for (int r = 0; r < rowCount; r++) rowIndex[rows[r]] = r;
-        var columnIndex = new Dictionary<int, int>();
-        for (int c = 0; c < columnCount; c++) columnIndex[columns[c]] = c;
+            var label = new TextBlock { Text = columns[c].ToString(), FontSize = 10, Foreground = Ui.Muted, Width = cellWidth, TextAlignment = TextAlignment.Center };
+            Canvas.SetLeft(label, gridX + c * strideX);
+            Canvas.SetTop(label, 2);
+            _canvas.Children.Add(label);
+        }
+        for (int r = 0; r < rows.Count; r++)
+        {
+            var label = new TextBlock { Text = rows[r], FontSize = 10, Foreground = Ui.Muted, Width = leftHeader - 4, TextAlignment = TextAlignment.Right };
+            Canvas.SetLeft(label, 0);
+            Canvas.SetTop(label, gridY + r * strideY + 6);
+            _canvas.Children.Add(label);
+        }
 
         foreach (var (pin, row, column) in parsed)
         {
             int r = rowIndex[row];
             int c = columnIndex[column];
-            double padX = gridX + PadGap + c * cell;
-            double padY = gridY + PadGap + r * cell;
-            double labelX = padX - LabelWidth / 2 + PadSize / 2;
-            double labelY = padY + PadSize + 2;
-            AddPin(pin, padX, padY, labelX, labelY, LabelWidth);
+            bool selected = string.Equals(_selected, pin.Name, StringComparison.OrdinalIgnoreCase);
+            bool assigned = _assignments.TryGetValue(pin.Name, out var assignment) && !string.IsNullOrWhiteSpace(assignment);
+            bool power = IsPowerOrGround(pin);
+            IBrush fill = selected ? Ui.Accent : power ? Brush.Parse("#9AA7B2") : assigned ? Brush.Parse("#2E9E8F") : Brush.Parse("#DCE4EA");
+            IBrush ink = selected || assigned ? Brushes.White : Ui.Ink;
+            var button = new Button
+            {
+                Width = cellWidth, Height = cellHeight, Padding = new Thickness(1, 0), CornerRadius = new CornerRadius(4),
+                Background = fill, BorderBrush = selected ? Ui.BrandYellow : Ui.Muted,
+                BorderThickness = new Thickness(selected ? 2 : 1),
+                HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
+                Content = new TextBlock { Text = ShortName(pin.Name), FontSize = maxName > 10 ? 10.5 : 11.5, Foreground = ink, TextTrimming = TextTrimming.CharacterEllipsis }
+            };
+            string accessible = $"引脚 {pin.Name}，位置 {pin.Position}" + (assigned ? $"，已分配 {assignment}" : "");
+            Avalonia.Automation.AutomationProperties.SetName(button, accessible);
+            ToolTip.SetTip(button, $"{pin.Name} ({pin.Position}) {pin.Type}" + (assigned ? $" → {assignment}" : ""));
+            button.Click += (_, _) => _select(pin);
+            Canvas.SetLeft(button, gridX + c * strideX);
+            Canvas.SetTop(button, gridY + r * strideY);
+            _canvas.Children.Add(button);
         }
 
-        _canvas.Width = totalWidth * _zoom;
-        _canvas.Height = totalHeight * _zoom;
+        _canvas.Width = (gridX + gridWidth + margin + 8) * _zoom;
+        _canvas.Height = (gridY + gridHeight + margin + 8) * _zoom;
         _canvas.RenderTransform = new ScaleTransform(_zoom, _zoom);
     }
-
     private void BuildPadList(List<Stm32OfficialPin> pins)
     {
         var panel = new StackPanel { Spacing = 4, Margin = new Thickness(8) };
@@ -462,7 +496,7 @@ internal sealed class Stm32OfficialPackageView : UserControl
         _canvas.Height += Math.Max(60, panel.Children.Count * 30) * _zoom;
     }
 
-    private void AddPin(Stm32OfficialPin pin, double padX, double padY, double labelX, double labelY, double labelWidth)
+    private void AddPin(Stm32OfficialPin pin, double padX, double padY, double labelX, double labelY, double labelWidth, double labelRotation = 0)
     {
         bool isSelected = string.Equals(_selected, pin.Name, StringComparison.OrdinalIgnoreCase);
         bool assigned = _assignments.TryGetValue(pin.Name, out var assignment) && !string.IsNullOrWhiteSpace(assignment);
@@ -510,6 +544,11 @@ internal sealed class Stm32OfficialPackageView : UserControl
             TextTrimming = TextTrimming.CharacterEllipsis,
             VerticalAlignment = VerticalAlignment.Center
         };
+        if (labelRotation != 0)
+        {
+            label.RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative);
+            label.RenderTransform = new RotateTransform(labelRotation);
+        }
         ToolTip.SetTip(label, $"{pin.Name} ({pin.Position}) {pin.Type}" + (assigned ? $" → {assignment}" : ""));
         Canvas.SetLeft(label, labelX);
         Canvas.SetTop(label, labelY);

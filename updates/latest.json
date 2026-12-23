@@ -1,7 +1,7 @@
 {
-  "tag": "v1.2.0",
-  "size": 41921802,
-  "sha256": "2ae799047932178ed619a168aaabae45d311c590f81ab8095aedaeb680dc29b0",
-  "notes": "## v1.2.0\n\n本版本新增与 ESP32 同级的原生 STM32 配置工作区，首批支持 STM32F407VGT6（LQFP100）。\n\n- 欢迎页新增“新建 STM32 工程”和“打开 STM32 工程（.stmx）”，可独立保存工程并切换到 STM32 工作台；命令行传入 `.stmx` 可直接打开。\n- 引脚数据来自 STM32CubeMX V3.0 官方数据库：100 个焊盘、82 个 I/O，每个引脚只显示实际支持的复用功能。支持用户标签、上下拉、初始电平和 GPIO 中断触发，外设页可一键添加常用外设。\n- 时钟配置改为 STM32CubeMX 风格的完整交互式 F407 时钟树：HSI/HSE/LSI/LSE、PLL 输入源与 M/N/P/Q、SYSCLK 时钟源、AHB→HCLK、APB1/APB2、定时器倍频、ADC 预分频、PLL48CLK、RTC（关闭/LSI/LSE/HSE÷2–31）和 IWDG 都在同一张图上显示。所有数值直接在图中填写，不再使用目标频率预设下拉框；修改后按 F407 上限校验并同步写入生成代码。\n- 支持 UART/USART、I2C、SPI、TIM PWM、ADC1 单通道，自动计算 SPI 分频和定时器 PSC/ARR、占空比。\n- 支持生成可直接编译的 CMake（arm-none-eabi-gcc）和 Keil MDK-ARM 工程，引用官方 STM32CubeF4 HAL/CMSIS，保留 main.c 的 USER CODE 区块；同时写出 `.stmx`。\n- 新增 STM32 数据、时钟、校验、代码生成和用户代码保留测试。普通回归 471 项；`--stm32` 真编译 473 项。生成工程已在本机通过 Arm GCC + CMake + Ninja 以及 Keil µVision 实际编译。\n- 范围：当前仅支持 STM32F407VGT6；MCO、PLLI2S/I²S 和额外 STM32 型号后续扩展。截图中的 HSI 64 MHz、550 MHz 上限和多 PLL 属于 STM32H7，本版本没有把 H7 的节点套到 F407 上。\n",
+  "tag": "v1.3.0",
+  "size": 41994101,
+  "sha256": "e69449df9b6d8d42087582670e63d38d19d8d9996940ffc731a9b3106e44ff12",
+  "notes": "## v1.3.0\n\n本版本把 STM32 工作台升级为基于本机 STM32CubeMX 官方数据库的全型号入口，并按官方时钟树数据重画时钟配置页。\n\n- 新增 STM32CubeMX 官方工作台，读取本机 `families.xml`、MCU 描述、GPIO 与 IP 模式数据库；覆盖 **2,781 条型号记录**。欢迎页“新建 STM32 工程”默认进入该工作台，也可打开 `.stmx`（format 2）及 `.ioc`。\n- 晶片选择后从官方数据读取引脚、复用功能、外设实例、模式、参数以及时钟树。原有单型号 F407 工作台保留为旧 `.stmx` 或未安装 CubeMX 时的兼容入口。\n- 时钟配置页按 STM32CubeMX 官方 ClockTree XML 绘制：保留节点 id、类型、连接、`refParameter`、`refEnable`、坐标及全部官方标签；节点位置、控件尺寸、字体字号、标签偏移和配色对齐 CubeMX 的界面参数。F407 与本地 CubeMX 逐项核对，所有型号的官方时钟数据均可读取。\n- 官方校验与生成：调用本机 CubeMX 的脚本接口，真实校验工程并生成官方 CMake 和 MDK-ARM 工程；重新生成保留 `USER CODE` 内容并维护文件清单。修复了官方 USER CODE 区块名含空格时的解析，以及 MDK-ARM 不接受 `project compiler` 命令的问题。\n- 验证：基础冒烟 **485 项通过**；加 `--stm32-official` 的官方引擎测试 **492 项通过**，覆盖 F407 的 CPU 校验、CMake/Keil 生成和二次生成 USER CODE 保留，以及 F103/G474 的官方校验。H743 的引脚与时钟数据可读取，但本机首次官方校验超时，尚不能把这个型号记作生成验证通过。\n",
   "force_update": false
 }

@@ -109,9 +109,8 @@ internal static class Stm32OfficialTests
         if (Directory.Exists(target)) Directory.Delete(target, true);
         var generated = await engine.GenerateAsync(project, target);
         var main = generated.Succeeded ? Directory.EnumerateFiles(target, "main.c", SearchOption.AllDirectories).FirstOrDefault() : null;
-        Check(generated.Succeeded && main is not null && Directory.EnumerateFiles(target, "CMakeLists.txt", SearchOption.AllDirectories).Any()
-            && Directory.EnumerateFiles(target, "*.uvprojx", SearchOption.AllDirectories).Any(),
-            "real STM32CubeMX generates official F407 CMake and Keil projects (including HAL/CMSIS and CMakeLists)");
+        Check(generated.Succeeded && main is not null && Directory.EnumerateFiles(target, "CMakeLists.txt", SearchOption.AllDirectories).Any(),
+            "real STM32CubeMX generates the official F407 CMake project (including HAL/CMSIS and CMakeLists)");
         if (generated.Succeeded && main is not null)
         {
             var text = File.ReadAllText(main);
@@ -122,9 +121,14 @@ internal static class Stm32OfficialTests
             if (markerIndex >= 0)
             {
                 int insertAt = markerIndex + marker.Length;
-                File.WriteAllText(main, text.Insert(insertAt, "\n  /* official-stm32-regeneration-marker */"));
+                // Keep the newline terminating the BEGIN marker byte-for-byte unchanged;
+                // put the marker inside the block body (after the marker newline).
+                if (insertAt < text.Length && text[insertAt] == '\r') insertAt++;
+                if (insertAt < text.Length && text[insertAt] == '\n') insertAt++;
+                File.WriteAllText(main, text.Insert(insertAt, "  /* official-stm32-regeneration-marker */\n"));
             }
             var regenerated = await engine.GenerateAsync(project, target);
+            if (!regenerated.Succeeded) Console.WriteLine("REGENERATE_ERRORS: " + string.Join(" | ", regenerated.Errors.Take(8)));
             Check(regenerated.Succeeded && File.ReadAllText(main).Contains("official-stm32-regeneration-marker", StringComparison.Ordinal),
                 "a second STM32CubeMX generation preserves USER CODE content and keeps the managed manifest intact");
         }
@@ -137,6 +141,15 @@ internal static class Stm32OfficialTests
         var g474Validate = await engine.ValidateAsync(g474Project);
         Check(g474Validate.Succeeded && g474Validate.Ioc.Contains("STM32G474RETx", StringComparison.Ordinal),
             "real STM32CubeMX also validates an STM32G474RE official project");
+
+        var keilProject = Stm32OfficialProjectStore.Clone(project);
+        keilProject.Toolchain = "MDK-ARM";
+        var keilTarget = Path.Combine(output, "official-f407-keil");
+        if (Directory.Exists(keilTarget)) Directory.Delete(keilTarget, true);
+        var keilGenerated = await engine.GenerateAsync(keilProject, keilTarget);
+        if (!keilGenerated.Succeeded) Console.WriteLine("KEIL_ERRORS: " + string.Join(" | ", keilGenerated.Errors.Take(8)));
+        Check(keilGenerated.Succeeded && Directory.EnumerateFiles(keilTarget, "*.uvprojx", SearchOption.AllDirectories).Any(),
+            "real STM32CubeMX generates the official F407 Keil MDK-ARM project");
         return checks;
     }
 

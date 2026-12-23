@@ -353,7 +353,12 @@ public sealed class Stm32CubeMxEngine
             builder.Append("project generateunderroot 1\n");
             if (!string.IsNullOrWhiteSpace(project.FirmwarePath))
                 builder.Append("project setCustomFWPath ").Append(Quote(RequirePath(project.FirmwarePath, "firmware path"))).Append('\n');
-            builder.Append("project compiler ").Append(project.Compiler).Append('\n');
+            // CubeMX only accepts "project compiler" for toolchains that expose
+            // more than one compiler/linker (currently CMake).  MDK-ARM and the
+            // other IDE generators answer that command with "KO" but still
+            // generate successfully, so do not send it for them.
+            if (string.Equals(project.Toolchain, "CMake", StringComparison.OrdinalIgnoreCase))
+                builder.Append("project compiler ").Append(project.Compiler).Append('\n');
             builder.Append("SetCopyLibrary ").Append(Quote(project.LibraryCopyMode ?? "")).Append('\n');
             builder.Append("project generate\n");
         }

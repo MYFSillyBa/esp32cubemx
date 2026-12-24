@@ -83,6 +83,14 @@ internal static class Stm32NativeModeRuleChecks
         var h=New("STM32H723VGTx");var hd=db.LoadDevice(h.DeviceId);var pair=hd.Peripherals.FirstOrDefault(p=>p.Name=="SPI"&&hd.Peripherals.Any(q=>q.Instance=="I2S"+p.Instance[3..]));
         if(pair is not null)
         {
+            var activeSpi=await Mode(h,pair.Instance,"Full_Duplex_Master");
+            var occupied=Stm32IocDocument.ActivePins(activeSpi.VerifiedIoc);
+            var i2sPad=hd.Pins.Where(p=>p.IsIo&&!occupied.ContainsKey(p.Name)).SelectMany(p=>p.Signals
+                .Where(s=>s.Name.StartsWith("I2S"+pair.Instance[3..]+"_",StringComparison.Ordinal)).Select(s=>(Pin:p.Name,Signal:s.Name))).FirstOrDefault();
+            C(i2sPad.Pin is not null,"actual unused I2S candidate exists alongside selected SPI");
+            var manualConflict=engine.Confirm(activeSpi,[new(Stm32OfficialActionKind.Pin,i2sPad.Pin!,i2sPad.Signal!)]);
+            C(!manualConflict.Succeeded,"manual I2S assignment cannot bypass active SPI mutual exclusion");
+
             var map=new Dictionary<string,string>(Stm32IocDocument.Parse(h.VerifiedIoc));int count=int.Parse(map["Mcu.IPNb"]);
             map["Mcu.IP"+count]="I2S"+pair.Instance[3..];map["Mcu.IPNb"]=(count+1).ToString();
             var imported=Stm32OfficialProjectStore.Create(hd.Entry);imported.InitialIoc=Stm32NativeEngine.Serialize(map);

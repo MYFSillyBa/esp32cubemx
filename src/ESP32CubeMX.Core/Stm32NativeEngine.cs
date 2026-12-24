@@ -266,6 +266,24 @@ public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
                 if(pick is null)throw Reject("引脚/信号不在设备 XML 中："+pad.Name+" / "+a.Name);
                 if(pick.Value.StartsWith("ADCx_IN",StringComparison.Ordinal)||Regex.IsMatch(pick.Value,@"^ADC1_IN\d+$")&&w.D.Peripherals.Any(i=>Stm32NativeAdc.Supports(w.D,i)))throw Reject("请从 ADC1 工作模式分配单通道，避免孤立模拟引脚。");
                 if(pick.Value.StartsWith("GPIO_EXTI",StringComparison.Ordinal))throw Reject("此 EXTI 共享 IRQ 映射尚未在原生规则中实现。");
+                var serialMux=Regex.Match(pick.Value,@"^(SPI|I2S)(\d+)_",RegexOptions.IgnoreCase);
+                if(serialMux.Success)
+                {
+                    string counterpart=(Eq.Equals(serialMux.Groups[1].Value,"SPI")?"I2S":"SPI")+serialMux.Groups[2].Value;
+                    if(w.D.Peripherals.Any(i=>Eq.Equals(i.Instance,counterpart))&&
+                        (w.Ips.Contains(counterpart)||w.Pins.Values.Any(v=>v.StartsWith(counterpart+"_",StringComparison.OrdinalIgnoreCase))))
+                        throw Reject("SPI/I2S 同编号硬件已被占用："+counterpart);
+                }
+                // The F1 classic shared resource also applies to individual manual pin assignments.
+                if(w.D.Entry.Family=="STM32F1")
+                {
+                    bool can=Regex.IsMatch(pick.Value,@"^CAN\d*_",RegexOptions.IgnoreCase);
+                    bool usb=Regex.IsMatch(pick.Value,@"^USB\w*_",RegexOptions.IgnoreCase);
+                    if((can&&w.Ips.Any(i=>i.StartsWith("USB",StringComparison.OrdinalIgnoreCase)))||
+                       (usb&&w.Ips.Any(i=>i.StartsWith("CAN",StringComparison.OrdinalIgnoreCase))))
+                        throw Reject("F1 USB/CAN 共享硬件上下文冲突。");
+                }
+
                 if(!Stm32NativeModeRules.IsDefaultF1Route(db,w.D,pad.Name,pick.Value))throw Reject("F1 非默认整组重映射尚未实现，原工程不变。");
                 if(Stm32OfficialPinEditing.OwnerOf(w.Pins,pad.Name,pick) is string other)throw Reject("信号已分配："+other);
                 w.ClearPin(pad.Name);w.Pins[pad.Name]=pick.Value;

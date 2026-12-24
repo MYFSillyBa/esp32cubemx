@@ -51,6 +51,13 @@ foreach(var (part,node,frequency) in new (string,string,decimal)[]{
     var initial=Stm32NativeClock.InspectNodes(db,Device(part),"Mcu.UserName="+part+"\n");
     Check(initial.GetValueOrDefault(node)==frequency,"documented correction: "+part+"/"+node);
 }
+{
+    var wb=Device("STM32WB35CCUxA");
+    var ioc=Stm32NativeClock.ApplyDefaults(db,wb,"Mcu.UserName=STM32WB35CCUxA\n");
+    Check(Raw(ioc,"SAI1CLockSelection")=="RCC_SAI1CLKSOURCE_PLLSAI1","WB SAI1 reset selector per RM0434");
+    var clocks=Stm32NativeClock.InspectNodes(db,wb,ioc);
+    Check(clocks["SAI1output"]==clocks["PLLSAI1P"]&&clocks["SAI1output"]>0,"WB SAI1 uses PLLSAI1P (not arbitrary display value)");
+}
 var lists=args.Where(a=>!a.StartsWith("--")).SelectMany(a=>Directory.Exists(a)?Directory.GetFiles(a,"*.ioc"):new[]{a}).ToArray();
 int read=0,agree=0,unknown=0,diff=0;foreach(var path in lists){
     string ioc=path.EndsWith(".stmx",StringComparison.OrdinalIgnoreCase)?Stm32OfficialProjectStore.Load(path).VerifiedIoc:File.ReadAllText(path);

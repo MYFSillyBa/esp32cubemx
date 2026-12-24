@@ -134,6 +134,9 @@ public static partial class Stm32NativeClock
                 ("STM32H5_4M","USBCLockSelection","RCC_USBCLKSOURCE_HSI48")=>"RCC_OTGFSCLKSOURCE_PLL3Q",
                 ("STM32H723" or "STM32H7AB","QSPICLockSelection","RCC_QSPICLKSOURCE_D1HCLK")=>"RCC_OSPICLKSOURCE_D1HCLK",
                 ("STM32L4" or "STM32L43" or "STM32L46" or "STM32L4x6","SAI1CLockSelection","RCC_SAI1CLKSOURCE_PLLSAI")=>"RCC_SAI1CLKSOURCE_PLLSAI1",
+                // RM0434 Rev16 section 6.4.29 RCC_CCIPR defaults to 0,
+                // SAI1SEL=00 selects PLLSAI1P; official WB HAL names this PLLSAI1.
+                ("STM32W","SAI1CLockSelection","RCC_SAI1CLKSOURCE_PLLSAI") when Device.Peripherals.Any(p=>CI.Equals(p.Instance,"SAI1"))=>"RCC_SAI1CLKSOURCE_PLLSAI1",
                 ("STM32L4" or "STM32L4x6","SAI2CLockSelection","RCC_SAI2CLKSOURCE_PLLSAI")=>"RCC_SAI2CLKSOURCE_PLLSAI1",
                 ("STM32L5","PLLP" or "PLLSAI1P" or "PLLSAI2P","RCC_PLLP_DIV2")=>"RCC_PLLP_DIV7",
                 ("STM32U0_256","RNGCLockSelection","RCC_USBCLKSOURCE_MSI")=>"RCC_RNGCLKSOURCE_MSI",

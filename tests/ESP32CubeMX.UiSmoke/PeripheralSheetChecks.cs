@@ -20,6 +20,11 @@ internal static partial class Program
         project.InitialIoc="Mcu.UserName=STM32H723VGTx\nMcu.Name=STM32H723VGTx\nMcu.Family=STM32H7\nMcu.Package=LQFP100\nMcu.IPNb=2\nMcu.IP0=FDCAN1\nMcu.IP1=NVIC\nFDCAN1.IPParameters=FrameFormat,Mode,NominalPrescaler\nNVIC.PriorityGroup=NVIC_PRIORITYGROUP_4\nNVIC.HardFault_IRQn=true:0:0:false:false:true:false:false:false\nMcu.Pin0=PA11\nMcu.Pin1=PA12\nMcu.PinsNb=2\n"+
             "PA11.Signal=FDCAN1_RX\nPA11.Mode=FDCAN_Activate\nPA12.Signal=FDCAN1_TX\nPA12.Mode=FDCAN_Activate\n"+
             "FDCAN1.FrameFormat=FDCAN_FRAME_CLASSIC\nFDCAN1.Mode=FDCAN_MODE_NORMAL\nFDCAN1.NominalPrescaler=16\n";
+        // Preview protects imported legacy files with Save As. This fixture is saved as an
+        // independently confirmed native project to exercise ordinary Save (not the legacy overwrite path).
+        var native=new Stm32NativeEngine(db).Confirm(project);
+        if(!native.Succeeded)throw new InvalidOperationException(string.Join(";",native.Errors));
+        project=native.Project!;
         var path=Path.Combine(output,"H723-parameter-sheet.stmx");Stm32OfficialProjectStore.Save(project,path);
         var type=typeof(ESP32CubeMX.Desktop.App).Assembly.GetType("ESP32CubeMX.Desktop.Stm32OfficialWindow",true)!;
         const BindingFlags flags=BindingFlags.Instance|BindingFlags.NonPublic;

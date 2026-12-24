@@ -37,7 +37,7 @@ public enum Stm32OfficialActionKind
 }
 
 /// <summary>
-/// One official CubeMX CLI action. Field usage per kind:
+/// One native project edit, preserving historical IOC identifiers. Field usage per kind:
 /// Mode/ModeReset: Target=peripheral, Name=mode name.
 /// Pin: Target=pin, Name=signal (empty clears the pin).
 /// GpioParameter: Target=pin, Name=parameter, Value=value.

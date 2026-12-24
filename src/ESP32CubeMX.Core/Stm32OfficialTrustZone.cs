@@ -118,10 +118,9 @@ public static class Stm32OfficialTrustZone
         { error = "配置操作与已确认的工程上下文冲突，未启动 STM32CubeMX。"; return null; }
         if (input.Length > 0) return input;
 
-        // Start the documented scripting flow with an explicit IOC rather than a bare 'load DEVICE',
-        // which asks a native modal question *before* any queued "set contextProject" command runs.
-        // Supply only identity and chosen context; the official engine creates the default peripheral
-        // and context configuration. No hardware, option bytes, remote services, or user IOC are touched.
+        // Preserve explicit layout identity in the seed. The independent editor does not claim
+        // a complete rule model for these security contexts, and opens them read-only.
+        // No hardware, option bytes, remote services, or user IOC are touched.
         var e = device.Entry;
         return string.Join('\n', new[] { "#MicroXplorer Configuration settings - do not modify", "File.Version=6",
             "Mcu.Family=" + e.Family, "Mcu.Name=" + e.DescriptorName, "Mcu.UserName=" + e.ReferenceName,

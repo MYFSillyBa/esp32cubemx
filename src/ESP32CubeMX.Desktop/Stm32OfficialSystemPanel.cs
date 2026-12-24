@@ -73,6 +73,9 @@ internal sealed partial class Stm32OfficialWindow
     {
         var stack=new StackPanel{Spacing=9};
         stack.Children.Add(Text($"{ip.Instance} 配置 / Configuration",true));
+        if(ip.Name=="NVIC"){
+            stack.Children.Add(BuildIpNvicTab(ip));return Card(stack);
+        }
         stack.Children.Add(Text("Mode and Configuration · 按当前器件官方模式组配置"));
         var groups=Stm32OfficialSystemModes.Groups(device!,profile);
         var active=SystemActiveModes(ip);
@@ -126,11 +129,15 @@ internal sealed partial class Stm32OfficialWindow
         stack.Children.Add(SystemSection("Mode / 模式",modePanel));
 
         var tabs=new TabControl();
-        tabs.Items.Add(new TabItem{Header="Parameter Settings / 参数",Content=BuildSystemParameterPanel(ip,profile)});
-        tabs.Items.Add(new TabItem{Header="GPIO",Content=BuildIpGpioTab(ip)});
-        tabs.Items.Add(new TabItem{Header="NVIC",Content=BuildIpNvicTab(ip)});
-        if(!ip.Name.Equals("RCC",StringComparison.OrdinalIgnoreCase)&&!ip.Name.Equals("SYS",StringComparison.OrdinalIgnoreCase)&&
-           !ip.Name.Equals("DEBUG",StringComparison.OrdinalIgnoreCase))tabs.Items.Add(new TabItem{Header="DMA",Content=BuildIpDmaTab(ip)});
+        var factories=new List<(string Name,Func<Control> Make)>{("参数",()=>BuildSystemParameterPanel(ip,profile)),("GPIO",()=>BuildIpGpioTab(ip)),("NVIC",()=>BuildIpNvicTab(ip))};
+        if(ip.Name is not("RCC" or "SYS" or "DEBUG"))factories.Add(("DMA",()=>BuildIpDmaTab(ip)));
+        foreach(var x in factories)tabs.Items.Add(SmallTab(x.Name));
+        void ShowTab(){
+            if(tabs.SelectedIndex<0||tabs.SelectedItem is not TabItem tab)return;
+            _configTabs[ip.Instance]=tabs.SelectedIndex;if(tab.Content==null)tab.Content=factories[tabs.SelectedIndex].Make();
+        }
+        tabs.SelectedIndex=Math.Clamp(_configTabs.GetValueOrDefault(ip.Instance),0,factories.Count-1);
+        tabs.SelectionChanged+=(_,e)=>{if(ReferenceEquals(e.Source,tabs))ShowTab();};ShowTab();
         stack.Children.Add(SystemSection("Configuration / 配置",tabs));
         if(ip.Instance.Equals("RCC",StringComparison.OrdinalIgnoreCase))
             stack.Children.Add(MakeButton("打开时钟树 / Clock Configuration",()=>SwitchPageAsync("clock"),true));

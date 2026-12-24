@@ -175,7 +175,7 @@ internal sealed partial class Stm32OfficialWindow : Window
     {
         if (project is null || device is null)
         {
-            pageHost.Content = BuildPicker();
+            ReleasePinWorkspace();pageHost.Content = BuildPicker();
             titleText.Text = "SECubemx · STM32 原生配置";
             subtitleText.Text = "请选择精确的 STM32 型号";
             return;
@@ -184,10 +184,12 @@ internal sealed partial class Stm32OfficialWindow : Window
         subtitleText.Text = $"{device.Entry.Family} · {device.Entry.Line} · {device.Entry.Package}";
         if (NeedsTrustZoneChoice())
         {
-            pageHost.Content=BuildTrustZoneChoice();
+            ReleasePinWorkspace();pageHost.Content=BuildTrustZoneChoice();
             Title=$"SECubemx · {device.Entry.ReferenceName} · 选择工程配置";
             return;
         }
+        if(TryReusePinWorkspace()){Title=$"SECubemx — {project.Name}{(dirty ? " *" : "")}"+BatchTitleSuffix;return;}
+        ReleasePinWorkspace();
         pageHost.Content = activePage switch
         {
             "clock" => BuildClockConfiguration(),
@@ -427,6 +429,7 @@ internal sealed partial class Stm32OfficialWindow : Window
         var fingerprint = Stm32OfficialProjectStore.Fingerprint(snapshot);
         var cts = new CancellationTokenSource();
         operation = cts;
+        bool refreshNeeded=false;
         SetBusy(true);
         SetStatus("正在校验…");
         try
@@ -438,7 +441,7 @@ internal sealed partial class Stm32OfficialWindow : Window
                 if(project.ValidationSource!="Native"||project.VerifiedIoc!=run.Project!.VerifiedIoc||
                     project.Actions.Count>0)dirty=true;
                 project=run.Project!;
-                RefreshWorkspace();
+                refreshNeeded=true;
                 SetStatus(project.ValidationSource=="NativeReadOnly"?"当前安全/多上下文工程保留只读，未声称配置已校验。":"本地已校验设备、引脚及已实现的规则；未知功能保持明确受限。");
                 return true;
             }
@@ -453,7 +456,7 @@ internal sealed partial class Stm32OfficialWindow : Window
         }
         catch (OperationCanceledException) { SetStatus("校验已取消。"); return false; }
         catch (Exception ex) { await MessageAsync("校验异常", ex.Message); return false; }
-        finally { operation = null; SetBusy(false); }
+        finally { operation = null; SetBusy(false); if(refreshNeeded)RefreshWorkspace(); }
     }
 
     private async Task GenerateAsync()

@@ -12,6 +12,8 @@ namespace ESP32CubeMX.Core;
 public static class Stm32NativeAuxiliary
 {
     public sealed record DmaField(string Name,string Label,string Value,IReadOnlyList<Stm32OfficialChoice> Choices,string DisplayValue="");
+    public sealed record NvicRow(string Id,string Label,bool Recorded,bool Enabled,bool CanToggle,bool CanEditPriority,string Pre,string Sub,string Reason);
+    public sealed record NvicView(string Group,IReadOnlyList<Stm32OfficialChoice> Groups,int? PreMaximum,int? SubMaximum,IReadOnlyList<NvicRow> Items,string Note);
     public sealed record DmaView(bool Allocated,string Lane,bool CanAdd,bool CanDelete,IReadOnlyList<string> Lanes,IReadOnlyList<DmaField> Fields,string Note);
     private static readonly ConditionalWeakTable<Stm32OfficialIpProfile,XElement> Xml = new();
     private static XElement Schema(Stm32OfficialIpProfile p)=>Xml.GetValue(p,profile=>{
@@ -96,7 +98,7 @@ public static class Stm32NativeAuxiliary
     private static HashSet<string> Ips(Dictionary<string,string> v)=>Enumerable.Range(0,Count(v,"Mcu.IPNb")).Select(i=>v.GetValueOrDefault("Mcu.IP"+i,"")).ToHashSet(StringComparer.Ordinal);
     private static IEnumerable<(string Pin,string Signal,string Mode)> Pins(Dictionary<string,string> v)
     {
-        for(var i=0;i<Count(v,"Mcu.PinsNb");i++){
+        int count=Count(v,"Mcu.PinsNb");for(var i=0;i<count;i++){
             if(!v.TryGetValue("Mcu.Pin"+i,out var pin))continue;
             // IOC pin keys escape labels internally e.g. PH0-OSC_IN (PH0); use database's IOC codec.
             if(!v.TryGetValue(pin+".Signal",out var s))continue;
@@ -110,37 +112,104 @@ public static class Stm32NativeAuxiliary
     {
         var t=raw.Split(':');if(t.Length is not(8 or 9)||!bool.TryParse(t[0],out _)||!int.TryParse(t[1],out _)||!int.TryParse(t[2],out _)||t.Skip(3).Any(s=>!bool.TryParse(s,out _)))throw Fail("未知的 NVIC 向量格式，保留原值。");return t;
     }
-    private static bool InRange(Stm32OfficialIpProfile p,string name,string group,string value)
+    private static (int Min,int Max)? Range(Stm32OfficialIpProfile p,string name,string group)
     {
-        if(!int.TryParse(value,NumberStyles.None,CultureInfo.InvariantCulture,out var n))return false;
         var defs=p.Parameters.Where(d=>d.Name==name&&(d.Conditions.Count==0||d.Conditions.All(x=>x==group))).ToList();
-        return defs.Count==1&&int.TryParse(defs[0].Minimum,out var min)&&int.TryParse(defs[0].Maximum,out var max)&&n>=min&&n<=max;
+        return defs.Count==1&&int.TryParse(defs[0].Minimum,out var min)&&int.TryParse(defs[0].Maximum,out var max)?(min,max):null;
     }
-    private static string[] Irq(Stm32OfficialIpProfile p,string irq)=>p.Parameters.Where(x=>x.Name=="IRQn").SelectMany(x=>x.Choices).Where(c=>string.IsNullOrEmpty(c.Condition)).Select(c=>c.Value.Split(':')).FirstOrDefault(a=>a.Length>=4&&a[0]==irq)??throw Fail("器件未声明可用的中断号："+irq);
+    private static bool InRange(Stm32OfficialIpProfile p,string name,string group,string value)=>
+        int.TryParse(value,NumberStyles.None,CultureInfo.InvariantCulture,out var n)&&Range(p,name,group) is {} range&&n>=range.Min&&n<=range.Max;
+    private sealed record IrqIndex((Stm32OfficialChoice Choice,string[] Parts)[] Rows);
+    private static readonly ConditionalWeakTable<Stm32OfficialIpProfile,IrqIndex> IrqCache=new();
+    private static IEnumerable<(Stm32OfficialChoice Choice,string[] Parts)> Irqs(Stm32OfficialIpProfile p)=>
+        IrqCache.GetValue(p,profile=>new(profile.Parameters.Where(x=>x.Name=="IRQn").SelectMany(x=>x.Choices).Where(c=>string.IsNullOrEmpty(c.Condition))
+        .Select(c=>(Choice:c,Parts:c.Value.Split(':'))).Where(a=>a.Parts.Length>=4&&a.Parts[0].EndsWith("_IRQn",StringComparison.Ordinal)).DistinctBy(x=>x.Parts[0]).ToArray())).Rows;
+    private static string[] Irq(Stm32OfficialIpProfile p,string irq)=>Irqs(p).FirstOrDefault(a=>a.Parts[0]==irq).Parts??throw Fail("器件未声明可用的中断号："+irq);
+    private static bool IsDmaIrq(string[] irq)=>irq[1].Split(',').Any(x=>x is "DMA" or "DMAL0");
+    private static bool Rtos(HashSet<string> ips)=>ips.Any(i=>i.Contains("FREERTOS",StringComparison.OrdinalIgnoreCase));
+    private static string[] IrqOwners(string[] irq)=>irq[2].Split(',',StringSplitOptions.RemoveEmptyEntries);
+    private static bool HasOwner(Stm32OfficialDevice dev,HashSet<string> ips,HashSet<string> dmaLanes,string[] irq)=>
+        IsDmaIrq(irq)?dmaLanes.Contains(irq[0]):
+        IrqOwners(irq).Any(ip=>ips.Contains(ip)&&ip!="NVIC"&&!ip.StartsWith("CORTEX",StringComparison.Ordinal)&&dev.Peripherals.Any(d=>d.Instance==ip));
+    private static HashSet<string> DmaVectors(Dictionary<string,string> v)=>Requests(v).Select(r=>v.GetValueOrDefault(r.Prefix+"Instance","")+"_IRQn").ToHashSet();
+    private static IReadOnlyList<Stm32OfficialChoice> GroupChoices(Stm32OfficialIpProfile p,HashSet<string> ips)=>
+        p.Parameters.Where(d=>d.Name=="PriorityGroup"&&d.Conditions.All(c=>c==(Rtos(ips)?"S_FREERTOS":"!S_FREERTOS"))).SelectMany(d=>d.Choices).Where(c=>c.Condition.Length==0).ToArray();
+    private static bool CanCreateIrq(Stm32OfficialIpProfile p,Stm32OfficialDevice dev,Dictionary<string,string> v,HashSet<string> ips,string group,string[] irq)=>
+        InRange(p,"PreemptionPriority",group,"0")&&InRange(p,"SubPriority",group,"0")&&!Rtos(ips)&&
+        v.GetValueOrDefault("NVIC.HardFault_IRQn")=="true:0:0:false:false:true:false:false:false"&&irq[1]=="Y"&&
+        IrqOwners(irq) is {Length:1} owners&&PinModes(v,owners[0]).Any()&&KnownNewIrq(dev.Entry.Family,irq[0]);
+    private static string? GroupProblem(Stm32OfficialIpProfile p,Dictionary<string,string> v,string oldGroup,string target)
+    {
+        if(Range(p,"PreemptionPriority",target)==null||Range(p,"SubPriority",target)==null)return "优先级分组缺少具体位数定义。";
+        // The default SysTick is always lowest urgency. Preserve that encoded priority while
+        // keeping every user-set ordinary priority untouched. Never silently clamp user settings.
+        foreach(var item in v.Where(k=>k.Key.StartsWith("NVIC.",StringComparison.Ordinal)&&k.Key.EndsWith("_IRQn",StringComparison.Ordinal))){
+            var t=Tuple(item.Value);
+            if(IsDefaultSysTick(p,oldGroup,item.Key,t))continue;
+            if(!InRange(p,"PreemptionPriority",target,t[1])||!InRange(p,"SubPriority",target,t[2]))
+                return item.Key+" 的现有优先级与新分组不兼容。";
+        }
+        return null;
+    }
+    private static bool IsDefaultSysTick(Stm32OfficialIpProfile p,string oldGroup,string key,string[] t)=>
+        key=="NVIC.SysTick_IRQn"&&t.Length==9&&t[0]=="true"&&string.Join(':',t.Skip(3))=="false:false:true:false:true:false"&&
+        Range(p,"PreemptionPriority",oldGroup) is {} oldPre&&Range(p,"SubPriority",oldGroup) is {} oldSub&&
+        t[1]==oldPre.Max.ToString(CultureInfo.InvariantCulture)&&t[2]==oldSub.Max.ToString(CultureInfo.InvariantCulture);
+    public static NvicView DescribeNvic(Stm32OfficialDatabase db,Stm32OfficialDevice dev,IReadOnlyDictionary<string,string> input,string? instance=null)
+    {
+        var v=new Dictionary<string,string>(input,StringComparer.Ordinal);var rows=new List<NvicRow>();var group=v.GetValueOrDefault("NVIC.PriorityGroup","");int? pre=null,sub=null;var groups=new List<Stm32OfficialChoice>();
+        string note="";
+        try{
+            var p=Profile(db,dev,"NVIC");var ips=Ips(v);
+            HashSet<string> lanes;
+            try{lanes=DmaVectors(v);}catch(InvalidDataException ex){lanes=[];note=ex.Message;}
+            var pr=Range(p,"PreemptionPriority",group);var sr=Range(p,"SubPriority",group);
+            if(pr is {Min:0,Max:>=0 and <256})pre=pr.Value.Max;if(sr is {Min:0,Max:>=0 and <256})sub=sr.Value.Max;
+            foreach(var c in GroupChoices(p,ips)){
+                try{if(c.Value==group||GroupProblem(p,v,group,c.Value)==null)groups.Add(c);}
+                catch(InvalidDataException ex){note=ex.Message;}
+            }
+            foreach(var (choice,irq) in Irqs(p)){
+                bool recorded=v.TryGetValue("NVIC."+irq[0],out var actual);
+                if(instance is not null&&!IrqOwners(irq).Contains(instance))continue;
+                bool owned=HasOwner(dev,ips,lanes,irq);bool enabled=false,valid=false;
+                string pp="",sp="",reason=owned?"":"此中断所属外设尚未启用或不允许改动。";
+                if(recorded){
+                    try{var t=Tuple(actual!);enabled=t[0]=="true";pp=t[1];sp=t[2];valid=true;}
+                    catch(InvalidDataException ex){reason=ex.Message;}
+                }else valid=owned&&CanCreateIrq(p,dev,v,ips,group,irq);
+                if(!valid&&owned&&reason.Length==0)reason="当前版本的中断附加标志尚未核验。";
+                bool forced=IsDmaIrq(irq)&&v.GetValueOrDefault("NVIC.ForceEnableDMAVector")=="true"&&enabled;
+                if(forced)reason="已分配 DMA 路由强制启用中断。";
+                rows.Add(new(irq[0],choice.Label,recorded,enabled,owned&&valid&&!forced,owned&&recorded&&valid&&enabled&&pre.HasValue&&sub.HasValue,pp,sp,reason));
+            }
+        }catch(Exception ex)when(ex is InvalidDataException or IOException or XmlException or UnauthorizedAccessException){note=ex.Message;}
+        return new(group,groups,pre,sub,rows,note);
+    }
     private static void Nvic(Stm32OfficialDatabase db,Stm32OfficialDevice dev,Dictionary<string,string> v,Stm32OfficialAction a)
     {
         var p=Profile(db,dev,"NVIC");var ips=Ips(v);string group=v.GetValueOrDefault("NVIC.PriorityGroup","");
         if(a.Kind==K.NvicPriorityGroup){
-            var rtos=ips.Any(i=>i.Contains("FREERTOS",StringComparison.OrdinalIgnoreCase));
-            if(!p.Parameters.Where(d=>d.Name=="PriorityGroup"&&d.Conditions.All(c=>c==(rtos?"S_FREERTOS":"!S_FREERTOS"))).SelectMany(d=>d.Choices).Any(c=>c.Value==a.Target&&string.IsNullOrEmpty(c.Condition)))throw Fail("当前芯片或 RTOS 不支持所选优先级分组。");
-            foreach(var item in v.Where(k=>k.Key.StartsWith("NVIC.",StringComparison.Ordinal)&&k.Key.EndsWith("_IRQn",StringComparison.Ordinal))){
-                var t=Tuple(item.Value);if(!InRange(p,"PreemptionPriority",a.Target,t[1])||!InRange(p,"SubPriority",a.Target,t[2]))throw Fail(item.Key+" 的现有优先级与新分组不兼容。");}
+            if(!GroupChoices(p,ips).Any(c=>c.Value==a.Target))throw Fail("当前芯片或 RTOS 不支持所选优先级分组。");
+            if(GroupProblem(p,v,group,a.Target) is {} issue)throw Fail(issue);
+            const string sys="NVIC.SysTick_IRQn";
+            if(v.TryGetValue(sys,out var prev)&&IsDefaultSysTick(p,group,sys,Tuple(prev))){
+                var pre=Range(p,"PreemptionPriority",a.Target)??throw Fail("分组缺少抢占位数。");
+                var sub=Range(p,"SubPriority",a.Target)??throw Fail("分组缺少子优先级位数。");
+                var row=Tuple(prev);row[1]=pre.Max.ToString(CultureInfo.InvariantCulture);row[2]=sub.Max.ToString(CultureInfo.InvariantCulture);v[sys]=string.Join(':',row);
+            }
             v["NVIC.PriorityGroup"]=a.Target;return;
         }
-        var irq=Irq(p,a.Target);var owners=irq[2].Split(',',StringSplitOptions.RemoveEmptyEntries);bool dma=irq[1].Split(',').Any(x=>x is "DMA" or "DMAL0");
-        bool owned=dma? Requests(v).Any(r=>v.GetValueOrDefault(r.Prefix+"Instance","")+"_IRQn"==a.Target):
-            owners.Any(ip=>ips.Contains(ip)&&ip!="NVIC"&&!ip.StartsWith("CORTEX",StringComparison.Ordinal)&&dev.Peripherals.Any(d=>d.Instance==ip));
-        if(!owned)throw Fail("该中断不属于当前已启用的外设或 DMA 路由。");
+        var irq=Irq(p,a.Target);bool dma=IsDmaIrq(irq);
+        if(!HasOwner(dev,ips,dma?DmaVectors(v):[],irq))throw Fail("该中断不属于当前已启用的外设或 DMA 路由。");
         var key="NVIC."+a.Target;
         if(a.Kind is K.NvicHandler or K.NvicFreeRtos)throw Fail("此 IOC 版本的附加 IRQ 标志未独立验证，不能覆写。");
         if(a.Kind==K.NvicDisable&&dma&&v.GetValueOrDefault("NVIC.ForceEnableDMAVector")=="true")throw Fail("该 DMA 路由强制启用中断。");
         if(!v.TryGetValue(key,out var raw)){
             if(a.Kind==K.NvicDisable)return;
-            if(a.Kind!=K.NvicEnable||group!="NVIC_PRIORITYGROUP_4"||ips.Any(i=>i.Contains("FREERTOS",StringComparison.OrdinalIgnoreCase))||
-               v.GetValueOrDefault("NVIC.HardFault_IRQn")!="true:0:0:false:false:true:false:false:false"||irq[1]!="Y"||owners.Length!=1||
-               !PinModes(v,owners[0]).Any()||!KnownNewIrq(dev.Entry.Family,a.Target))
+            if(a.Kind!=K.NvicEnable||!CanCreateIrq(p,dev,v,ips,group,irq))
                 throw Fail("尚未验证该模式下新建 IRQ 的附加标志，保留现有设置。");
-            raw="true:0:0:false:false:true:true:true:true"; // HAL RTC/RTOS/TrustZone and shared vectors are NOT inferred from this pattern.
+            raw="true:0:0:false:false:true:true:true:true";
         }
         var tuple=Tuple(raw);
         if(a.Kind is K.NvicEnable or K.NvicDisable)tuple[0]=a.Kind==K.NvicEnable?"true":"false";
@@ -182,6 +251,13 @@ public static class Stm32NativeAuxiliary
         if(specific.Count>0)return specific;
         return defs.Any(x=>x.Match==null)?[]:defs.Where(x=>x.Match==true).Select(x=>x.P).ToList();
     }
+    private sealed record DeviceSignals(Dictionary<string,HashSet<string>> Pins);
+    private static readonly ConditionalWeakTable<Stm32OfficialDevice,DeviceSignals> PhysicalSignalCache=new();
+    private static Dictionary<string,HashSet<string>> PhysicalSignals(Stm32OfficialDevice dev)=>PhysicalSignalCache.GetValue(dev,d=>new(d.Pins.GroupBy(p=>p.Name,StringComparer.Ordinal).ToDictionary(g=>g.Key,g=>g.SelectMany(p=>p.Signals).Select(sig=>sig.Name).ToHashSet(StringComparer.Ordinal),StringComparer.Ordinal))).Pins;
+    private sealed record ModeIndex(ILookup<string,XElement> Modes);
+    private static readonly ConditionalWeakTable<XElement,ModeIndex> ModeCache=new();
+    private static IEnumerable<XElement> Modes(XElement root,string name)=>ModeCache.GetValue(root,r=>new(r.Descendants().Where(e=>e.Name.LocalName=="Mode").ToLookup(e=>A(e,"Name"),StringComparer.Ordinal))).Modes[name];
+
     // Build positive evidence from active pins/modes and the exact IP's semaphore declarations.
     // Unsupported symbols remain unknown, not false; we never activate a mode from a mere name.
     private static HashSet<string> RequestFlags(Stm32OfficialDatabase db,Stm32OfficialDevice dev,Dictionary<string,string> v,string owner,string req)
@@ -189,7 +265,7 @@ public static class Stm32NativeAuxiliary
         var flags=new HashSet<string>(StringComparer.Ordinal);var p=Profile(db,dev,owner);
         var r=Regex.Match(req,@"^((?:USART|UART|LPUART|I2C|SPI)\d+)_(RX|TX)$");
         if(!r.Success||r.Groups[1].Value!=owner)throw Fail("此 DMA 请求的功能模式规则尚未独立核验。");
-        var pins=Pins(v).Where(x=>x.Signal.StartsWith(owner+"_",StringComparison.Ordinal)&&dev.Pins.Any(pin=>pin.Name==x.Pin&&pin.Signals.Any(sig=>sig.Name==x.Signal))).ToArray();
+        var physical=PhysicalSignals(dev);var pins=Pins(v).Where(x=>x.Signal.StartsWith(owner+"_",StringComparison.Ordinal)&&physical.TryGetValue(x.Pin,out var known)&&known.Contains(x.Signal)).ToArray();
         bool serial=owner.StartsWith("USART")||owner.StartsWith("UART")||owner.StartsWith("LPUART");
         var modes=pins.Select(q=>q.Mode).Where(m=>m.Length>0).Distinct().ToArray();
         if(modes.Length!=1)throw Fail("DMA 需要一个明确且完整的外设工作模式。");
@@ -202,7 +278,7 @@ public static class Stm32NativeAuxiliary
             }
             return Eval(dev,expr);
         }
-        var mode=Schema(p).Descendants().Where(e=>e.Name.LocalName=="Mode"&&A(e,"Name")==chosen&&!e.Descendants().Any(q=>q.Name.LocalName=="Mode")).ToList();
+        var mode=Modes(Schema(p),chosen).Where(e=>!e.Descendants().Any(q=>q.Name.LocalName=="Mode")).ToList();
         if(mode.Count!=1||mode[0].AncestorsAndSelf().Any(e=>A(e,"RemoveCondition").Length>0&&ModeCondition(A(e,"RemoveCondition"))!=false||Children(e,"Condition").Any(c=>ModeCondition(A(c,"Expression"))!=true)))throw Fail("当前模式或其器件条件未确认。");
         var seen=pins.Select(q=>q.Signal[(owner.Length+1)..]).ToHashSet(StringComparer.Ordinal);
         bool? HasSignals(XElement n)
@@ -241,7 +317,7 @@ public static class Stm32NativeAuxiliary
     {
         var definitions=Applicable(dev,p,"Instance");if(definitions.Count!=1)throw Fail("此 DMA 通道数量与芯片 Die 条件无法匹配。");
         var options=definitions[0].Choices.Where(c=>Eval(dev,c.Condition,flags)==true).Select(c=>c.Value).ToArray();
-        foreach(var leaf in root.Descendants().Where(e=>e.Name.LocalName=="Mode"&&A(e,"Name")==req)){
+        foreach(var leaf in Modes(root,req)){
             var chain=leaf.Ancestors().Where(e=>e.Name.LocalName=="Mode").ToArray();
             if(chain.Length==0||leaf.AncestorsAndSelf().Any(e=>Children(e,"Condition").Any(c=>Eval(dev,A(c,"Expression"),flags)!=true)||A(e,"RemoveCondition").Length>0&&Eval(dev,A(e,"RemoveCondition"),flags)!=false))continue;
             // An unrestricted ADC/timer leaf alone is not sufficient; request family validated before this routine.
@@ -268,6 +344,22 @@ public static class Stm32NativeAuxiliary
         var allowed=Options(def,name);
         return defs[0].Choices.Where(c=>c.Condition.Length==0&&(allowed.Length==0||allowed.Contains(c.Value))).ToArray();
     }
+    private static void CheckNoDmaDependencies(Dictionary<string,string> v,List<Req> requests)
+    {
+        // Until DMAMUX graph-level dependency tracking is implemented, preserve imported advanced
+        // request-generator/event/sync routes as a unit. Another request may consume a lane event.
+        foreach(var req in requests)
+            if(v.GetValueOrDefault(req.Prefix+"SyncEnable","DISABLE")!="DISABLE"||v.GetValueOrDefault(req.Prefix+"SignalID","NONE")!="NONE"||
+               v.GetValueOrDefault(req.Prefix+"EventEnable","DISABLE")!="DISABLE"||v.GetValueOrDefault(req.Prefix+"RequestGeneratorInstance","None")!="None")
+                throw Fail("工程含未支持的 DMAMUX 同步/事件依赖，先保留现有路由。");
+    }
+    private static List<string> ResolveDmaRoutes(Stm32OfficialDatabase db,Stm32OfficialDevice dev,Stm32OfficialIpProfile p,Dictionary<string,string> v,string target,string owner)
+    {
+        if(dev.Entry.Family is not("STM32F1" or "STM32F4" or "STM32G4" or "STM32H7"))throw Fail("此系列的路由持久化格式尚未核验。");
+        var routes=Lanes(dev,p,Schema(p),target,RequestFlags(db,dev,v,owner,target)).Distinct().ToList();
+        if(routes.Count==0)throw Fail("该器件/工作模式没有可验证的 DMA 通道。");
+        return routes;
+    }
     // Projection uses the same request, owner and field constraints as TryApply.
     // Only evaluate the selected schema row; no JVM, hardware, IO updates or speculative engine task.
     public static DmaView DescribeDma(Stm32OfficialDatabase db,Stm32OfficialDevice device,IReadOnlyDictionary<string,string> input,string target)
@@ -291,15 +383,18 @@ public static class Stm32NativeAuxiliary
                 for(int i=0;i<fields.Count;i++){
                     var row=fields[i];var parameter=p.Parameters.FirstOrDefault(d=>d.Name==row.Name);
                     var choices=DmaChoices(p,def,row.Name);
-                    if(row.Value.Length==0||!choices.Any(c=>c.Value==row.Value)||Can(new(K.DmaParameter,target,row.Name,row.Value,lane)) is not null)choices=[];
+                    if(row.Value.Length==0||!choices.Any(c=>c.Value==row.Value))choices=[];
                     var labels=p.Parameters.Where(d=>d.Name==row.Name).SelectMany(d=>d.Choices).Where(c=>c.Value==row.Value&&c.Label.Length>0).Select(c=>c.Label).Distinct().ToArray();
                     fields[i]=row with{Label=string.IsNullOrWhiteSpace(parameter?.Label)?row.Name:parameter.Label,Choices=choices,DisplayValue=labels.Length==1?labels[0]:row.Value};
                 }
                 if(lane.Length>0)lanes.Add(lane);
-                var issue=Can(new(K.DmaDelete,target));canDelete=issue is null;if(issue is not null)notes.Add(issue);
                 try{
-                    foreach(var next in Lanes(device,p,Schema(p),target,RequestFlags(db,device,v,owner,target)).Distinct()){
-                        if(next!=lane&&Can(new(K.DmaFlow,target,next)) is null)lanes.Add(next);
+                    var resolved=ResolveDmaRoutes(db,device,p,v,target,owner);
+                    if(!resolved.Contains(lane))throw Fail("已有 DMA 通道不符合当前模式约束。");
+                    CheckNoDmaDependencies(v,list);CheckAutoIrqRemoval(db,device,v,lane);canDelete=true;
+                    var occupied=list.Where(r=>r!=req).Select(r=>v[r.Prefix+"Instance"]).ToHashSet();
+                    foreach(var next in resolved.Where(x=>x!=lane&&!occupied.Contains(x))){
+                        try{_ = CheckAutoIrqApplication(db,device,v,next);lanes.Add(next);}catch(InvalidDataException){}
                     }
                 }catch(InvalidDataException ex){notes.Add(ex.Message);}
             }
@@ -321,16 +416,13 @@ public static class Stm32NativeAuxiliary
             if(!DmaChoices(p,definition,a.Name).Any(c=>c.Value==a.Value))throw Fail("该芯片/请求不允许该 DMA 参数值。");
             v[req.Prefix+a.Name]=a.Value;return;
         }
-        if(dev.Entry.Family is not("STM32F1" or "STM32F4" or "STM32G4" or "STM32H7"))throw Fail("此系列的路由持久化格式尚未核验。");
-        var flags=RequestFlags(db,dev,v,owner,a.Target);
-        var lanes=Lanes(dev,p,root,a.Target,flags).Distinct().ToList();
-        if(lanes.Count==0)throw Fail("该器件/工作模式没有可验证的 DMA 通道。");
+        var lanes=ResolveDmaRoutes(db,dev,p,v,a.Target,owner);
         var old=req==null?"":v[req.Prefix+"Instance"];if(old.Length!=0&&!lanes.Contains(old))throw Fail("已有 DMA 通道不符合当前模式约束。");
         var used=list.Where(r=>r!=req).Select(r=>v[r.Prefix+"Instance"]).ToHashSet();
         var lane=a.Kind==K.DmaFlow?a.Name:lanes.FirstOrDefault(l=>!used.Contains(l))??"";
         if(a.Kind==K.DmaDelete){
             if(req is null)throw Fail("DMA 请求不存在。");
-            RemoveAutoIrq(db,dev,v,old);
+            CheckNoDmaDependencies(v,list);RemoveAutoIrq(db,dev,v,old);
             foreach(var q in list.Skip(req.Index)){
                 var pairs=v.Where(k=>k.Key.StartsWith(q.Prefix,StringComparison.Ordinal)).ToArray();
                 foreach(var kv in pairs)v.Remove(kv.Key);
@@ -344,7 +436,7 @@ public static class Stm32NativeAuxiliary
         if(!lanes.Contains(lane)||used.Contains(lane))throw Fail("DMA 通道无效或已被占用。");
         if(a.Kind==K.DmaFlow){
             if(req is null)throw Fail("请先添加请求。");if(old==lane)return;
-            if(v.GetValueOrDefault(req.Prefix+"SyncEnable","DISABLE")!="DISABLE"||v.GetValueOrDefault(req.Prefix+"SignalID","NONE")!="NONE"||v.GetValueOrDefault(req.Prefix+"EventEnable","DISABLE")!="DISABLE")throw Fail("此通道涉及独立 DMAMUX 同步/事件，不能自动换流。");
+            CheckNoDmaDependencies(v,list);
             RemoveAutoIrq(db,dev,v,old);ApplyAutoIrq(db,dev,v,lane);v[req.Prefix+"Instance"]=lane;return;
         }
 
@@ -381,22 +473,33 @@ public static class Stm32NativeAuxiliary
     private static string? DefaultDmaIrq(Stm32OfficialDatabase db,Stm32OfficialDevice dev,Dictionary<string,string> v,string lane)
     {
         if(v.GetValueOrDefault("NVIC.ForceEnableDMAVector")=="false")return null;
-        if(v.GetValueOrDefault("NVIC.ForceEnableDMAVector")!="true"||v.GetValueOrDefault("NVIC.PriorityGroup")!="NVIC_PRIORITYGROUP_4"||Ips(v).Any(x=>x.Contains("FREERTOS",StringComparison.OrdinalIgnoreCase)))throw Fail("无法识别当前 DMA 中断策略，未自动写入。");
-        var p=Profile(db,dev,"NVIC");var irq=Irq(p,lane+"_IRQn");if(!irq[1].Split(',').Any(x=>x is "DMA" or "DMAL0")||irq[2]!="DMA")throw Fail("缺少当前 DMA 流的独立中断映射。");
+        var p=Profile(db,dev,"NVIC");var group=v.GetValueOrDefault("NVIC.PriorityGroup","");
+        if(v.GetValueOrDefault("NVIC.ForceEnableDMAVector")!="true"||!InRange(p,"PreemptionPriority",group,"0")||!InRange(p,"SubPriority",group,"0")||Rtos(Ips(v)))throw Fail("无法识别当前 DMA 中断策略，未自动写入。");
+        var irq=Irq(p,lane+"_IRQn");if(!irq[1].Split(',').Any(x=>x is "DMA" or "DMAL0")||irq[2]!="DMA")throw Fail("缺少当前 DMA 流的独立中断映射。");
         var baseKey=v.GetValueOrDefault("NVIC.HardFault_IRQn");
         var length=baseKey is null?0:Tuple(baseKey).Length;
         if(dev.Entry.Family=="STM32F1"&&length==8)return "true:0:0:false:false:true:false:true";
         if(dev.Entry.Family is "STM32F1" or "STM32F4" or "STM32G4" or "STM32H7"&&baseKey=="true:0:0:false:false:true:false:false:false")return "true:0:0:false:false:true:false:true:true";
         throw Fail("该芯片的 DMA 中断记录格式尚未核验。");
     }
+    private static string? CheckAutoIrqApplication(Stm32OfficialDatabase db,Stm32OfficialDevice dev,Dictionary<string,string> v,string lane)
+    {
+        var s=DefaultDmaIrq(db,dev,v,lane);if(s is null){
+            if(v.ContainsKey("NVIC."+lane+"_IRQn"))throw Fail("所选通道已有独立 IRQ 设置，不能继承。");
+            return null;
+        }
+        if(v.TryGetValue("NVIC."+lane+"_IRQn",out var old)&&old!=s)throw Fail("所选通道已有自定义中断设置，不能覆盖。");return s;
+    }
     private static void ApplyAutoIrq(Stm32OfficialDatabase db,Stm32OfficialDevice dev,Dictionary<string,string> v,string lane)
     {
-        var s=DefaultDmaIrq(db,dev,v,lane);if(s is null)return;var key="NVIC."+lane+"_IRQn";
-        if(v.TryGetValue(key,out var old)&&old!=s)throw Fail("所选通道已有自定义中断设置，不能覆盖。");v[key]=s;
+        var s=CheckAutoIrqApplication(db,dev,v,lane);if(s is not null)v["NVIC."+lane+"_IRQn"]=s;
+    }
+    private static void CheckAutoIrqRemoval(Stm32OfficialDatabase db,Stm32OfficialDevice dev,Dictionary<string,string> v,string lane)
+    {
+        if(v.TryGetValue("NVIC."+lane+"_IRQn",out var old)&&DefaultDmaIrq(db,dev,v,lane)!=old)throw Fail("原通道含自定义中断参数，请先处理，不能静默删除。");
     }
     private static void RemoveAutoIrq(Stm32OfficialDatabase db,Stm32OfficialDevice dev,Dictionary<string,string> v,string lane)
     {
-        var key="NVIC."+lane+"_IRQn";if(!v.TryGetValue(key,out var old))return;
-        if(DefaultDmaIrq(db,dev,v,lane)!=old)throw Fail("原通道含自定义中断参数，请先处理，不能静默删除。");v.Remove(key);
+        CheckAutoIrqRemoval(db,dev,v,lane);v.Remove("NVIC."+lane+"_IRQn");
     }
 }

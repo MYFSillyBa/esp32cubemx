@@ -37,6 +37,7 @@ internal static partial class Program
             var search=(TextBox)Find(w,"Stm32ResourceSearch")!;search.Text="FDCAN1";Pump();Click(w,Find(w,"Stm32Resource-FDCAN1")!);
             var cb=(ComboBox)Find(w,"Stm32PeripheralMode")!;
             var unassigned=Fields(w).OfType<Button>().Select(b=>(id:AutomationProperties.GetAutomationId(b),b.Background)).Where(k=>k.id?.StartsWith("stm32-pin-")==true).GroupBy(k=>k.id!["stm32-pin-".Length..]).ToDictionary(g=>g.Key,g=>g.First().Background is ISolidColorBrush brush?brush.Color.ToString():"");
+            var retainedViewport=Find(w,"stm32-pin-viewport");
             sw.Restart();cb.SelectedItem=cb.Items.OfType<string>().Single(s=>s=="FDCAN_Activate");Pump();
             Dictionary<string,string>? assigned=null;
             Wait(()=>{
@@ -46,6 +47,7 @@ internal static partial class Program
                 assigned=map;return true;
             },"actual FDCAN RX/TX IOC + both rendered pads highlighted",TimeSpan.FromSeconds(30));var assignedMs=sw.Elapsed.TotalMilliseconds;
             Check(assigned!=null,"mode selection committed both IOC signals and visible pin colors");
+            Check(ReferenceEquals(retainedViewport,Find(w,"stm32-pin-viewport")),"mode change keeps physical viewport/camera attached and redraws real pad colors");
             Shot(w,Path.Combine(output,"H723-native-user-FDCAN.png"));
             ClickButton(w,"时钟配置");
             Wait(()=>txt("D1CPREOutput")=="64"&&txt("AHBOutput")=="64","actual freshly created clock defaults");

@@ -259,62 +259,72 @@ internal sealed partial class Stm32OfficialWindow
         return panel;
     }
 
+    private readonly Dictionary<string,string> _nvicQuery=new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string,int> _nvicPage=new(StringComparer.OrdinalIgnoreCase);
     private Control BuildIpNvicTab(Stm32OfficialIp ip)
     {
         var panel=new StackPanel{Spacing=6};
         if(project==null||device==null)return panel;
-        var nvic=device.Peripherals.FirstOrDefault(x=>x.Name.Equals("NVIC",StringComparison.OrdinalIgnoreCase));
-        if(nvic==null){panel.Children.Add(Text("未找到本型号的 NVIC 描述。"));return panel;}
-        var profile=database.LoadProfile(nvic);
+        var captured=project;
         var ioc=Stm32IocDocument.Parse(string.IsNullOrWhiteSpace(project.VerifiedIoc)?project.InitialIoc:project.VerifiedIoc);
-        var global=ip.Name.Equals("NVIC",StringComparison.OrdinalIgnoreCase);
-        var options=profile.Parameters.SelectMany(p=>p.Choices).Select(c=>(C:c,S:c.Value.Split(':')))
-            .Where(x=>x.S.Length>=3&&x.S[0].EndsWith("_IRQn",StringComparison.OrdinalIgnoreCase)&&
-                (global||x.S[2].Split(',').Any(n=>n.Equals(ip.Instance,StringComparison.OrdinalIgnoreCase))))
-            .DistinctBy(x=>x.S[0],StringComparer.OrdinalIgnoreCase).ToList();
-        if(options.Count==0){panel.Children.Add(Text("本型号的 NVIC 配置未列出与此实例关联的中断。"));return panel;}
-        var prigroup=Stm32IocDocument.GetValue(ioc,nvic.Instance+".PriorityGroup")??profile.Parameters.FirstOrDefault(p=>p.Name=="PriorityGroup")?.DefaultValue;
-        int? Maximum(string key)
+        bool global=ip.Name=="NVIC";
+        var view=Stm32NativeAuxiliary.DescribeNvic(database,device,ioc,global?null:ip.Instance);
+        bool Commit(Stm32OfficialAction a)
         {
-            var defs=profile.Parameters.Where(p=>p.Name==key&&(p.Conditions.Count==0||
-                p.Conditions.All(c=>string.Equals(c,prigroup,StringComparison.OrdinalIgnoreCase)))).ToList();
-            return defs.Count>0&&defs.All(x=>x.Maximum==defs[0].Maximum)&&int.TryParse(defs[0].Maximum,out var m)&&m>=0&&m<256?m:null;
+            if(busy||!ReferenceEquals(captured,project)||TopLevel.GetTopLevel(panel)==null)return false;
+            if(panel.FindAncestorOfType<ScrollViewer>() is {} scroll)_restoreParameterScroll=(ip.Instance,scroll.Offset);
+            return AddActions([a]);
         }
-        var preMax=Maximum("PreemptionPriority");var subMax=Maximum("SubPriority");
-        var search=new TextBox{Watermark="筛选中断名或说明",IsVisible=options.Count>5};panel.Children.Add(search);
-        var rows=new StackPanel{Spacing=5};panel.Children.Add(rows);
+        if(global){
+            var groups=view.Groups.ToList();
+            if(view.Group.Length!=0&&!groups.Any(c=>c.Value==view.Group))groups.Insert(0,new(view.Group,view.Group+"（当前）",""));
+            var group=PinId(new ComboBox{ItemsSource=groups,SelectedItem=groups.FirstOrDefault(c=>c.Value==view.Group),PlaceholderText="分组未确认",IsEnabled=groups.Count>1,FontSize=12,HorizontalAlignment=HorizontalAlignment.Stretch,
+                ItemTemplate=new FuncDataTemplate<Stm32OfficialChoice>((c,_)=>new TextBlock{Text=c?.Label??c?.Value,TextWrapping=TextWrapping.Wrap,FontSize=12})},"Stm32NvicPriorityGroup");
+            bool rolling=false;group.SelectionChanged+=(_,_)=>{
+                if(rolling||group.SelectedItem is not Stm32OfficialChoice c||c.Value==view.Group)return;
+                if(!Commit(new(Stm32OfficialActionKind.NvicPriorityGroup,c.Value))){rolling=true;group.SelectedItem=groups.FirstOrDefault(x=>x.Value==view.Group);rolling=false;}
+            };
+            panel.Children.Add(SystemSection("优先级分组 / Priority group",group));
+            panel.Children.Add(new TextBlock{Text="仅列出能够保留已有优先级的分组；SysTick 默认最低优先级会随分组迁移。",FontSize=11,TextWrapping=TextWrapping.Wrap,Foreground=Ui.Muted});
+        }else panel.Children.Add(Text("优先级组："+(view.Group.Length==0?"未确认":view.Group)));
+        if(view.Note.Length>0)panel.Children.Add(Text(view.Note));
+        if(view.Items.Count==0){panel.Children.Add(Text("本型号的 NVIC 描述没有列出该实例的中断。"));return panel;}
+        var items=view.Items.OrderByDescending(x=>x.Recorded).ThenByDescending(x=>x.CanToggle).ThenBy(x=>x.Id).ToList();
+        var search=PinId(new TextBox{Watermark="筛选中断名或说明",Text=_nvicQuery.GetValueOrDefault(ip.Instance)??"",IsVisible=items.Count>5},"Stm32NvicSearch");panel.Children.Add(search);
+        var nav=new StackPanel{Orientation=Orientation.Horizontal,Spacing=6};int size=32,page=_nvicPage.GetValueOrDefault(ip.Instance);
+        var previous=new Button{Content="上一页"};var next=new Button{Content="下一页"};var counter=Text("");
+        nav.Children.Add(previous);nav.Children.Add(counter);nav.Children.Add(next);
+        var rows=new StackPanel{Spacing=5};panel.Children.Add(nav);panel.Children.Add(rows);
         void Show()
         {
-            rows.Children.Clear();string q=search.Text?.Trim()??"";
-            foreach(var opt in options.Where(x=>x.S[0].Contains(q,StringComparison.OrdinalIgnoreCase)||x.C.Label.Contains(q,StringComparison.OrdinalIgnoreCase)))
-            {
-                string irq=opt.S[0];var raw=Stm32IocDocument.GetValue(ioc,nvic.Instance+"."+irq)?.Replace("\\:",":").Split(':')??[];
-                bool active=raw.Length>0&&bool.TryParse(raw[0],out var a)&&a;
-                string pre=raw.Length>1?raw[1]:"",sub=raw.Length>2?raw[2]:"";
-                foreach(var edit in project.Actions.Where(a=>a.Target==irq))
-                {if(edit.Kind==Stm32OfficialActionKind.NvicEnable)active=true;if(edit.Kind==Stm32OfficialActionKind.NvicDisable)active=false;
-                 if(edit.Kind==Stm32OfficialActionKind.NvicPriority)pre=edit.Value;if(edit.Kind==Stm32OfficialActionKind.NvicSubpriority)sub=edit.Value;}
-                var toggle=PinId(new CheckBox{Content=string.IsNullOrWhiteSpace(opt.C.Label)?irq:opt.C.Label,IsChecked=active,FontSize=12,MinHeight=25},"Stm32Irq-"+irq);
-                ToolTip.SetTip(toggle,irq);toggle.Click+=(_,_)=>{if(!busy)AddActions([new(toggle.IsChecked==true?Stm32OfficialActionKind.NvicEnable:Stm32OfficialActionKind.NvicDisable,irq)]);};
-                var group=new StackPanel{Spacing=2};group.Children.Add(toggle);
-                if(active)
-                {
-                    foreach(var (key,limit,old,kind) in new[]{("抢占优先级",preMax,pre,Stm32OfficialActionKind.NvicPriority),("子优先级",subMax,sub,Stm32OfficialActionKind.NvicSubpriority)})
-                    {
+            rows.Children.Clear();string q=search.Text?.Trim()??"";_nvicQuery[ip.Instance]=q;
+            var visible=items.Where(x=>x.Id.Contains(q,StringComparison.OrdinalIgnoreCase)||x.Label.Contains(q,StringComparison.OrdinalIgnoreCase)).ToList();
+            int total=Math.Max(1,(visible.Count+size-1)/size);page=Math.Clamp(page,0,total-1);_nvicPage[ip.Instance]=page;
+            counter.Text=$"{page+1} / {total}";previous.IsEnabled=page>0;next.IsEnabled=page+1<total;nav.IsVisible=total>1;
+            foreach(var row in visible.Skip(page*size).Take(size)){
+                var text=string.IsNullOrWhiteSpace(row.Label)?row.Id:row.Label;
+                var toggle=PinId(new CheckBox{Content=new TextBlock{Text=text,TextWrapping=TextWrapping.Wrap},IsChecked=row.Enabled,IsEnabled=row.CanToggle,FontSize=12,MinHeight=25},"Stm32Irq-"+row.Id);
+                ToolTip.SetTip(toggle,row.Id+(row.Reason.Length>0?"\n"+row.Reason:""));
+                toggle.Click+=(_,_)=>{if(!Commit(new(toggle.IsChecked==true?Stm32OfficialActionKind.NvicEnable:Stm32OfficialActionKind.NvicDisable,row.Id)))toggle.IsChecked=row.Enabled;};
+                var cell=new StackPanel{Spacing=2};cell.Children.Add(toggle);
+                if(row.Enabled){
+                    foreach(var (caption,limit,old,kind) in new[]{("抢占优先级",view.PreMaximum,row.Pre,Stm32OfficialActionKind.NvicPriority),("子优先级",view.SubMaximum,row.Sub,Stm32OfficialActionKind.NvicSubpriority)}){
                         Control editor;
-                        if(limit is {} max)
-                        {
-                            var cb=ChoiceBox(Enumerable.Range(0,max+1).Select(i=>i.ToString(CultureInfo.InvariantCulture)),"选择",old);
-                            cb.SelectionChanged+=(_,_)=>{if(cb.SelectedItem is string v&&v!=old&&!busy)AddActions([new(kind,irq,"",v)]);};editor=cb;
-                        }else editor=Text(old.Length==0?"优先级组尚未确定":old+"（只读）");
-                        group.Children.Add(SettingsRow(key,editor));
+                        if(row.CanEditPriority&&limit is {} max&&max>0){
+                            var cb=PinId(ChoiceBox(Enumerable.Range(0,max+1).Select(i=>i.ToString(CultureInfo.InvariantCulture)),"选择",old),"Stm32Irq-"+row.Id+"-"+kind);
+                            bool restore=false;
+                            cb.SelectionChanged+=(_,_)=>{if(!restore&&cb.SelectedItem is string v&&v!=old&&!Commit(new(kind,row.Id,"",v))){restore=true;cb.SelectedItem=old;restore=false;}};
+                            editor=cb;
+                        }else editor=Text(old.Length==0?"未记录":old+"（只读）");
+                        cell.Children.Add(SettingsRow(caption,editor));
                     }
-                    group.Children.Add(SettingsRow("生成 IRQ 处理函数",Text("保留 IOC 设置（只读）")));
                 }
-                rows.Children.Add(group);
+                rows.Children.Add(cell);
             }
+            if(visible.Count==0)rows.Children.Add(Text("没有匹配的中断。"));
         }
-        search.TextChanged+=(_,_)=>Show();Show();return panel;
+        previous.Click+=(_,_)=>{page=Math.Max(0,page-1);Show();};next.Click+=(_,_)=>{page++;Show();};search.TextChanged+=(_,_)=>{page=0;Show();};Show();
+        return panel;
     }
 
     private Control BuildIpGpioTab(Stm32OfficialIp ip)

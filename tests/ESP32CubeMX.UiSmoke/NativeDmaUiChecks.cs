@@ -30,14 +30,25 @@ internal static partial class Program
             // Rebuilt tab and request choice survive the transaction.
             Check((Get("Stm32DmaRequest-USART1") as ComboBox)?.SelectedItem as string=="USART1_RX","active DMA request choice retained");
             Check(Get("Stm32DmaAdd").IsEffectivelyEnabled,"native schema confirms add button available");
+            var existingViewport=Get("stm32-pin-viewport");var existingResource=Get("Stm32Resource-USART1");var pinBefore=Fields(w).OfType<Button>().First(b=>Avalonia.Automation.AutomationProperties.GetAutomationId(b)?.StartsWith("stm32-pin-")==true);
             var sw=Stopwatch.StartNew();Click(w,Get("Stm32DmaAdd"));Wait(()=>Valid()&&Ioc().GetValueOrDefault("Dma.USART1_RX.0.Instance")=="DMA1_Stream0","add committed via UI");
             var addMs=sw.Elapsed.TotalMilliseconds;
+            Check(ReferenceEquals(existingViewport,Get("stm32-pin-viewport"))&&ReferenceEquals(existingResource,Get("Stm32Resource-USART1"))&&Fields(w).OfType<Button>().Any(b=>ReferenceEquals(b,pinBefore)),"DMA add with unchanged pinout keeps resource and physical drawing controls");
             Check(Get("Stm32DmaField-USART1_RX-Mode") is ComboBox&&Get("Stm32DmaField-USART1_RX-Direction") is TextBlock,"actual editable enum and derived readonly settings distinguished");
             Shot(w,Path.Combine(output,"H723-native-DMA.png"));
             var routes=(ComboBox)Get("Stm32DmaLane-USART1_RX");Check(routes.Items.OfType<string>().Contains("DMA2_Stream5")&&routes.IsEnabled,"lane picker comes from checked device route mapping");
             sw.Restart();routes.SelectedItem="DMA2_Stream5";Pump();Wait(()=>Ioc().GetValueOrDefault("Dma.USART1_RX.0.Instance")=="DMA2_Stream5"&&Valid(),"native flow change");var moveMs=sw.Elapsed.TotalMilliseconds;
             Check(Ioc().ContainsKey("NVIC.DMA2_Stream5_IRQn")&&!Ioc().ContainsKey("NVIC.DMA1_Stream0_IRQn"),"selecting native lane updates correct IRQ");
             var priority=(ComboBox)Get("Stm32DmaField-USART1_RX-Priority");sw.Restart();priority.SelectedItem=priority.Items.OfType<Stm32OfficialChoice>().Single(c=>c.Value=="DMA_PRIORITY_HIGH");Pump();Wait(()=>Ioc().GetValueOrDefault("Dma.USART1_RX.0.Priority")=="DMA_PRIORITY_HIGH","typed priority selection");var editMs=sw.Elapsed.TotalMilliseconds;
+            Check(ReferenceEquals(existingViewport,Get("stm32-pin-viewport"))&&ReferenceEquals(existingResource,Get("Stm32Resource-USART1")),"DMA flow and priority settings reuse the existing physical and navigation controls");
+            long allocated=GC.GetTotalAllocatedBytes();sw.Restart();
+            for(int i=0;i<12;i++){
+                var edit=(ComboBox)Get("Stm32DmaField-USART1_RX-Priority");string token=i%2==0?"DMA_PRIORITY_LOW":"DMA_PRIORITY_HIGH";
+                edit.SelectedItem=edit.Items.OfType<Stm32OfficialChoice>().Single(c=>c.Value==token);Pump();
+                if(Ioc()["Dma.USART1_RX.0.Priority"]!=token)throw new InvalidDataException("Repeated edit failed "+i);
+            }
+            Check(ReferenceEquals(existingViewport,Get("stm32-pin-viewport"))&&Fields(w).OfType<Button>().Any(b=>ReferenceEquals(b,pinBefore)),"12 repeated native parameter edits retain a single drawing (no package control churn)");
+            Console.WriteLine($"H723 12 sequential DMA edits {sw.Elapsed.TotalMilliseconds:F1}ms {(GC.GetTotalAllocatedBytes()-allocated)/1024.0:F0} KiB cumulative managed allocated bytes (not resident memory).");
             Req("USART1_TX");Click(w,Get("Stm32DmaAdd"));Wait(()=>Ioc().GetValueOrDefault("Dma.USART1_TX.1.Instance")=="DMA1_Stream0","TX route excludes assigned RX");
             Req("USART1_RX");Check(!((ComboBox)Get("Stm32DmaLane-USART1_RX")).Items.OfType<string>().Contains("DMA1_Stream0"),"occupied TX stream hidden from RX menu");
             Click(w,Get("Stm32DmaRemove"));Wait(()=>Ioc().GetValueOrDefault("Dma.USART1_TX.0.Instance")=="DMA1_Stream0"&&Ioc().GetValueOrDefault("Dma.RequestsNb")=="1","remove compacts index");

@@ -45,6 +45,13 @@ internal static partial class Program
                 }
                 var view=Stm32NativeAuxiliary.DescribeDma(db,d,Stm32IocDocument.Parse(p.VerifiedIoc),ip+"_RX");
                 Check(view.Allocated&&view.Fields.Any(f=>f.Name=="Priority"&&f.Value=="DMA_PRIORITY_HIGH"&&f.Choices.Count>1)&&!view.Lanes.Contains(tx),model+" typed view uses the same conflict-safe route and field constraints");
+                if(ip=="USART1"&&(model.Contains("G474")||model.Contains("H723"))){
+                    var uncertain=new Dictionary<string,string>(Stm32IocDocument.Parse(p.VerifiedIoc));
+                    uncertain["Dma.USART1_TX.1.EventEnable"]="ENABLE";
+                    var original=new Dictionary<string,string>(uncertain);
+                    Check(Stm32NativeAuxiliary.TryApply(db,d,uncertain,new(K.DmaDelete,"USART1_RX"),out var msg)&&msg!=null&&uncertain.Count==original.Count&&original.All(k=>uncertain.GetValueOrDefault(k.Key)==k.Value),"existing DMAMUX event dependency blocks deleting an otherwise routable lane");
+                    Check(!Stm32NativeAuxiliary.DescribeDma(db,d,uncertain,"USART1_RX").CanDelete,"same dependency prevents unsafe Delete UI");
+                }
                 Edit(ref p,new(K.DmaFlow,ip+"_RX",tx),false);
                 Edit(ref p,new(K.DmaDelete,ip+"_RX"));
                 v=Stm32IocDocument.Parse(p.VerifiedIoc);Check(v["Dma.Request0"]==ip+"_TX"&&v["Dma."+ip+"_TX.0.Instance"]==tx&&!v.ContainsKey("NVIC."+rx+"_IRQn"),"delete compacts real IOC without losing other TX path");

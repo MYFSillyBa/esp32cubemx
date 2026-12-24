@@ -490,7 +490,7 @@ internal sealed partial class Stm32OfficialWindow : Window
                 if(notify)await MessageAsync("生成失败",BuildErrorText(run.Errors,run.Log));
                 SetStatus("生成失败："+string.Join("；",run.Errors));return false;
             }
-            generatedDirectory=FindGeneratedProjectDirectory(run.GeneratedDirectory)??run.GeneratedDirectory;
+            generatedDirectory=run.GeneratedDirectory;
             if(ReferenceEquals(project,source)&&Stm32OfficialProjectStore.Fingerprint(source)==fingerprint)
             {
                 var accepted=confirmed.Project!;
@@ -509,24 +509,6 @@ internal sealed partial class Stm32OfficialWindow : Window
         catch(OperationCanceledException){SetStatus("生成已取消。");return false;}
         catch(Exception ex){SetStatus("生成失败："+ex.Message);if(notify)await MessageAsync("生成异常",ex.Message);return false;}
         finally{operation=null;SetBusy(false);}
-    }
-
-    private static string? FindGeneratedProjectDirectory(string root)
-    {
-        if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root)) return null;
-        try
-        {
-            var names = new[] { "CMakeLists.txt", "*.uvprojx", "*.ewp", "Makefile", ".project" };
-            var candidates = names.SelectMany(pattern => Directory.EnumerateFiles(root, pattern, SearchOption.AllDirectories))
-                .Where(path => !Path.GetRelativePath(root, path).StartsWith("Drivers" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-                .OrderBy(path => path.Length)
-                .ToArray();
-            return candidates.Length == 0 ? root : Path.GetDirectoryName(candidates[0]) ?? root;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return root;
-        }
     }
 
     private async Task ExportIocAsync()

@@ -284,13 +284,7 @@ internal sealed partial class Stm32OfficialWindow
                         }else editor=Text(old.Length==0?"优先级组尚未确定":old+"（只读）");
                         group.Children.Add(SettingsRow(key,editor));
                     }
-                    // Generated-handler state is not reliably encoded in every IOC layout. Do not assume it;
-                    // explicit on/off choices below enqueue a boolean, not a C function name.
-                    var prior=project.Actions.LastOrDefault(e=>e.Target==irq&&e.Kind==Stm32OfficialActionKind.NvicHandler)?.Value;
-                    var generation=ChoiceBox(["启用","禁用"],"不更改",prior=="true"?"启用":prior=="false"?"禁用":null);
-                    generation.SelectionChanged+=(_,_)=>{if(!busy&&generation.SelectedItem is string mode)
-                        AddActions([new(Stm32OfficialActionKind.NvicHandler,irq,"",mode=="启用"?"true":"false")]);};
-                    group.Children.Add(SettingsRow("生成 IRQ 处理函数",generation));
+                    group.Children.Add(SettingsRow("生成 IRQ 处理函数",Text("保留 IOC 设置（只读）")));
                 }
                 rows.Children.Add(group);
             }

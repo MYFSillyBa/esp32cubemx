@@ -41,6 +41,7 @@ internal static partial class Program
             Directory.CreateDirectory(output);
             Console.WriteLine("OUTPUT: "+output);
             var db = Stm32OfficialDatabase.Open(install);
+            if(args.Contains("--native-aux")){CheckNativeAux(db);Console.WriteLine($"{checks} native auxiliary checks passed.");return 0;}
             UiSmokeApp.Start();
             if(args.Contains("--peripheral-sheet")) { CheckPeripheralSheet(db,output);Console.WriteLine($"{checks} peripheral configuration UI checks passed.");return 0; }
             if(args.Contains("--native-clock-ui")){ CheckNativeClockUi(db,output);Console.WriteLine($"{checks} native clock UI checks passed.");return 0; }

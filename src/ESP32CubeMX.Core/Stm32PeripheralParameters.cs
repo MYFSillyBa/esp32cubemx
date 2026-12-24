@@ -14,8 +14,9 @@ public static class Stm32PeripheralParameters
             IReadOnlyList<string> modes, IReadOnlyDictionary<string,string> ioc, IEnumerable<Stm32OfficialAction> actions)
     {
         var prefix=profile.Ip.Instance+".";
-        var recorded=ioc.Where(x=>x.Key.StartsWith(prefix,StringComparison.OrdinalIgnoreCase)&&!x.Key.EndsWith(".Ext",StringComparison.OrdinalIgnoreCase))
-            .ToDictionary(x=>x.Key[prefix.Length..],x=>x.Value,CI);
+        var recorded=new Dictionary<string,string>(CI);
+        foreach(var item in ioc.Where(x=>x.Key.StartsWith(prefix,StringComparison.OrdinalIgnoreCase)&&!x.Key.EndsWith(".Ext",StringComparison.OrdinalIgnoreCase)))
+            recorded[item.Key[prefix.Length..]]=item.Value;
         foreach(var item in ioc.Where(x=>x.Key.StartsWith(prefix,StringComparison.OrdinalIgnoreCase)&&x.Key.EndsWith(".Ext",StringComparison.OrdinalIgnoreCase)))
             recorded.TryAdd(item.Key[prefix.Length..^4],item.Value);
         foreach(var a in actions.Where(a=>a.Kind==Stm32OfficialActionKind.IpParameter&&CI.Equals(a.Target,profile.Ip.Instance)))

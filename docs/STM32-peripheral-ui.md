@@ -9,3 +9,10 @@
 控件是 SECubemx 自身的 C#/Avalonia 实现，交互参考 [ST 的 UM1718，Pinout & Configuration](https://dev.st.com/stm32cube-docs/stm32cubemx/6.19.0/en/docs/markup/CubeMX_UserManual/chapters/04_4_stm32cubemx_user_interface.html)。并非内嵌或复制官方界面。XML 多义条件、计算值和未识别的参数类型保守显示；实际可用功能须以本地引擎支持及导出的工程为准。
 
 验收入口为 ESP32CubeMX.UiSmoke：--peripheral-sheet、--peripheral-workflow-synthetic、--batch-mode-workflow、--pin-resource-synthetic、--system-core-panels。上述测试不启动 CubeMX。
+
+## 原生附加设置（无 Java）
+
+- 已启用的外设参数由当前器件、有效模式、可见字段、枚举条件及数据范围验证，按 IOC 原标识写入；含外部表达式的参数不覆盖。
+- NVIC 使用器件中断表限定所属实例或已分配 DMA 通道；根据当前优先级分组读取抢占/子优先级范围。更新既有记录保留其余标志。新建向量仅覆盖已对照、非 RTOS 的 F1 USART、H7 USART/FDCAN、G4 FDCAN 的已验证格式；未知标志、HAL IRQ 生成及 FreeRTOS 标志不猜。
+- 经典 DMA：F1/H7 的 UART/USART RX、TX 从当前封装实际引脚、静态 DMA 请求约束、实例数据与已占通道选择；支持添加、移除并重排 IOC 记录、合法通道切换、正确迁移默认 DMA 中断。遇到用户自定义向量、残缺索引或有同步/事件依赖的换流明确拒绝。已分配的其他请求可编辑由该请求明确允许的独立参数（模式、优先级、内存/外设递增），不承诺自动路由。GPDMA/链表、复杂时序和暂未验证的条件不自动处理。
+- 参考数据：ST 官方 [G4 FDCAN 通信示例](https://github.com/STMicroelectronics/STM32CubeG4/blob/master/Projects/STM32G474E-EVAL/Examples/FDCAN/FDCAN_Com_IT/FDCAN_Com_IT.ioc)，[旧 F1 UART DMA 工程记录](https://github.com/STMicroelectronics/STM32CubeF1/issues/34)，[H7 显示屏 DMA 工程记录](https://github.com/saurabh-nishad/E-Paper-H7/blob/master/E-Paper-H7.ioc)，[H730 FDCAN/USART 中断记录](https://github.com/HighTorque-Robotics/motor_can_h730/blob/main/CAN_H730.ioc)，以及 F103 6.11.1 版的 [UART 中断记录](https://github.com/CAOShurong/Multi-function-tracking-car-based-on-STM32/blob/main/firmware/Car_1.ioc)。实现只使用 XML 约束与少量可核验字段，没有复制生成器代码。运行 `dotnet run --project tests/ESP32CubeMX.UiSmoke -- --native-aux` 进行无 Java 回归验证。

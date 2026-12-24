@@ -37,6 +37,14 @@ internal static partial class Program
                 if(ip=="USART1"&&model.Contains("F103"))Check(rx=="DMA1_Channel5"&&tx=="DMA1_Channel4","F103 fixed channels");
                 if(ip=="USART1"&&model.Contains("G474"))Check(rx=="DMA1_Channel1"&&tx=="DMA1_Channel2"&&v["Dma.USART1_RX.0.SyncSignalID"]=="NONE"&&!v.ContainsKey("Dma.USART1_RX.0.RequestGeneratorInstance"),"G474 DMAMUX programmable channels with official saved parameter set");
                 Edit(ref p,new(K.DmaParameter,ip+"_RX","Priority","DMA_PRIORITY_HIGH"));
+                if(ip=="SPI1"){
+                    // Changing word width must not leave a byte DMA route configured as though still 8-bit.
+                    var spi=db.LoadProfile(d.Peripherals.First(x=>x.Instance==ip));
+                    if(spi.Parameters.Where(x=>x.Name=="DataSize").SelectMany(x=>x.Choices).Any(c=>c.Value=="SPI_DATASIZE_16BIT"))
+                        Edit(ref p,new(K.IpParameter,ip,"DataSize","SPI_DATASIZE_16BIT"),false);
+                }
+                var view=Stm32NativeAuxiliary.DescribeDma(db,d,Stm32IocDocument.Parse(p.VerifiedIoc),ip+"_RX");
+                Check(view.Allocated&&view.Fields.Any(f=>f.Name=="Priority"&&f.Value=="DMA_PRIORITY_HIGH"&&f.Choices.Count>1)&&!view.Lanes.Contains(tx),model+" typed view uses the same conflict-safe route and field constraints");
                 Edit(ref p,new(K.DmaFlow,ip+"_RX",tx),false);
                 Edit(ref p,new(K.DmaDelete,ip+"_RX"));
                 v=Stm32IocDocument.Parse(p.VerifiedIoc);Check(v["Dma.Request0"]==ip+"_TX"&&v["Dma."+ip+"_TX.0.Instance"]==tx&&!v.ContainsKey("NVIC."+rx+"_IRQn"),"delete compacts real IOC without losing other TX path");

@@ -180,57 +180,82 @@ internal sealed partial class Stm32OfficialWindow
     private static bool OwnRequest(string request,string instance) =>
         request.Equals(instance,StringComparison.OrdinalIgnoreCase)||request.StartsWith(instance+"_",StringComparison.OrdinalIgnoreCase);
 
+    private readonly Dictionary<string,string> _dmaRequestSelection=new(StringComparer.OrdinalIgnoreCase);
     private Control BuildIpDmaTab(Stm32OfficialIp ip)
     {
         var panel=new StackPanel{Spacing=6};
         if(project==null||device==null)return panel;
+        var captured=project;
         var ioc=Stm32IocDocument.Parse(string.IsNullOrWhiteSpace(project.VerifiedIoc)?project.InitialIoc:project.VerifiedIoc);
-        var assigned=ioc.Where(x=>System.Text.RegularExpressions.Regex.IsMatch(x.Key,@"^Dma\.Request[0-9]+$",System.Text.RegularExpressions.RegexOptions.IgnoreCase))
-            .Select(x=>x.Value).Where(x=>OwnRequest(x,ip.Instance)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach(var a in project.Actions.Where(x=>OwnRequest(x.Target,ip.Instance)))
-        {if(a.Kind==Stm32OfficialActionKind.DmaAdd)assigned.Add(a.Target);if(a.Kind==Stm32OfficialActionKind.DmaDelete)assigned.Remove(a.Target);}
-        var profiles=device.Peripherals.Where(x=>x.Name.Equals("DMA",StringComparison.OrdinalIgnoreCase)||x.Name.Equals("BDMA",StringComparison.OrdinalIgnoreCase)
-                ||x.Name.Equals("GPDMA",StringComparison.OrdinalIgnoreCase)||x.Name.Equals("LPDMA",StringComparison.OrdinalIgnoreCase))
-            .Select(database.LoadProfile).ToList();
-        var official=profiles.SelectMany(p=>p.Parameters).Where(p=>p.Name.Equals("Request",StringComparison.OrdinalIgnoreCase))
-            .SelectMany(p=>p.Choices).Select(c=>c.Label.Trim()).Where(x=>OwnRequest(x,ip.Instance)).ToList();
-        // Older DMAs expose request leaves via a different descriptor; don't manufacture names from signals.
-        foreach(var p in profiles)official.AddRange(p.Modes.Select(m=>m.Name).Where(n=>OwnRequest(n,ip.Instance)));
-        var candidates=official.Concat(assigned).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x=>x).ToList();
+        int.TryParse(ioc.GetValueOrDefault("Dma.RequestsNb"),out int n);n=Math.Clamp(n,0,512);
+        var assigned=Enumerable.Range(0,n).Select(i=>(Name:ioc.GetValueOrDefault("Dma.Request"+i,""),Index:i)).Where(x=>OwnRequest(x.Name,ip.Instance)).ToList();
+        var profiles=device.Peripherals.Where(x=>x.Name is "DMA" or "BDMA" or "GPDMA" or "LPDMA").Select(database.LoadProfile).ToList();
+        var declared=profiles.SelectMany(p=>p.Parameters).Where(p=>p.Name=="Request").SelectMany(p=>p.Choices).Select(c=>c.Label.Trim()).Where(x=>OwnRequest(x,ip.Instance))
+            .Concat(profiles.SelectMany(p=>p.Modes).Select(m=>m.Name).Where(x=>OwnRequest(x,ip.Instance)));
+        var candidates=declared.Concat(assigned.Select(x=>x.Name)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x=>x).ToList();
         if(candidates.Count==0){panel.Children.Add(Text("此型号的 DMA 描述没有列出该实例的可用请求。"));return panel;}
         panel.Children.Add(Text("DMA 请求 / Requests",true));
-        foreach(var req in assigned)
-        {
-            var current=ioc.Where(x=>x.Key.StartsWith("Dma."+req+".",StringComparison.OrdinalIgnoreCase)
-                ||System.Text.RegularExpressions.Regex.IsMatch(x.Key,@"^Dma\."+System.Text.RegularExpressions.Regex.Escape(req)+@"\.\d+\.",System.Text.RegularExpressions.RegexOptions.IgnoreCase))
-                .Where(x=>x.Key.EndsWith(".Instance",StringComparison.OrdinalIgnoreCase)).Select(x=>x.Value).FirstOrDefault();
-            var line=SettingsRow(req,MakeButton("移除",()=>{AddActions([new(Stm32OfficialActionKind.DmaDelete,req)]);return Task.CompletedTask;}));
-            if(current!=null)ToolTip.SetTip(line,current);panel.Children.Add(line);
+        var select=PinId(ChoiceBox(candidates,"选择请求",_dmaRequestSelection.GetValueOrDefault(ip.Instance)??assigned.FirstOrDefault().Name),"Stm32DmaRequest-"+ip.Instance);
+        foreach(var q in assigned){
+            var lane=ioc.GetValueOrDefault($"Dma.{q.Name}.{q.Index}.Instance","未记录");
+            var b=MakeButton(q.Name+" · "+lane,()=>{select.SelectedItem=q.Name;return Task.CompletedTask;});
+            b.Content=new TextBlock{Text=q.Name+" · "+lane,TextWrapping=TextWrapping.Wrap};b.HorizontalAlignment=HorizontalAlignment.Stretch;
+            panel.Children.Add(b);
         }
-        var picker=PinId(ChoiceBox(candidates,"选择请求"),"Stm32DmaRequest-"+ip.Instance);
-        panel.Children.Add(SettingsRow("请求",picker));
-        var bar=new WrapPanel();
-        var add=MakeButton("添加请求",()=>{if(picker.SelectedItem is string r&&!assigned.Contains(r))AddActions([new(Stm32OfficialActionKind.DmaAdd,r)]);return Task.CompletedTask;});
-        add.IsEnabled=false;bar.Children.Add(add);panel.Children.Add(bar);
-        // Restrict advanced edits to a selected allocated request. Keep previous expert controls without guessing a valid channel.
-        var details=new StackPanel{Spacing=4};var flow=new TextBox{Watermark="通道 / 数据流标识"};
-        var key=new TextBox{Watermark="参数标识"};var value=new TextBox{Watermark="参数值"};
-        details.Children.Add(SettingsRow("通道 / 流",flow));details.Children.Add(SettingsRow("参数",key));details.Children.Add(SettingsRow("值",value));
-        bool SafeAction(Stm32OfficialAction act)
+        panel.Children.Add(SettingsRow("请求",select));
+        var info=new StackPanel{Spacing=5};panel.Children.Add(info);
+        bool Submitting()=>busy||!ReferenceEquals(project,captured)||PendingMode(ip.Instance)!=null||TopLevel.GetTopLevel(panel)==null;
+        bool Commit(Stm32OfficialAction action)
         {
-            try{_=Stm32ActionRules.RenderAction(act);}catch(InvalidOperationException ex){SetStatus(ex.Message);return false;}
-            return AddActions([act]);
+            if(Submitting())return false;
+            if(panel.FindAncestorOfType<ScrollViewer>() is {} scroll)_restoreParameterScroll=(ip.Instance,scroll.Offset);
+            return AddActions([action]);
         }
-        var tools=new WrapPanel();
-        tools.Children.Add(MakeButton("设置通道",()=>{
-            if(picker.SelectedItem is string r&&assigned.Contains(r)&&!string.IsNullOrWhiteSpace(flow.Text))SafeAction(new(Stm32OfficialActionKind.DmaFlow,r,flow.Text.Trim()));return Task.CompletedTask;}));
-        tools.Children.Add(MakeButton("设置参数",()=>{
-            if(picker.SelectedItem is string r&&assigned.Contains(r)&&!string.IsNullOrWhiteSpace(key.Text)&&!string.IsNullOrWhiteSpace(value.Text))
-                SafeAction(new(Stm32OfficialActionKind.DmaParameter,r,key.Text.Trim(),value.Text.Trim(),(flow.Text??"").Trim()));return Task.CompletedTask;}));
-        details.Children.Add(tools);
-        var advanced=new Expander{Header="已分配请求的高级设置",Content=details,IsEnabled=false,HorizontalContentAlignment=HorizontalAlignment.Stretch};
-        panel.Children.Add(advanced);
-        picker.SelectionChanged+=(_,_)=>{add.IsEnabled=picker.SelectedItem is string r&&!assigned.Contains(r);advanced.IsEnabled=picker.SelectedItem is string a&&assigned.Contains(a);};
+        void Rebuild()
+        {
+            info.Children.Clear();
+            if(select.SelectedItem is not string req){info.Children.Add(Text("从列表选取请求。已分配请求可直接修改通道与允许的参数。"));return;}
+            _dmaRequestSelection[ip.Instance]=req;
+            var view=Stm32NativeAuxiliary.DescribeDma(database,device,ioc,req);
+            if(!view.Allocated){
+                var add=PinId(MakeButton("添加请求",()=>{Commit(new(Stm32OfficialActionKind.DmaAdd,req));return Task.CompletedTask;},true),"Stm32DmaAdd");
+                add.IsEnabled=view.CanAdd;info.Children.Add(add);
+            }else{
+                var line=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=5};
+                line.Children.Add(Text("已配置："+view.Lane,true));
+                var remove=PinId(MakeButton("移除",()=>{Commit(new(Stm32OfficialActionKind.DmaDelete,req));return Task.CompletedTask;}),"Stm32DmaRemove");
+                remove.IsEnabled=view.CanDelete;Grid.SetColumn(remove,1);line.Children.Add(remove);info.Children.Add(line);
+                var flow=PinId(ChoiceBox(view.Lanes,"未确定",view.Lane),"Stm32DmaLane-"+req);flow.IsEnabled=view.Lanes.Count>1;
+                bool rolling=false;
+                flow.SelectionChanged+=(_,_)=>{
+                    if(rolling||flow.SelectedItem is not string lane||lane==view.Lane||Submitting())return;
+                    if(!Commit(new(Stm32OfficialActionKind.DmaFlow,req,lane))){rolling=true;flow.SelectedItem=view.Lane;rolling=false;}
+                };
+                info.Children.Add(SettingsRow("通道 / 数据流",flow));
+                foreach(var field in view.Fields){
+                    Control editor;
+                    if(field.Choices.Count<2){
+                        var actual=new TextBlock{Text=string.IsNullOrWhiteSpace(field.Value)?"—":field.DisplayValue,FontSize=12,Foreground=Ui.Muted,TextWrapping=TextWrapping.Wrap};
+                        ToolTip.SetTip(actual,"当前已记录值，关联规则未完整支持，保留只读。");editor=actual;
+                    }else{
+                        var cb=new ComboBox{ItemsSource=field.Choices,SelectedItem=field.Choices.FirstOrDefault(x=>x.Value==field.Value),HorizontalAlignment=HorizontalAlignment.Stretch,MinWidth=0,MinHeight=27,
+                            Padding=new Thickness(5,2),FontSize=12,ItemTemplate=new FuncDataTemplate<Stm32OfficialChoice>((c,_)=>new TextBlock{Text=string.IsNullOrWhiteSpace(c?.Label)?c?.Value:c.Label,TextTrimming=TextTrimming.CharacterEllipsis,FontSize=12})};
+                        bool reverting=false;
+                        cb.SelectionChanged+=(_,_)=>{
+                            if(reverting||cb.SelectedItem is not Stm32OfficialChoice value||value.Value==field.Value||Submitting())return;
+                            if(!Commit(new(Stm32OfficialActionKind.DmaParameter,req,field.Name,value.Value,view.Lane))){
+                                reverting=true;cb.SelectedItem=field.Choices.FirstOrDefault(x=>x.Value==field.Value);reverting=false;
+                            }
+                        };
+                        editor=cb;
+                    }
+                    PinId(editor,"Stm32DmaField-"+req+"-"+field.Name);var row=SettingsRow(field.Label,editor);ToolTip.SetTip(row,field.Name+" · "+field.Value);info.Children.Add(row);
+                }
+            }
+            if(view.Note.Length>0)info.Children.Add(new TextBlock{Text=view.Note,TextWrapping=TextWrapping.Wrap,FontSize=12,Foreground=Ui.Muted});
+            info.Children.Add(new TextBlock{Text="以上原生配置写入 IOC；本机 HAL 源码生成对 DMA 及特殊外设中断仍有限制。",TextWrapping=TextWrapping.Wrap,FontSize=11,Foreground=Ui.Muted});
+        }
+        select.SelectionChanged+=(_,_)=>Rebuild();Rebuild();
         return panel;
     }
 

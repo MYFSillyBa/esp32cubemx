@@ -11,6 +11,8 @@ namespace ESP32CubeMX.Core;
 /// Only explicit device XML rules and independently checked IOC representations are accepted.</summary>
 public static class Stm32NativeAuxiliary
 {
+    public sealed record DmaField(string Name,string Label,string Value,IReadOnlyList<Stm32OfficialChoice> Choices,string DisplayValue="");
+    public sealed record DmaView(bool Allocated,string Lane,bool CanAdd,bool CanDelete,IReadOnlyList<string> Lanes,IReadOnlyList<DmaField> Fields,string Note);
     private static readonly ConditionalWeakTable<Stm32OfficialIpProfile,XElement> Xml = new();
     private static XElement Schema(Stm32OfficialIpProfile p)=>Xml.GetValue(p,profile=>{
         if(string.IsNullOrEmpty(profile.SourceFile))throw Fail("找不到器件 XML。");
@@ -67,6 +69,12 @@ public static class Stm32NativeAuxiliary
             var list=action.Target+".IPParameters";
             var fields=v.GetValueOrDefault(list,"").Split(',',StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries).ToList();
             if(!fields.Contains(action.Name))fields.Add(action.Name);v[list]=string.Join(',',fields);v[key]=action.Value;
+            if(action.Name is "Mode" or "WordLength" or "DataSize" or "VirtualMode" or "VirtualType" or "Direction"){
+                foreach(var request in Requests(v).Where(r=>r.Name.StartsWith(action.Target+"_",StringComparison.Ordinal))){
+                    try{_ = RequestFlags(db,device,v,action.Target,request.Name);}
+                    catch(InvalidDataException ex){throw Fail("请先移除关联 DMA 请求；此更改无法保证原路由/数据宽度仍有效："+ex.Message);}
+                }
+            }
         },out error);
     }
     private static bool Stage(IDictionary<string,string> values,Action<Dictionary<string,string>> edit,out string? error)
@@ -245,22 +253,72 @@ public static class Stm32NativeAuxiliary
             }
         }
     }
+    private static string[] Options(XElement definition,string key)=>Children(definition,"Parameter").Where(e=>A(e,"Name")==key).SelectMany(e=>Children(e,"PossibleValue")).Select(e=>e.Value.Trim()).ToArray();
+    private static XElement Definition(XElement root,string request)=>Children(root,"RefMode").FirstOrDefault(e=>A(e,"Name")==request&&A(e,"BaseMode")=="DMA_Request")??throw Fail("该芯片的 DMA XML 未声明此请求。");
+    private static string Owner(Dictionary<string,string> v,XElement def)
+    {
+        var active=Ips(v);var owners=Options(def,"IpInstance").SelectMany(x=>x.Split(':',StringSplitOptions.RemoveEmptyEntries)).Where(active.Contains).ToArray();
+        if(owners.Length!=1)throw Fail("请求必须属于一个明确启用的外设实例。");return owners[0];
+    }
+    private static IReadOnlyList<Stm32OfficialChoice> DmaChoices(Stm32OfficialIpProfile p,XElement def,string name)
+    {
+        if(name is not("Mode" or "Priority" or "MemInc" or "PeriphInc"))return [];
+        var defs=p.Parameters.Where(d=>d.Name==name&&d.Visible&&d.Conditions.Count==0).ToList();
+        if(defs.Count!=1)return [];
+        var allowed=Options(def,name);
+        return defs[0].Choices.Where(c=>c.Condition.Length==0&&(allowed.Length==0||allowed.Contains(c.Value))).ToArray();
+    }
+    // Projection uses the same request, owner and field constraints as TryApply.
+    // Only evaluate the selected schema row; no JVM, hardware, IO updates or speculative engine task.
+    public static DmaView DescribeDma(Stm32OfficialDatabase db,Stm32OfficialDevice device,IReadOnlyDictionary<string,string> input,string target)
+    {
+        var v=new Dictionary<string,string>(input,StringComparer.Ordinal);var fields=new List<DmaField>();string lane="";bool allocated=false;
+        var notes=new List<string>();var lanes=new List<string>();bool canAdd=false,canDelete=false;
+        string? Can(Stm32OfficialAction a){
+            try{Dma(db,device,new Dictionary<string,string>(v,StringComparer.Ordinal),a);return null;}
+            catch(Exception ex)when(ex is InvalidDataException or IOException or XmlException or UnauthorizedAccessException or FormatException or OverflowException){return ex.Message;}
+        }
+        try{
+            var list=Requests(v);var req=list.Find(r=>r.Name==target);allocated=req!=null;
+            if(req!=null){
+                lane=v.GetValueOrDefault(req.Prefix+"Instance","");var registered=v.GetValueOrDefault(req.Prefix+"RequestParameters","").Split(',',StringSplitOptions.RemoveEmptyEntries);
+                // Keep every recorded field visible, even when the route or IP metadata can't be derived.
+                foreach(var key in registered.Where(k=>k!="Instance").Distinct())fields.Add(new(key,key,v.GetValueOrDefault(req.Prefix+key,""),[],v.GetValueOrDefault(req.Prefix+key,"")));
+            }
+            var p=Profile(db,device,"DMA");var def=Definition(Schema(p),target);var owner=Owner(v,def);
+            if(req is null){var issue=Can(new(K.DmaAdd,target));canAdd=issue is null;if(issue is not null)notes.Add(issue);}
+            else{
+                for(int i=0;i<fields.Count;i++){
+                    var row=fields[i];var parameter=p.Parameters.FirstOrDefault(d=>d.Name==row.Name);
+                    var choices=DmaChoices(p,def,row.Name);
+                    if(row.Value.Length==0||!choices.Any(c=>c.Value==row.Value)||Can(new(K.DmaParameter,target,row.Name,row.Value,lane)) is not null)choices=[];
+                    var labels=p.Parameters.Where(d=>d.Name==row.Name).SelectMany(d=>d.Choices).Where(c=>c.Value==row.Value&&c.Label.Length>0).Select(c=>c.Label).Distinct().ToArray();
+                    fields[i]=row with{Label=string.IsNullOrWhiteSpace(parameter?.Label)?row.Name:parameter.Label,Choices=choices,DisplayValue=labels.Length==1?labels[0]:row.Value};
+                }
+                if(lane.Length>0)lanes.Add(lane);
+                var issue=Can(new(K.DmaDelete,target));canDelete=issue is null;if(issue is not null)notes.Add(issue);
+                try{
+                    foreach(var next in Lanes(device,p,Schema(p),target,RequestFlags(db,device,v,owner,target)).Distinct()){
+                        if(next!=lane&&Can(new(K.DmaFlow,target,next)) is null)lanes.Add(next);
+                    }
+                }catch(InvalidDataException ex){notes.Add(ex.Message);}
+            }
+        }catch(Exception ex)when(ex is InvalidDataException or IOException or XmlException or UnauthorizedAccessException or FormatException or OverflowException){notes.Add(ex.Message);}
+        return new(allocated,lane,canAdd,canDelete,lanes,fields,string.Join("；",notes.Distinct()));
+    }
     private static void Dma(Stm32OfficialDatabase db,Stm32OfficialDevice dev,Dictionary<string,string> v,Stm32OfficialAction a)
     {
         var p=Profile(db,dev,"DMA");var root=Schema(p);var list=Requests(v);var req=list.Find(r=>r.Name==a.Target);
-        var definition=Children(root,"RefMode").FirstOrDefault(e=>A(e,"Name")==a.Target&&A(e,"BaseMode")=="DMA_Request")??throw Fail("该芯片的 DMA XML 未声明此请求。");
-        string[] Options(string key)=>Children(definition,"Parameter").Where(e=>A(e,"Name")==key).SelectMany(e=>Children(e,"PossibleValue")).Select(e=>e.Value.Trim()).ToArray();
-        var owners=Options("IpInstance").SelectMany(x=>x.Split(':',StringSplitOptions.RemoveEmptyEntries)).Where(x=>Ips(v).Contains(x)).ToArray();
-        if(owners.Length!=1)throw Fail("请求必须属于一个明确启用的外设实例。");var owner=owners[0];
+        var definition=Definition(root,a.Target);
+        string[] RefOptions(string key)=>Options(definition,key);
+        var owner=Owner(v,definition);
         if(a.Kind==K.DmaParameter){
             if(req is null)throw Fail("请先添加此 DMA 请求。");
             if(a.Extra.Length>0&&a.Extra!=v.GetValueOrDefault(req.Prefix+"Instance"))throw Fail("参数指定的通道与实际分配不符。");
             if(a.Name is not("Mode" or "Priority" or "MemInc" or "PeriphInc"))throw Fail("该字段与其他路由/控制位关联，暂不支持独立编辑。");
             var actual=v.GetValueOrDefault(req.Prefix+"RequestParameters","").Split(',');
             if(!actual.Contains(a.Name)||!v.ContainsKey(req.Prefix+a.Name))throw Fail("该配置尚未注册此参数。");
-            var defs=p.Parameters.Where(d=>d.Name==a.Name&&d.Visible&&d.Conditions.Count==0).ToList();
-            if(defs.Count!=1||!defs[0].Choices.Any(c=>c.Value==a.Value&&c.Condition.Length==0))throw Fail("当前芯片未声明该 DMA 参数值。");
-            var allowed=Options(a.Name);if(allowed.Length!=0&&!allowed.Contains(a.Value))throw Fail("该请求不允许所选参数值。");
+            if(!DmaChoices(p,definition,a.Name).Any(c=>c.Value==a.Value))throw Fail("该芯片/请求不允许该 DMA 参数值。");
             v[req.Prefix+a.Name]=a.Value;return;
         }
         if(dev.Entry.Family is not("STM32F1" or "STM32F4" or "STM32G4" or "STM32H7"))throw Fail("此系列的路由持久化格式尚未核验。");
@@ -303,7 +361,7 @@ public static class Stm32NativeAuxiliary
             else{
                 var defs=p.Parameters.Where(d=>d.Name==key&&d.Visible&&(key=="SyncPolarity"?d.Conditions.SequenceEqual(["SyncEnable=DISABLE"]):d.Conditions.Count==0)).ToList();
                 if(defs.Count!=1)throw Fail("无法唯一确定该 UART 的 DMA 默认值："+key);
-                var choices=Options(key);value=choices.Length==1?choices[0]:defs[0].DefaultValue;
+                var choices=RefOptions(key);value=choices.Length==1?choices[0]:defs[0].DefaultValue;
                 if(value.Length==0||value=="null"||(choices.Length>0&&!choices.Contains(value))||(defs[0].Choices.Count>0&&!defs[0].Choices.Any(c=>c.Value==value&&string.IsNullOrEmpty(c.Condition))))throw Fail("无法安全使用 DMA 默认项："+key);
             }
             fields[key]=value;persisted.Add(key);

@@ -35,6 +35,20 @@ internal static class Stm32NativeModeRuleChecks
                 C(Stm32OfficialPeripheralEditing.ActiveModes(p,"SPI1").SequenceEqual(new[]{mode}),reference+" exact active mode after selection");
                 if(reference=="STM32F103C8Tx")
                     C(Stm32IocDocument.ActivePins(p.VerifiedIoc).Where(x=>x.Value.StartsWith("SPI1_")).All(x=>Stm32NativeModeRules.IsDefaultF1Route(db,d,x.Key,x.Value)),reference+" no F1 mixed remap");
+                if(reference=="STM32F103C8Tx"&&mode=="Full_Duplex_Slave")
+                {
+                    var assigned=Stm32IocDocument.ActivePins(p.VerifiedIoc);
+                    foreach(var (signal,io) in new[]{("SPI1_MISO","AlternateFunctionOpenDrainAndPushPullDefaultPP"),("SPI1_MOSI","InputFloatingAndPullUp"),("SPI1_SCK","InputFloating")})
+                    {
+                        var pad=d.Pins.Single(x=>assigned.GetValueOrDefault(x.Name)==signal);
+                        var pick=Stm32OfficialPinEditing.Choices(pad).Single(x=>x.Value==signal);
+                        C(Stm32NativeModeRules.ResolveGpioChoice(db,d,pick,mode).GpioMode==io,"F1 actual slave IOMode "+signal);
+                    }
+                    string sck=assigned.Single(x=>x.Value=="SPI1_SCK").Key;
+                    var invalidInput=engine.Confirm(p,[new(Stm32OfficialActionKind.GpioParameter,sck,"GPIO_Mode","GPIO_MODE_OUTPUT_PP")]);
+                    C(!invalidInput.Succeeded,"F1 actual slave input clock rejects output GPIO mode");
+                }
+
                 var rows=Stm32PeripheralParameters.Project(d,profile,[mode],values,[]);
                 C(rows.Where(row=>row.Parameter.Name=="Mode").All(row=>!row.Editable&&row.Value==fixedValues["Mode"]),reference+" hardware mode is fixed or hidden, not a free parameter");
                 var bad=engine.Confirm(p,[new(Stm32OfficialActionKind.IpParameter,"SPI1","Mode",fixedValues["Mode"]=="SPI_MODE_MASTER"?"SPI_MODE_SLAVE":"SPI_MODE_MASTER")]);
@@ -43,6 +57,12 @@ internal static class Stm32NativeModeRuleChecks
             p=await Mode(p,"SPI1",null);Shape(p,"SPI1");
             C(!Stm32IocDocument.Parse(p.VerifiedIoc).ContainsKey("SPI1.Mode"),reference+" removing mode removes derived fixed field only");
         }
+        var carry=New("STM32F407VGTx");carry=await Mode(carry,"SPI1","Full_Duplex_Master");
+        var edited=engine.Confirm(carry,[new(Stm32OfficialActionKind.IpParameter,"SPI1","DataSize","SPI_DATASIZE_16BIT")]);
+        C(edited.Succeeded,"verified SPI DataSize explicitly configured");carry=edited.Project!;
+        carry=await Mode(carry,"SPI1",null);carry=await Mode(carry,"SPI1","Full_Duplex_Master");
+        C(Stm32IocDocument.Parse(carry.VerifiedIoc).GetValueOrDefault("SPI1.DataSize")=="SPI_DATASIZE_16BIT","disable/re-enable retains compatible explicit SPI parameter");
+
         var f=New("STM32F407VGTx");f=await Mode(f,"USART1","Asynchronous");f=await Mode(f,"USART2","Asynchronous");
         f=await Mode(f,"USART1","Synchronous");Shape(f,"USART1","CK","RX","TX");Shape(f,"USART2","RX","TX");
         C(Stm32IocDocument.Parse(f.VerifiedIoc).GetValueOrDefault("USART1.VirtualMode")=="VM_SYNC","historical F407 synchronous mode fixed parameter");

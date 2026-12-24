@@ -444,15 +444,38 @@ public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
         Rule? rule=mode is null?null:Inspect(w,ip,mode,group);
         var selectedProfile=db.LoadProfile(ip);
         var oldModes=existing.Where(p=>allowedOld.Contains(w.ModeOf(p.Key))).Select(p=>w.ModeOf(p.Key)).Distinct(Eq).ToArray();
+        if(oldModes.Length>1&&Stm32NativeModeRules.ExpandedModes(ip).Count>0)throw Reject("同一外设主模式组含多个历史模式，保留原工程。");
         var oldFixed=oldModes.Length==1?Stm32NativeModeRules.FixedSettings(selectedProfile,oldModes[0]):new Dictionary<string,string>(Eq);
         var newFixed=mode is null?new Dictionary<string,string>(Eq):Stm32NativeModeRules.FixedSettings(selectedProfile,mode);
         bool switching=oldModes.Any(m=>!Eq.Equals(m,mode));
-        if((switching||oldModes.Length==0)&&newFixed.Count>0)
+        if((switching||oldModes.Length==0)&&(newFixed.Count>0||oldFixed.Count>0))
         {
-            // Preserve explicit old operating parameters until relation-specific migrations exist.
-            var explicitFields=(w.V.GetValueOrDefault(instance+".IPParameters")??"").Split(',',StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries);
-            if(explicitFields.Any(k=>!oldFixed.ContainsKey(k)&&!newFixed.ContainsKey(k)))throw Reject("该模式切换会影响已有自定义外设参数，当前不自动改写。");
+            // Preserve only individually proven neutral parameters across supported mode changes,
+            // including disable/re-enable. Other explicit fields are kept in the original active
+            // project instead of stranding them in an inactive instance that cannot be reopened.
+            var fields=(w.V.GetValueOrDefault(instance+".IPParameters")??"").Split(',',StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries)
+                .Where(k=>!oldFixed.ContainsKey(k)&&!newFixed.ContainsKey(k)).ToArray();
+            if(fields.Length>0)
+            {
+                var proposed=new Dictionary<string,string>(w.V,StringComparer.Ordinal);
+                foreach(var (field,value) in newFixed){proposed.Remove(instance+"."+field+".Ext");proposed[instance+"."+field]=value;}
+                string? destination=mode??oldModes.SingleOrDefault();
+                if(destination is null)throw Reject("无法确认已有外设参数的模式。");
+                var rows=Stm32PeripheralParameters.Project(w.D,selectedProfile,[destination],proposed,[]);
+                foreach(var field in fields)
+                {
+                    bool neutral=ip.Name switch{
+                        "SPI"=>field is "DataSize" or "CLKPolarity" or "CLKPhase" or "FirstBit",
+                        "USART"=>field is "BaudRate" or "WordLength" or "Parity" or "StopBits" or "OverSampling",
+                        _=>false};
+                    var row=rows.SingleOrDefault(x=>Eq.Equals(x.Parameter.Name,field));
+                    if(!neutral||row is null||!proposed.TryGetValue(instance+"."+field,out var value)||
+                        !Stm32PeripheralParameters.Valid(row,value,out _))
+                        throw Reject("该模式切换无法证明已有自定义参数仍有效，原工程不变："+field);
+                }
+            }
         }
+
         foreach(var field in oldFixed.Keys.Concat(newFixed.Keys).Distinct(Eq))
         {
             string key=instance+"."+field;

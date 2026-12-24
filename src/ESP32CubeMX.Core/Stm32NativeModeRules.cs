@@ -166,7 +166,7 @@ public static class Stm32NativeModeRules
                 if(blocks.Length==0)continue;
                 string name=A(entry,"Name"),pin=A(entry.Parent!,"Name");
                 if(!map.TryGetValue(name,out var allowed))map[name]=allowed=new(Eq);
-                if(blocks.Any(b=>Eq.Equals(A(b,"DefaultRemap"),"true")))allowed.Add(pin);
+                if(blocks.Any(b=>Eq.Equals(A(b,"DefaultRemap"),"true"))){string physicalPin=Regex.Match(pin,@"^P[A-Z]+\d+",RegexOptions.IgnoreCase).Value;if(physicalPin.Length>0)allowed.Add(physicalPin);}
             }
             return map;
         });

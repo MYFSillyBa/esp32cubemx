@@ -85,6 +85,20 @@ public sealed class Stm32OfficialProject
     public string VerifiedFingerprint { get; set; } = "";
     // Native denotes explicitly supported local structural/rule validation, not CubeMX certification.
     public string ValidationSource { get; set; } = "";
+
+    // Strings and action/auto-pin records are immutable. Clone only the mutable collection
+    // containers and mode arrays; avoid the JSON encode/decode performed for every editor edit.
+    // Retain nulls from legacy/deserialized projects so callers see the same input semantics.
+    internal Stm32OfficialProject DeepCopy()
+    {
+        var copy=(Stm32OfficialProject)MemberwiseClone();
+        copy.Actions=Actions is null?null!:new(Actions);
+        copy.PinEditLocks=PinEditLocks is null?null!:new(PinEditLocks);
+        copy.AutomaticPeripheralPins=AutomaticPeripheralPins is null?null!:new(AutomaticPeripheralPins);
+        copy.ConfirmedPeripheralModes=ConfirmedPeripheralModes is null?null!:
+            ConfirmedPeripheralModes.ToDictionary(p=>p.Key,p=>p.Value is null?null!:(string[])p.Value.Clone(),ConfirmedPeripheralModes.Comparer);
+        return copy;
+    }
 }
 
 public static class Stm32OfficialProjectStore
@@ -123,8 +137,7 @@ public static class Stm32OfficialProjectStore
     public static Stm32OfficialProject Clone(Stm32OfficialProject project)
     {
         ArgumentNullException.ThrowIfNull(project);
-        return JsonSerializer.Deserialize<Stm32OfficialProject>(JsonSerializer.Serialize(project, Json), Json)
-            ?? throw new InvalidDataException("Failed to clone STM32 project.");
+        return project.DeepCopy();
     }
 
     public static Stm32OfficialProject Create(Stm32DeviceEntry entry)

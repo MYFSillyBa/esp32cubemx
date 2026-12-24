@@ -12,6 +12,7 @@ var output=Path.GetFullPath(args.FirstOrDefault()??Path.Combine(Path.GetTempPath
 Directory.CreateDirectory(output);
 if(args.Any(a=>a.Contains("-official",StringComparison.Ordinal)||a.StartsWith("--backend-queue",StringComparison.Ordinal)||a.StartsWith("--peripheral-disabled-reload",StringComparison.Ordinal)||a=="--system-group-remaining"))
     throw new NotSupportedException("Historical live CubeMX/Java tests are retired. Use --native-transaction, static catalog and NativeClockChecks/NativeGenerationSmoke.");
+if(args.Contains("--native-project-copy")) { Console.WriteLine($"{Stm32ProjectCopyChecks.Run()} native deep-copy checks passed."); return; }
 if(args.Contains("--native-transaction")) { Console.WriteLine($"{await Stm32NativeTransactionTests.Run()} native transaction checks passed."); return; }
 if(args.Contains("--system-group-remaining")) { Console.WriteLine($"{await Stm32SystemGroupTests.RunRemainingAsync(output)} independent system groups remaining checks passed.");return; }
 if(args.Contains("--system-group-only")) { Console.WriteLine($"{Stm32SystemGroupTests.Run()} system group logic checks passed."); return; }

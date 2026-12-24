@@ -148,7 +148,7 @@ public static partial class Stm32NativeProjectGenerator
             {{build}}
             {{(model.F1NoDebug?"WARNING: This verified SYS No Debug selection disables JTAG and SWD when firmware runs. Select Serial Wire before generating if SWD debugging is needed.":"")}}
 
-            The renderer currently supports the bounded device/clock/GPIO/asynchronous UART configurations explicitly accepted during generation.
+            The renderer currently supports the bounded device/clock/GPIO/asynchronous UART/basic SPI/I2C configurations explicitly accepted during generation.
             Unsupported settings stop generation, rather than producing incomplete initialization or using CubeMX as a fallback.
             Original SDK source/header licensing notices are retained. The generated .ioc is the confirmed configuration snapshot.
             Edit application code only within USER CODE markers; outside-marker edits and unmanaged files are protected.

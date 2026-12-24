@@ -244,5 +244,90 @@ Stm32OfficialProjectStore.AdoptUnqueriedSnapshot(badModeF1,Stm32NativeEngine.Ser
 var badModeDest=Path.Combine(output,"F103BadDebug");
 var badModeResult=await Stm32NativeProjectGenerator.GenerateAsync(db,badModeF1,badModeDest);
 Check(!badModeResult.Succeeded&&!Directory.Exists(badModeDest),"F103 conflicting virtual debug representation refused");
+// Subsequent native serial-bus renderer fixtures: exact database pins and
+// explicitly confirmed prescaler/timing values. These are not electrical tests.
+Stm32OfficialProject WithBuses(string reference,string name,string clockText,int spiPrescaler,string i2cMode,int i2cSpeed,bool h7=false)
+{
+    var p=Project(reference,name,clockText,copy:"copy as reference",uart:false);
+    var dev=db.LoadDevice(p.DeviceId);
+    var map=new Dictionary<string,string>(Stm32IocDocument.Parse(p.VerifiedIoc),StringComparer.Ordinal);
+    int pinCount=int.Parse(map["Mcu.PinsNb"]),ipCount=int.Parse(map["Mcu.IPNb"]);
+    foreach(var (sig,pref) in new[]{("SPI1_SCK","PA5"),("SPI1_MISO","PA6"),("SPI1_MOSI","PA7"),("I2C1_SCL",h7?"PB8":"PB6"),("I2C1_SDA",h7?"PB9":"PB7")})
+    {
+        var pin=dev.Pins.FirstOrDefault(x=>x.IsIo&&x.Name.StartsWith(pref,StringComparison.Ordinal)&&x.Signals.Any(y=>y.Name==sig))
+            ??throw new Exception($"No exact test pin for {reference}/{sig}.");
+        map["Mcu.Pin"+pinCount++]=pin.Name;map[pin.Name+".Signal"]=sig;map[pin.Name+".Mode"]=sig.StartsWith("SPI")?"Full_Duplex_Master":"I2C";
+    }
+    map["Mcu.PinsNb"]=pinCount.ToString();
+    map["Mcu.IP"+ipCount++]="SPI1";map["Mcu.IP"+ipCount++]="I2C1";map["Mcu.IPNb"]=ipCount.ToString();
+    map["SPI1.VirtualType"]="VM_MASTER";map["SPI1.Mode"]="SPI_MODE_MASTER";map["SPI1.Direction"]="SPI_DIRECTION_2LINES";
+    map["SPI1.BaudRatePrescaler"]="SPI_BAUDRATEPRESCALER_"+spiPrescaler;
+    map["SPI1.DataSize"]="SPI_DATASIZE_16BIT";map["SPI1.CLKPolarity"]="SPI_POLARITY_HIGH";map["SPI1.CLKPhase"]="SPI_PHASE_2EDGE";
+    map["SPI1.FirstBit"]="SPI_FIRSTBIT_MSB";map["SPI1.NSS"]="SPI_NSS_SOFT";
+    map["SPI1.IPParameters"]="VirtualType,Mode,Direction,BaudRatePrescaler,DataSize,CLKPolarity,CLKPhase,FirstBit,NSS";
+    map["I2C1.AddressingMode"]="I2C_ADDRESSINGMODE_7BIT";map["I2C1.I2C_Mode"]=i2cMode;
+    if(h7)
+    {
+        // Value from the installed H7 I2C XML timing parameter; PCLK1=64 MHz.
+        map["I2C1.Timing"]="0x10707DBC";map["I2C1.I2C_Speed_Mode"]="I2C_Standard";map["I2C1.Speed"]="100";
+        map["I2C1.IPParameters"]="AddressingMode,I2C_Speed_Mode,Timing,Speed";
+        map["RCC.SPI123CLockSelection"]="RCC_SPI123CLKSOURCE_PLL";map["RCC.SPI123Freq_Value"]="128000000";
+        map["RCC.I2C123CLockSelection"]="RCC_I2C123CLKSOURCE_D2PCLK1";map["RCC.I2C123Freq_Value"]="64000000";
+    }
+    else
+    {
+        map["I2C1.ClockSpeed"]=i2cSpeed.ToString();map["I2C1.IPParameters"]="AddressingMode,I2C_Mode,ClockSpeed,DutyCycle";
+        map["I2C1.DutyCycle"]=i2cSpeed>100000?"I2C_DUTYCYCLE_16_9":"I2C_DUTYCYCLE_2";
+    }
+    Stm32OfficialProjectStore.AdoptUnqueriedSnapshot(p,Stm32NativeEngine.Serialize(map),Stm32OfficialProjectStore.Fingerprint(p));
+    p.ConfirmedPeripheralModes["SPI1"]=["Full_Duplex_Master"];p.ConfirmedPeripheralModes["I2C1"]=["I2C"];
+    return p;
+}
+string serialH7="RCC.SYSCLKSource=RCC_SYSCLKSOURCE_PLLCLK\nRCC.PLLSource=RCC_PLLSOURCE_HSI\nRCC.HSIDiv=RCC_PLLSAIDIVR_1\nRCC.DIVM1=8\nRCC.DIVN1=64\nRCC.DIVP1=2\nRCC.DIVQ1=4\nRCC.DIVR1=8\nRCC.D1CPRE=RCC_SYSCLK_DIV1\nRCC.HPRE=RCC_HCLK_DIV2\nRCC.D1PPRE=RCC_APB3_DIV2\nRCC.D2PPRE1=RCC_APB1_DIV2\nRCC.D2PPRE2=RCC_APB2_DIV2\nRCC.D3PPRE=RCC_APB4_DIV2\nRCC.SYSCLKFreq_VALUE=256000000\nRCC.HCLKFreq_Value=128000000\nRCC.APB1Freq_Value=64000000\nRCC.APB2Freq_Value=64000000\nRCC.FLatency=FLASH_LATENCY_2";
+var busF1=WithBuses("STM32F103C8Tx","F103BasicBuses",f1Clock,4,"I2C_Standard",100000);
+var busF4=WithBuses("STM32F407VGTx","F407BasicBuses",f4Clock,4,"I2C_Fast",400000);
+var busH7=WithBuses("STM32H723VGTx","H723BasicBuses",serialH7,8,"I2C_Standard",100000,true);
+string bus1Path=await Emit(busF1),bus4Path=await Emit(busF4),bus7Path=await Emit(busH7);
+Check(File.ReadAllText(Path.Combine(bus1Path,"Core/Src/gpio.c")).Contains("GPIO_MODE_AF_OD")&&File.ReadAllText(Path.Combine(bus1Path,"Core/Src/gpio.c")).Contains("GPIO_MODE_INPUT"),"F1 SDA/SCL and master MISO electrical modes");
+Check(File.ReadAllText(Path.Combine(bus4Path,"Core/Src/spi1.c")).Contains("SPI_BAUDRATEPRESCALER_4")&&File.ReadAllText(Path.Combine(bus4Path,"Core/Src/spi1.c")).Contains("SPI_PHASE_2EDGE"),"F4 SPI configured divisor/mode");
+Check(File.ReadAllText(Path.Combine(bus4Path,"Core/Src/i2c1.c")).Contains("Init.ClockSpeed = 400000")&&File.ReadAllText(Path.Combine(bus4Path,"Core/Src/i2c1.c")).Contains("I2C_DUTYCYCLE_16_9"),"F4 I2C fast mode and duty");
+Check(File.ReadAllText(Path.Combine(bus7Path,"Core/Src/spi1.c")).Contains("Spi123ClockSelection = RCC_SPI123CLKSOURCE_PLL")&&File.ReadAllText(Path.Combine(bus7Path,"Core/Src/spi1.c")).Contains("16000000 Hz"),"H7 SPI kernel source and rate");
+Check(File.ReadAllText(Path.Combine(bus7Path,"Core/Src/i2c1.c")).Contains("Timing = 0x10707DBCU")&&File.ReadAllText(Path.Combine(bus7Path,"Core/Src/i2c1.c")).Contains("I2c123ClockSelection"),"H7 exact I2C timing and kernel");
+string spiFile=Path.Combine(bus4Path,"Core/Src/spi1.c");
+File.WriteAllText(spiFile,File.ReadAllText(spiFile).Replace("  /* USER CODE END SPI1_Init */","  /* preserve bus code */\n  /* USER CODE END SPI1_Init */"),new UTF8Encoding(false));
+rr=await Stm32NativeProjectGenerator.GenerateAsync(db,busF4,bus4Path);
+Check(rr.Succeeded&&File.ReadAllText(spiFile).Contains("preserve bus code"),"serial USER CODE preserved");
+async Task RejectBus(Stm32OfficialProject p,string key,string? value,string label)
+{
+    var clone=Stm32OfficialProjectStore.Clone(p);var m=new Dictionary<string,string>(Stm32IocDocument.Parse(clone.VerifiedIoc),StringComparer.Ordinal);
+    if(value is null){m.Remove(key);m.Remove(key+".Ext");}else m[key]=value;
+    Stm32OfficialProjectStore.AdoptUnqueriedSnapshot(clone,Stm32NativeEngine.Serialize(m),Stm32OfficialProjectStore.Fingerprint(clone));
+    var dest=Path.Combine(output,label);var r=await Stm32NativeProjectGenerator.GenerateAsync(db,clone,dest);
+    Check(!r.Succeeded&&!Directory.Exists(dest),"reject "+label);
+}
+await RejectBus(busF4,"SPI1.Mode","SPI_MODE_SLAVE","spi-slave-unimplemented");
+await RejectBus(busF4,"SPI1.NSS","SPI_NSS_HARD_OUTPUT","spi-hardware-nss-unimplemented");
+await RejectBus(busF1,"I2C1.I2C_Coeff_DF","3","f1-i2c-filter-unimplemented");
+await RejectBus(busF4,"I2C1.I2C_Coeff_DF","3","f407-i2c-filter-unimplemented");
+await RejectBus(busH7,"I2C1.Timing",null,"h7-timing-not-confirmed");
+await RejectBus(busH7,"RCC.SPI123CLockSelection","RCC_SPI123CLKSOURCE_PLL3","h7-spi-kernel-unimplemented");
+await RejectBus(busH7,"RCC.SPI123Freq_Value","64000000","h7-spi-kernel-mismatch");
 
+var busEngine=new Stm32NativeEngine(db);
+var busLive=Stm32OfficialProjectStore.Create(db.Entries.First(e=>e.ReferenceName=="STM32F407VGTx"));
+busLive.Name="LiveF407BasicBuses";busLive.LibraryCopyMode="copy as reference";
+var busFresh=busEngine.Confirm(busLive);
+Check(busFresh.Succeeded&&busFresh.Project is not null,"F407 real native fresh");
+var busMode=await busEngine.ChangePeripheralModeAsync(busFresh.Project!,"SPI1","Full_Duplex_Master");
+Check(busMode.Succeeded&&busMode.Project is not null,"F407 actual full-duplex SPI "+string.Join("|",busMode.Errors));
+var busI2c=await busEngine.ChangePeripheralModeAsync(busMode.Project!,"I2C1","I2C");
+Check(busI2c.Succeeded&&busI2c.Project is not null,"F407 actual I2C "+string.Join("|",busI2c.Errors));
+var busLiveGen=await busEngine.GenerateAsync(busI2c.Project!,Path.Combine(output,busLive.Name));
+Check(busLiveGen.Succeeded,"F407 real native SPI/I2C generation "+string.Join("|",busLiveGen.Errors));
+foreach(var (sample,keilName) in new[]{(busF4,"F407BasicBusesKeil"),(busH7,"H723BasicBusesKeil")})
+{
+    var keilBus=Stm32OfficialProjectStore.Clone(sample);keilBus.Name=keilName;keilBus.Toolchain="MDK-ARM";
+    Stm32OfficialProjectStore.AdoptUnqueriedSnapshot(keilBus,keilBus.VerifiedIoc,Stm32OfficialProjectStore.Fingerprint(keilBus));
+    await Emit(keilBus);
+}
 Console.WriteLine($"PASS {checks} assertions; output={output}");

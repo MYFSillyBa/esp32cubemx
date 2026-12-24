@@ -25,10 +25,17 @@
 - 每个项目的已确认 IOC 原文和 .stmx 保存，管理清单、原生 USER CODE 区域再生成保护和未托管文件拒绝。
 - F103 冷建原生 SYS 模式已区分：明确的 No Debug（默认虚拟 SYS_VS_ND / NoJTAGConfig）生成 F1 HAL 的 JTAG/SWD 全禁用操作，并在代码、README、生成日志中提醒；明确的 Serial Wire 保留 SWD、仅禁 JTAG。冲突的虚拟/物理调试配置拒绝。参考 ST 官方 [UM1850](https://www.st.com/resource/en/user_manual/um1850-description-of-stm32f1-hal-and-lowlayer-drivers-stmicroelectronics.pdf) GPIOEx SWJ 宏及 [RM0008](https://www.st.com/resource/en/reference_manual/rm0008-stm32f101xx-stm32f102xx-stm32f103xx-stm32f105xx-and-stm32f107xx-advanced-arm-based-32-bit-mcus-stmicroelectronics.pdf) AFIO_MAPR SWJ_CFG。没有连接或烧录 MCU。
 
-对于上述范围以外的 MCU、SPI/I2C/ADC/TIM/FDCAN/DMA/NVIC 自定义中断、LL/中间件、TrustZone/多上下文、非默认 H7 外设时钟、复杂电压/供电/RTC/MCO 配置，以及不一致或未确认的 IOC，明确停止生成，提供错误信息；没有 Java 或其他生成器作为隐蔽后备。之后需补齐对应 HAL 渲染器和真实编译验证。
+对于上述范围以外的 MCU、尚未实现的 SPI/I2C 高级模式、ADC/TIM/FDCAN/DMA/NVIC 自定义中断、LL/中间件、TrustZone/多上下文、非默认 H7 外设时钟、复杂电压/供电/RTC/MCO 配置，以及不一致或未确认的 IOC，明确停止生成，提供错误信息；没有 Java 或其他生成器作为隐蔽后备。之后需补齐对应 HAL 渲染器和真实编译验证。
 
 旧 format-1 F407 兼容工作流保留，新增外设时钟使能和同样的文件保护机制。原先没有生成清单的目录应使用新目录重新生成，再自行迁移应用代码。
 
+## 基础 SPI / I2C 原生扩展
+
+当前对上述 F103、F407、H723/H743 生成配置新增：
+- SPI 全双工主机、软件 NSS（由用户 GPIO 控制片选）、真实 SCK/MISO/MOSI AF、时钟极性/相位、分频、位序/数据宽度：F103/F407 8/16 位；H7 4–16 位。没有硬件 NSS、从机、CRC、TI 帧、DMA/中断传输初始化的自动生成。
+- I2C 标准/快速主机、7 位寻址、SCL/SDA 开漏、默认无从机地址。F1/F407 使用 ClockSpeed/DutyCycle，固定滤波（自定义滤波拒绝）；H7 使用已确认的 TIMINGR，支持原生 HAL 的模拟/数字滤波，并验证选择的时钟和速度。H7 需要实际 Timing 字段，不捏造时序计算结果。物理 I2C 上升/下降沿、外部上拉、电缆和负载需另行电气验证。
+- F1 严格使用已验证默认 AFIO 引脚映射，未实现的重映射拒绝。H7 SPI1/2/3 仅确认主 PLL1Q，SPI6 支持 D3PCLK1；SPI4/5 的历史 XML D2PCLK1 与 HAL D2PCLK2 命名/语义不一致，目前不猜测。H7 I2C 默认已确认 APB 时钟，其他 PLL/内核 Mux 不支持。
+- 实际 ARM GNU 14.3.1 构建 F103C8、F407VG、H723VG 的 SPI+I2C 组合，并通过 F407 冷建 NativeEngine→SPI1 Full_Duplex_Master、I2C1 I2C →GenerateAsync →GCC 的完整路径；F407/H723 的 Keil Arm Compiler 6.19 编译均 0 error。测试含用户代码再生成、错误模式、未确认 H7 Timing 与错误内核频率的拒绝。未烧录 MCU。
 ## 验证
 
 使用安装好的 STM32Cube 固件和本地官方数据：

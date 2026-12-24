@@ -80,10 +80,18 @@ public static partial class Stm32NativeProjectGenerator
                 throw Bad("F1 SYS No Debug conflicts with another confirmed SYS mode.");
             var coreIp = new HashSet<string>(["RCC","PWR","SYS","NVIC","DEBUG","GPIO"],Eq);
             foreach (var mode in project.ConfirmedPeripheralModes ?? new(Eq))
-                if ((mode.Value?.Length??0)>0 && !coreIp.Contains(mode.Key) && !model.Uarts.Any(u=>Eq.Equals(u.Instance,mode.Key))
+                if ((mode.Value?.Length??0)>0 && !coreIp.Contains(mode.Key) && !model.Uarts.Any(u=>Eq.Equals(u.Instance,mode.Key)) && !model.Buses.Any(b=>Eq.Equals(b.Instance,mode.Key))
                     && !(spec.Family=="H7"&&mode.Key=="MEMORYMAP"&&mode.Value!.SequenceEqual(new[]{"CurAppReg"},StringComparer.Ordinal)
                         && Read(ioc,"VP_MEMORYMAP_VS_MEMORYMAP.Mode")=="CurAppReg"))
                     throw Bad($"Confirmed mode on '{mode.Key}' is not implemented by native generation.");
+            foreach (var mode in project.ConfirmedPeripheralModes ?? new(Eq))
+            {
+                if(model.Uarts.Any(u=>Eq.Equals(u.Instance,mode.Key)) && (mode.Value??[]).Any(v=>v!="Asynchronous"))
+                    throw Bad($"Unsupported confirmed UART mode on '{mode.Key}'.");
+                var bus=model.Buses.FirstOrDefault(b=>Eq.Equals(b.Instance,mode.Key));
+                if(bus is not null && (mode.Value??[]).Any(v=>v!=(bus.Kind=="SPI"?"Full_Duplex_Master":"I2C")))
+                    throw Bad($"Unsupported confirmed {bus.Kind} mode on '{mode.Key}'.");
+            }
             var sourceFiles = new List<string>();
             void Source(string path,string data){Text(path,data);sourceFiles.Add(path);}
             foreach (var pair in RenderHal(spec, model, name, project.SplitPeripheralFiles))

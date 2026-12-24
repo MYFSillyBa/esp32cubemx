@@ -43,7 +43,7 @@ Stm32OfficialProject Project(string target,string name,string extra="",string to
 async Task<string> Emit(Stm32OfficialProject p)
 {
     string dest=Path.Combine(output,p.Name);
-    var r=await Stm32NativeProjectGenerator.GenerateAsync(db,p,dest);
+    var r=p.ValidationSource=="Native"?await new Stm32NativeEngine(db).GenerateAsync(p,dest):await Stm32NativeProjectGenerator.GenerateAsync(db,p,dest);
     if(!r.Succeeded)throw new Exception(p.Name+": "+string.Join(" | ",r.Errors));
     Check(File.ReadAllText(Path.Combine(dest,p.Name+".ioc"))==p.VerifiedIoc,p.Name+" IOC exact");
     Check(File.Exists(Path.Combine(dest,".secubemx-native","manifest.json")),p.Name+" manifest");

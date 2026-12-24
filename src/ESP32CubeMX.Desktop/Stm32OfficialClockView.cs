@@ -304,7 +304,7 @@ internal sealed class Stm32OfficialClockView : UserControl
             p.Type.Equals("double",StringComparison.OrdinalIgnoreCase)||Number(raw,out _));
         var tooltip=node.Id+(p is null?"":" · "+p.Label)+"\nRCC."+name+
             (p is not null&&!string.IsNullOrWhiteSpace(p.Unit)?" ("+p.Unit+")":"")+
-            (editable?"\n点击直接修改；回车后自动重新计算，Esc 取消。":"\n官方固定值或派生结果。")+(raw is null?"\n未读取到此值，不显示推测频率。":Raw(name) is null?"\n官方参数默认值（不是当前派生快照）。":"\n原厂当前/上次校验快照。");
+            (editable?"\n点击修改并按回车；在可调输出框中输入目标频率会逆向匹配时钟源和分频。Esc 取消。":"\n官方固定值或派生结果。")+(raw is null?"\n未读取到此值，不显示推测频率。":Raw(name) is null?"\n官方参数默认值（不是当前派生快照）。":"\n当前工程保存的时钟值。");
         if(locked)tooltip+="\n"+lockReason;
         var reference=node.Parameter.Split(',',StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries)
             .FirstOrDefault(r=>r.StartsWith(name+"/",StringComparison.OrdinalIgnoreCase));

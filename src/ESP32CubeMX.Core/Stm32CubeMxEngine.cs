@@ -127,6 +127,7 @@ public sealed partial class Stm32CubeMxEngine
                     if (expectedContext is not null && Stm32OfficialTrustZone.ReadContext(ioc) != expectedContext)
                         errors.Add($"官方引擎没有保留所选工程上下文 {expectedContext}；此结果不会用于生成。");
                     VerifyRequested(project, ioc, values, errors);
+                    errors.AddRange(Stm32GpioReadback.Check(project, device, _db, ioc, values));
                 }
             }
             else errors.Add("Official snapshot IOC was not produced.");

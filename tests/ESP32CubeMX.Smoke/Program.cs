@@ -11,6 +11,7 @@ bool Errors(ProjectConfig p)=>ConfigValidator.Validate(p).Any(d=>d.Severity=="�
 var output=Path.GetFullPath(args.FirstOrDefault()??Path.Combine(Path.GetTempPath(),"ESP32CubeMX-tests-"+Guid.NewGuid().ToString("N")));
 Directory.CreateDirectory(output);
 if(args.Contains("--backend-queue-hold")) { await Stm32BackendQueueTests.HoldAsync(output); return; }
+if(args.Contains("--stm32-clock-number-only")) { Console.WriteLine($"{Stm32ClockNumberTests.Run()} integer clock input checks passed."); return; }
 if(args.Contains("--backend-queue-only")) { int passed=await Stm32BackendQueueTests.RunAsync(output); Console.WriteLine($"{passed} backend queue checks passed."); return; }
 if(args.Contains("--stm32-context-only"))
 {
@@ -259,6 +260,42 @@ using(var manager=new UpdateManager(new(0,1,0),Path.Combine(output,"update"),new
 }
 using(var manager=new UpdateManager(new(0,1,0),Path.Combine(output,"update"),new FakeHttp(payload,hash)))
     Check((await manager.CheckStartupAsync())?.Tag=="v0.2.0","restore deferred update");
+// "No update" is definitive only after both public sources provide valid version metadata.
+async Task CheckUpdateSources(string label,string? mirrorTag,string? githubTag,string? expectedTag=null,
+    bool? preferMirror=null,string? expectedFailure=null,HttpStatusCode unavailableStatus=HttpStatusCode.ServiceUnavailable,string? mirrorHash=null)
+{
+    using var manager=new UpdateManager(new(0,1,0),Path.Combine(output,"update-source-check"),
+        new FakeReleaseCheckHttp(mirrorTag,githubTag,payload.Length,hash,unavailableStatus,mirrorHash));
+    var progress=new RecordingProgress<UpdateCheckProgress>();
+    ReleaseUpdate? release=null;
+    IOException? failure=null;
+    try { release=await manager.CheckAsync(progress:progress); }
+    catch(IOException error){failure=error;}
+    Check(expectedFailure is null
+        ? failure is null&&release?.Tag==expectedTag&&release?.PreferMirror==preferMirror
+        : release is null&&failure?.Message.Contains(expectedFailure,StringComparison.Ordinal)==true,
+        label);
+    Check(progress.Items.Select(p=>p.Completed).SequenceEqual([1,2])&&
+        progress.Items.Select(p=>p.Source).ToHashSet(StringComparer.Ordinal).SetEquals(["GitHub","Gitee"]),
+        label+" reports both completed source checks");
+}
+await CheckUpdateSources("both sources have installed version","v0.1.0","v0.1.0");
+await CheckUpdateSources("both valid but mirror is older","v0.0.9","v0.1.0");
+await CheckUpdateSources("mirror has update, GitHub matches","v0.2.0","v0.1.0","v0.2.0",true);
+await CheckUpdateSources("GitHub has update, mirror matches","v0.1.0","v0.2.0","v0.2.0",false);
+await CheckUpdateSources("same installed mirror cannot confirm latest when GitHub down","v0.1.0",null,expectedFailure:"GitHub 更新服务");
+await CheckUpdateSources("same installed GitHub cannot confirm latest when mirror down",null,"v0.1.0",expectedFailure:"Gitee 更新服务");
+await CheckUpdateSources("both sources unavailable",null,null,expectedFailure:"GitHub 与 Gitee");
+await CheckUpdateSources("GitHub update usable while mirror down",null,"v0.2.0","v0.2.0",false);
+await CheckUpdateSources("mirror update usable while GitHub down","v0.2.0",null,"v0.2.0",true);
+await CheckUpdateSources("higher verified version wins","v0.2.0","v0.3.0","v0.3.0",false);
+await CheckUpdateSources("identical version and digest prefer mirror","v0.2.0","v0.2.0","v0.2.0",true);
+await CheckUpdateSources("missing mirror metadata is not confirmation",null,"v0.1.0",expectedFailure:"Gitee 更新服务",unavailableStatus:HttpStatusCode.NotFound);
+await CheckUpdateSources("missing GitHub release is not confirmation","v0.1.0",null,expectedFailure:"GitHub 更新服务",unavailableStatus:HttpStatusCode.NotFound);
+await CheckUpdateSources("invalid mirror version is not confirmation","invalid","v0.1.0",expectedFailure:"Gitee 更新服务");
+await CheckUpdateSources("invalid GitHub version is not confirmation","v0.1.0","invalid",expectedFailure:"GitHub 更新服务");
+await CheckUpdateSources("invalid mirror digest is not confirmation","v0.1.0","v0.1.0",expectedFailure:"Gitee 更新服务",mirrorHash:"invalid");
+await CheckUpdateSources("same newer version with disagreeing digest uses official release","v0.2.0","v0.2.0","v0.2.0",false,mirrorHash:new string('0',64));
 Console.WriteLine($"{checks} checks passed; firmware: {generated}");
 if(args.Contains("--idf"))
 {
@@ -304,6 +341,21 @@ sealed class FakeHttp(byte[] payload,string hash):HttpMessageHandler
         if(url.Contains("/raw/"))return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
         if(url.Contains("/releases/latest"))return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent($"{{\"tag_name\":\"v0.2.0\",\"body\":\"test\",\"draft\":false,\"prerelease\":false,\"assets\":[{{\"name\":\"ESP32CubeMX-Setup.exe\",\"state\":\"uploaded\",\"size\":{payload.Length},\"digest\":\"sha256:{hash}\"}}]}}",Encoding.UTF8,"application/json")});
         return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new ByteArrayContent(payload)});
+    }
+}
+
+sealed class FakeReleaseCheckHttp(string? mirrorTag,string? githubTag,int size,string hash,HttpStatusCode unavailableStatus,string? mirrorHash):HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
+    {
+        bool mirror=request.RequestUri!.Host=="gitee.com";
+        string? tag=mirror?mirrorTag:githubTag;
+        if(tag is null)return Task.FromResult(new HttpResponseMessage(unavailableStatus));
+        string json=mirror
+            ?JsonSerializer.Serialize(new{tag,size,sha256=mirrorHash??hash,notes="test",force_update=false})
+            :JsonSerializer.Serialize(new{tag_name=tag,body="test",draft=false,prerelease=false,assets=new[]{
+                new{name=UpdateManager.InstallerAsset,state="uploaded",size,digest="sha256:"+hash}}});
+        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent(json,Encoding.UTF8,"application/json")});
     }
 }
 

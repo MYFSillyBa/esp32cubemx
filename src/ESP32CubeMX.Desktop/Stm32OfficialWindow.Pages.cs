@@ -25,6 +25,7 @@ internal sealed partial class Stm32OfficialWindow
         if (device is null || project is null) return Card(Text("请先选择芯片。"));
         if(!string.Equals(clockViewportDevice, device.Entry.Id, StringComparison.Ordinal))
         { clockViewportDevice=device.Entry.Id; clockViewportOffset=default; }
+        if(BuildScopedClockPreview() is {} scopedClock)return scopedClock;
         var graph=database.LoadClock(device);
         var rcc=device.Peripherals.FirstOrDefault(p=>p.Name.Equals("RCC", StringComparison.OrdinalIgnoreCase));
         var profile=rcc is null?null:database.LoadProfile(rcc);

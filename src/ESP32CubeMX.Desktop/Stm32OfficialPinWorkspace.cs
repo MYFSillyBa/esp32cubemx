@@ -127,9 +127,11 @@ internal sealed partial class Stm32OfficialWindow
         void ShowPeripheral(Stm32OfficialIp ip)
         {
             selectedIp=ip.Instance;
+            // Keep the peripheral tab bound to the highlighted resource even when another tab opens.
+            ipHost.Content=BuildIpEditor(ip.Instance);
             if(ip==rtos) inspector.SelectedIndex=2;
             else if(string.Equals(ip.Name,"GPIO",StringComparison.OrdinalIgnoreCase))inspector.SelectedIndex=0;
-            else {inspector.SelectedIndex=1;ipHost.Content=BuildIpEditor(ip.Instance);}
+            else inspector.SelectedIndex=1;
             FillResources();
         }
         void FillResources()

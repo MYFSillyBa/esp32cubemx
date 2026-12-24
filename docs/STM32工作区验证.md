@@ -14,6 +14,11 @@ dotnet run --no-build -c Release --project tests/ESP32CubeMX.Smoke -- "$smoke/al
 dotnet run --no-build -c Release --project tests/ESP32CubeMX.Smoke -- "$smoke/pin-catalog" --pin-catalog
 dotnet run --no-build -c Release --project tests/ESP32CubeMX.UiSmoke -- --output "$env:TEMP"
 dotnet run --no-build -c Release --project tests/ESP32CubeMX.UiSmoke -- --trustzone --output "$env:TEMP"
+dotnet run --no-build -c Release --project tests/ESP32CubeMX.Smoke -- "$smoke/clock-number" --stm32-clock-number-only
+dotnet run --no-build -c Release --project tests/ESP32CubeMX.Smoke -- "$smoke/contexts" --stm32-context-only
+dotnet run --no-build -c Release --project tests/ESP32CubeMX.Smoke -- "$smoke/pin-workflow" --pin-workflow-only
+dotnet run --no-build -c Release --project tests/ESP32CubeMX.UiSmoke -- --package-layout
+dotnet run --no-build -c Release --project tests/ESP32CubeMX.UiSmoke -- --pin-resource-synthetic
 ~~~
 
 UI 测试会打印本次新目录。四种默认型号是 F407VGTx、H743VIHx、G474RETx、F103C8Tx；可用 <code>--devices STM32F407VGTx,STM32H743VIHx</code> 指定子集。可用 <code>--capture-only</code> 只记录界面截图。输出包括项目文件和各型号的引脚/时钟 PNG；只截本软件本身。

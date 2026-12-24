@@ -459,15 +459,23 @@ internal sealed class Stm32OfficialPackageView : UserControl
             .ToList();
 
         int count = ordered.Count;
-        int perSide = (int)Math.Ceiling(count / 2.0);
-        double bodyWidth = perSide * (PadSize + PadGap) + PadGap;
-        double bodyHeight = 90;
-        double labelBand = LabelWidth + PadSize + 12;
+        // Only apply the conventional two-edge geometry to complete 1..N lead sets.
+        // A gap, odd count or numbered exposed pad is not evidence of its physical location.
+        if (count == 0 || count % 2 != 0 || ordered.Where((pin, i) =>
+                !int.TryParse(pin.Position.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var n) || n != i + 1).Any())
+        {
+            BuildPadList(ordered);
+            return;
+        }
+
+        int perSide = count / 2;
+        double bodyWidth = 136;
+        double bodyHeight = perSide * (PadSize + PadGap) + PadGap;
         double totalWidth = bodyWidth + 2 * (BodyMargin + LabelWidth);
-        double totalHeight = bodyHeight + 2 * labelBand;
+        double totalHeight = bodyHeight + 2 * BodyMargin;
 
         double bodyX = BodyMargin + LabelWidth;
-        double bodyY = labelBand;
+        double bodyY = BodyMargin;
 
         var body = new Border
         {
@@ -509,18 +517,15 @@ internal sealed class Stm32OfficialPackageView : UserControl
         for (int i = 0; i < count; i++)
         {
             var pin = ordered[i];
-            bool bottom = i >= perSide;
-            int index = bottom ? i - perSide : i;
-            double offset = PadGap + index * (PadSize + PadGap);
-
-            double padX = bodyX + offset;
-            double padY = bottom ? bodyY + bodyHeight + 2 : bodyY - PadSize - 2;
-            double labelX = padX + PadSize / 2 - LabelWidth / 2;
-            double labelY = bottom
-                ? padY + PadSize + 6 + LabelWidth / 2 - LabelHeight / 2
-                : padY - 6 - LabelWidth / 2 - LabelHeight / 2;
-
-            AddPin(pin, padX, padY, labelX, labelY, LabelWidth, bottom ? -90 : 90);
+            // Top view (ST DS12992, figures 3 and 5): pin 1 at upper left;
+            // left edge counts down, right edge counts up. Opposite leads sum to N + 1.
+            bool right = i >= perSide;
+            int row = right ? count - 1 - i : i;
+            double padX = right ? bodyX + bodyWidth + 2 : bodyX - PadSize - 2;
+            double padY = bodyY + PadGap + row * (PadSize + PadGap);
+            double labelX = right ? padX + PadSize + 4 : padX - LabelWidth - 4;
+            double labelY = padY + (PadSize - LabelHeight) / 2;
+            AddPin(pin, padX, padY, labelX, labelY, LabelWidth);
         }
 
         _canvas.Width = totalWidth;

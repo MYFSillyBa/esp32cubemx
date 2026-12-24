@@ -76,6 +76,11 @@ internal static partial class Program
     {
         Click(w,box);
         w.KeyPressQwerty(PhysicalKey.A,RawInputModifiers.Control);w.KeyReleaseQwerty(PhysicalKey.A,RawInputModifiers.Control);
+        string? original=box.Text;
+        w.KeyTextInput("13");
+        w.KeyPressQwerty(PhysicalKey.Escape,RawInputModifiers.None);w.KeyReleaseQwerty(PhysicalKey.Escape,RawInputModifiers.None);Pump();
+        Check(box.IsFocused && box.Text==original,"Escape restores the old clock value without leaving the editor");
+        // Do not click again: a new edit in the same focus session must work.
         w.KeyTextInput(text);w.KeyPressQwerty(PhysicalKey.Enter,RawInputModifiers.None);w.KeyReleaseQwerty(PhysicalKey.Enter,RawInputModifiers.None);Pump();
     }
     private static partial void CheckClock(Window w,Stm32OfficialClockGraph graph,string projectPath)
@@ -131,6 +136,6 @@ internal static partial class Program
         TypeIn(w,box,mhz);ClickButton(w,"保存");
         var saved=Stm32OfficialProjectStore.Load(projectPath);
         var edit=saved.Actions.LastOrDefault(a=>a.Name=="HSE_VALUE"||a.Kind==Stm32OfficialActionKind.Clock&&a.Target.Equals(node.Id,StringComparison.OrdinalIgnoreCase));
-        Check(edit!=null&&(edit.Value==mhz+"000000"||edit.Value==mhz),graph.Name+": typing "+mhz+" MHz on the diagram and pressing Enter was persisted");
+        Check(edit!=null&&(edit.Value==mhz+"000000"||edit.Value==mhz),graph.Name+": after Escape, typing "+mhz+" MHz without refocusing and pressing Enter was persisted");
     }
 }

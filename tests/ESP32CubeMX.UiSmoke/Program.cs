@@ -22,6 +22,15 @@ internal static partial class Program
             bool captureOnly = args.Contains("--capture-only", StringComparer.Ordinal);
             string? after(string key) => Array.IndexOf(args, key) is int i && i >= 0 && i + 1 < args.Length ? args[i+1] : null;
             phase = after("--phase") ?? "all"; if(phase is not ("all" or "gestures" or "pins" or "clock")) throw new ArgumentException("Unknown test phase");
+            if (args.Contains("--package-layout", StringComparer.Ordinal))
+            {
+                UiSmokeApp.Start();
+                CheckTwoEdgeLayouts();
+                Console.WriteLine($"{checks} package-layout checks passed.");
+                return 0;
+            }
+            if(args.Contains("--pin-resource-synthetic",StringComparer.Ordinal))
+            { CheckSyntheticPeripheralSelection(); Console.WriteLine($"{checks} synthetic pin-resource UI checks passed."); return 0; }
             var install = Stm32OfficialDatabase.DiscoverInstallation();
             if (install is null) { Console.Error.WriteLine("STM32CubeMX database is required; UI tests were not run."); return 2; }
             var output = Path.Combine(Path.GetFullPath(after("--output") ?? Path.GetTempPath()), "stm32-ui-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N")[..6]);
@@ -29,6 +38,7 @@ internal static partial class Program
             Console.WriteLine("OUTPUT: "+output);
             var db = Stm32OfficialDatabase.Open(install);
             UiSmokeApp.Start();
+            if (!captureOnly && phase == "all") CheckTwoEdgeLayouts();
             if(args.Contains("--trustzone",StringComparer.Ordinal)){CheckTrustZoneWindows(db,output);CheckNonBinaryContext(db,output);Console.WriteLine($"{checks} TrustZone UI checks passed. {output}");return 0;}
             var models = after("--devices")?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? ["STM32F407VGTx", "STM32H743VIHx", "STM32G474RETx", "STM32F103C8Tx"];
             foreach (var model in models)
@@ -47,6 +57,7 @@ internal static partial class Program
                 Check(w.Title!.Contains(project.Name), model+": real official window loaded the selected device");
                 Shot(w,Path.Combine(output,model+"-pins.png"));
                 if(!captureOnly && phase is not "clock") CheckPins(w,device,path);
+                if(!captureOnly && (phase is "all" or "pins")) CheckPeripheralSelection(w,device);
                 ClickButton(w,"时钟配置");
                 Shot(w,Path.Combine(output,model+"-clock.png"));
                 if(!captureOnly && phase is "all" or "clock") CheckClock(w,db.LoadClock(device),path);

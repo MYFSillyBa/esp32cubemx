@@ -81,11 +81,20 @@ public sealed class UpdateManager : IDisposable
         var m=await mirror;var g=await github;
         token.ThrowIfCancellationRequested();
         progress?.Report(new(2,mirrorFirst?"GitHub":"Gitee",!(mirrorFirst?g:m).Failed));
-        if(m.Failed&&g.Failed)throw new IOException("GitHub 与 Gitee 更新服务暂时无法访问。");
+        if(m.Failed&&g.Failed)throw new IOException("GitHub 与 Gitee 更新服务暂时无法访问或返回无效发布信息，无法确认是否有新版本。");
         if(m.Release is { HasInstaller:true } mirrored && g.Release is { HasInstaller:true } official &&
-           mirrored.Version == official.Version && (!mirrored.Sha256.Equals(official.Sha256,StringComparison.OrdinalIgnoreCase) || mirrored.Size != official.Size))
+           mirrored.Version>installed && mirrored.Version == official.Version &&
+           (!mirrored.Sha256.Equals(official.Sha256,StringComparison.OrdinalIgnoreCase) || mirrored.Size != official.Size))
             return official;
-        return new[]{m.Release,g.Release}.Where(r=>r is not null).OrderByDescending(r=>r!.Version).ThenByDescending(r=>r!.HasInstaller).ThenByDescending(r=>r!.PreferMirror).FirstOrDefault();
+        var update=new[]{m.Release,g.Release}
+            .Where(r=>r is not null&&r.Version>installed)
+            .OrderByDescending(r=>r!.Version).ThenByDescending(r=>r!.HasInstaller).ThenByDescending(r=>r!.PreferMirror).FirstOrDefault();
+        // An older or matching version from only one source cannot establish that we're up to date.
+        if(update is null&&(m.Failed||g.Failed))
+            throw new IOException(m.Failed
+                ?"Gitee 更新服务暂时无法访问或返回无效发布信息。GitHub 暂未发现新版本，无法确认是否已是最新版本。"
+                :"GitHub 更新服务暂时无法访问或返回无效发布信息。Gitee 暂未发现新版本，无法确认是否已是最新版本。");
+        return update;
     }
 
     private async Task<(ReleaseUpdate? Release,bool Failed)> CheckMirror(CancellationToken token)
@@ -94,10 +103,11 @@ public sealed class UpdateManager : IDisposable
         {
             using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token);timeout.CancelAfter(TimeSpan.FromSeconds(5));
             using var response=await Get(new Uri(Gitee+"/raw/main/updates/latest.json"),HttpCompletionOption.ResponseContentRead,timeout.Token);
-            if(response.StatusCode==HttpStatusCode.NotFound)return(null,false);
+            if(response.StatusCode==HttpStatusCode.NotFound)return(null,true);
             var manifest=await response.Content.ReadFromJsonAsync<MirrorManifest>(cancellationToken:timeout.Token);
-            if(manifest is null)return(null,false);
-            return(Create(manifest.tag,manifest.notes,manifest.force_update,manifest.size,manifest.sha256,true),false);
+            if(manifest is null)return(null,true);
+            var update=Create(manifest.tag,manifest.notes,manifest.force_update,manifest.size,manifest.sha256,true);
+            return(update,update is null);
         }
         catch(Exception e) when(e is HttpRequestException or OperationCanceledException or IOException or JsonException){return(null,true);}
     }
@@ -108,20 +118,21 @@ public sealed class UpdateManager : IDisposable
         {
             using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token);timeout.CancelAfter(TimeSpan.FromSeconds(10));
             using var response=await Get(new Uri("https://api.github.com/repos/MYFSillyBa/esp32cubemx/releases/latest"),HttpCompletionOption.ResponseContentRead,timeout.Token);
-            if(response.StatusCode==HttpStatusCode.NotFound)return(null,false);
+            if(response.StatusCode==HttpStatusCode.NotFound)return(null,true);
             var release=await response.Content.ReadFromJsonAsync<GitHubRelease>(cancellationToken:timeout.Token);
-            if(release is null||release.draft||release.prerelease)return(null,false);
+            if(release is null||release.draft||release.prerelease)return(null,true);
             var asset=release.assets?.FirstOrDefault(a=>a.name==InstallerAsset&&a.state=="uploaded"&&a.digest?.StartsWith("sha256:",StringComparison.OrdinalIgnoreCase)==true);
             string notes=release.body??"";
             bool force=notes.Contains(ForceMarker,StringComparison.Ordinal);
-            return(Create(release.tag_name,notes.Replace(ForceMarker,"").Trim(),force,asset?.size??0,asset?.digest?[7..]??"",false),false);
+            var update=Create(release.tag_name,notes.Replace(ForceMarker,"").Trim(),force,asset?.size??0,asset?.digest?[7..]??"",false);
+            return(update,update is null);
         }
         catch(Exception e) when(e is HttpRequestException or OperationCanceledException or IOException or JsonException){return(null,true);}
     }
 
     private ReleaseUpdate? Create(string? tag,string? notes,bool force,long size,string? hash,bool mirror)
     {
-        if(tag is null||!Regex.IsMatch(tag,@"^[vV]?\d+\.\d+\.\d+$")||!Version.TryParse(tag.TrimStart('v','V'),out var version)||version<=installed)return null;
+        if(tag is null||!Regex.IsMatch(tag,@"^[vV]?\d+\.\d+\.\d+$")||!Version.TryParse(tag.TrimStart('v','V'),out var version))return null;
         var update=new ReleaseUpdate(tag,version,notes??"",force,size,hash??"",mirror);
         return mirror&&!IsValid(update)?null:update;
     }

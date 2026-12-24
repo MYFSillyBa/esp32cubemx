@@ -10,8 +10,28 @@ internal static class Stm32ContextAndClockTests
             if (!condition) throw new InvalidOperationException("FAIL: " + what);
             Console.WriteLine("PASS: " + what); passed++;
         }
+        // Synthetic, minimal projection of ST's LPBAM_LPTIM_PWMGen.ioc: both configurations
+        // can advertise LPBAM and TrustZoneDisabled; the named scope, not either flag, distinguishes them.
+        const string reference="STM32U575ZITxQ";
+        string multi=string.Join('\n', new[]{ "Mcu.UserName="+reference, "MultiConf.NbConfig=2", "MultiConf.Active=",
+            @"ProjectManager.LPBAM.generateCode=PWMGen\:true;S1.Q1>PWMUpdate\=true;",
+            "CONF1.ConfName=", "CONF1.Mcu.UserName="+reference, "CONF1.Mcu.ContextProject=TrustZoneDisabled",
+            "CONF1.Mcu.IP2=LPBAM", "CONF1.RCC.HCLKFreq_Value=160000000",
+            "CONF2.ConfName=PWMGen", "CONF2.Mcu.UserName="+reference, "CONF2.Mcu.ContextProject=TrustZoneDisabled",
+            "CONF2.Mcu.IP1=LPBAM", "CONF2.RCC.HCLKFreq_Value=16000000" });
+        var scoped=Stm32LpbamClockSnapshot.Read(multi,reference);
+        Check(scoped.IsMultiConfiguration && scoped.Scopes.Count==2 && !scoped.Scopes[0].IsApplication &&
+              scoped.Scopes[0].Fields["RCC.HCLKFreq_Value"]=="160000000" && scoped.Scopes[1].IsApplication &&
+              scoped.Scopes[1].Name=="PWMGen" && scoped.Scopes[1].Fields["RCC.HCLKFreq_Value"]=="16000000",
+              "main and named LPBAM clock values stay isolated, including with a blank MultiConf.Active");
+        Check(Stm32LpbamClockSnapshot.Read(multi.Replace("CONF2.ConfName=PWMGen","CONF2.ConfName=Unknown"),reference)
+              is { IsMultiConfiguration:true, Scopes.Count:0 } &&
+              Stm32LpbamClockSnapshot.Read(multi,"STM32F407VGTx").Scopes.Count==0 &&
+              Stm32LpbamClockSnapshot.Read(multi.Replace("TrustZoneDisabled","TrustZoneEnabled"),reference).Scopes.Count==0 &&
+              !Stm32LpbamClockSnapshot.Read("Mcu.UserName="+reference,reference).IsMultiConfiguration,
+              "unknown or other-device scopes are not guessed; ordinary projects keep the normal clock page");
         string? install = Stm32OfficialDatabase.DiscoverInstallation();
-        if (install is null) { Console.WriteLine("SKIP: STM32CubeMX not installed; cannot audit local project contexts."); return 0; }
+        if (install is null) { Console.WriteLine("SKIP: STM32CubeMX not installed; cannot audit local project contexts."); return passed; }
         var db = Stm32OfficialDatabase.Open(install);
         var engine = new Stm32CubeMxEngine(db);
         Stm32DeviceEntry Find(string reference) => db.Entries.First(x => x.ReferenceName == reference);

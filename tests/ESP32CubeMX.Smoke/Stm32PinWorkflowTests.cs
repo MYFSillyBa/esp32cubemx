@@ -103,6 +103,7 @@ internal static class Stm32PinWorkflowTests
     {
         int checks=0;
         void Check(bool test,string label){if(!test)throw new InvalidDataException("FAIL: "+label);Console.WriteLine("PASS: "+label);checks++;}
+        Stm32GpioReadbackTests.Run(Check);
         var p=new Stm32OfficialPin("PA9","68","I/O",[new("USART1_TX","",7),new("GPIO","Input,Output,Analog,EVENTOUT,EXTI",null)]);
         var options=Stm32OfficialPinEditing.Choices(p);
         Check(options[0].Value==""&&options.Any(x=>x.Value=="GPIO_Output")&&options.Any(x=>x.Value=="GPIO_EXTI9")&&options.Any(x=>x.Value=="EVENTOUT")&&options.Single(x=>x.Value=="USART1_TX").Alternate==7&&!options.Any(x=>x.Value=="GPIO"),"pin inspector expands actual MCU IOModes, preserves pin AF, starts with Unassigned");

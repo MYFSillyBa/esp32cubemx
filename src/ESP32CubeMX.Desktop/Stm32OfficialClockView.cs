@@ -36,7 +36,7 @@ internal sealed class Stm32OfficialClockView : UserControl
 
     public Stm32OfficialClockView(Stm32OfficialClockGraph graph, IEnumerable<Stm32OfficialParameter> parameters,
         IReadOnlyDictionary<string,string> values, Action<Stm32OfficialAction> commit, Action<Stm32OfficialClockNode,string,double> resolve, Action<string> status,
-        Vector offset, Action<Vector> offsetChanged, IEnumerable<string> modes, string model)
+        Vector offset, Action<Vector> offsetChanged, IEnumerable<string> modes, string model, bool readOnly=false)
     {
         this.graph = graph; this.values = values; this.commit = commit; this.resolve=resolve; this.status = status;
         rccModes=modes.ToHashSet(StringComparer.OrdinalIgnoreCase);this.model=model;
@@ -45,6 +45,8 @@ internal sealed class Stm32OfficialClockView : UserControl
         viewport = new ScrollViewer { Content = canvas, Background = Brushes.White,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         AutomationProperties.SetAutomationId(viewport,"stm32-clock-scroll");
+        // Disable all child edit controls in a scoped IOC preview, but not its scroll viewer.
+        canvas.IsEnabled=!readOnly;
         Content = viewport;
         Build();
         bool restored = false;
@@ -292,27 +294,33 @@ internal sealed class Stm32OfficialClockView : UserControl
                 TextAlignment=TextAlignment.Center, Background=!available?Brush.Parse("#E3E4E5"):kind.Contains("source",StringComparison.OrdinalIgnoreCase)?SourceFill:Brushes.White };
             if(!box.IsReadOnly&&p is not null)
             {
-                bool consumed=false,cancelled=false;
+                bool consumed=false;
                 void Accept()
                 {
-                    if(released||consumed||cancelled)return;
+                    if(released||consumed)return;
                     var txt=(box.Text??"").Trim();
                     if(txt==displayed)return;
                     if(!Number(txt,out var entered)&&(!double.TryParse(txt,NumberStyles.Float,CultureInfo.CurrentCulture,out entered)||!double.IsFinite(entered)))
                     {status(node.Id+"：请输入有效数字。");box.Text=displayed;return;}
-                    double actual=entered*Scale(p);
-                    if(!double.IsFinite(actual)||(Number(p.Minimum,out var min)&&actual<min)||(Number(p.Maximum,out var max)&&actual>max)
-                        ||(p.Type.Contains("int",StringComparison.OrdinalIgnoreCase)&&actual!=Math.Truncate(actual)))
+                    double actual; string encoded;
+                    if(p.Type.Contains("int",StringComparison.OrdinalIgnoreCase))
+                    {
+                        if(!Stm32RccIntegerInput.TryIntegerRaw(txt,p.Display,CultureInfo.CurrentCulture,out var exact))
+                        {status(node.Id+"：数值不在官方 RCC 参数允许的范围内。");box.Text=displayed;return;}
+                        actual=(double)exact; encoded=exact.ToString("0",CultureInfo.InvariantCulture);
+                    }
+                    else {actual=entered*Scale(p); encoded=Format(actual);}
+                    if(!double.IsFinite(actual)||(Number(p.Minimum,out var min)&&actual<min)||(Number(p.Maximum,out var max)&&actual>max))
                     {status(node.Id+"：数值不在官方 RCC 参数允许的范围内。");box.Text=displayed;return;}
                     if(Number(raw,out var old)&&actual.Equals(old)){box.Text=displayed;return;}
                     consumed=true;
                     if(kind=="activeoutput")resolve(node,name,actual);
                     else if(kind is "devisor" or "multiplicator" or "multiplicatorfrac" or "fractional")
-                        commit(new(Stm32OfficialActionKind.Clock,name,name,Format(actual),Format(actual)));
-                    else Apply(name,Format(actual));
+                        commit(new(Stm32OfficialActionKind.Clock,name,name,encoded,encoded));
+                    else Apply(name,encoded);
                 }
-                box.GotFocus+=(_,_)=>{cancelled=false;box.SelectAll();};
-                box.KeyDown+=(_,e)=>{if(e.Key==Key.Enter){Accept();e.Handled=true;}else if(e.Key==Key.Escape){cancelled=true;box.Text=displayed;box.SelectAll();e.Handled=true;}};
+                box.GotFocus+=(_,_)=>box.SelectAll();
+                box.KeyDown+=(_,e)=>{if(e.Key==Key.Enter){Accept();e.Handled=true;}else if(e.Key==Key.Escape){box.Text=displayed;box.SelectAll();e.Handled=true;}};
                 box.LostFocus+=(_,_)=>Accept();
             }
             field=box;

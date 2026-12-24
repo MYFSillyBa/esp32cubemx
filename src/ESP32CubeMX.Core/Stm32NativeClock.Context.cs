@@ -70,7 +70,7 @@ public static partial class Stm32NativeClock
             }
         }
     }
-    static readonly ConcurrentDictionary<string,Predicate> ParsedConditions=new(StringComparer.Ordinal);
+    static readonly BoundedCache<string,Predicate> ParsedConditions=new(8192,StringComparer.Ordinal);
     static Predicate ParseCondition(string s)
     {
         int p=0,depth=0;
@@ -97,10 +97,6 @@ public static partial class Stm32NativeClock
     internal static bool? Expression(string s,Func<string,string?> val,Func<string,bool?> flag)
     {
         s=s.Trim();if(s.Length==0)return true;
-        if(!ParsedConditions.TryGetValue(s,out var predicate)){
-            predicate=ParseCondition(s);
-            if(ParsedConditions.Count<8192)ParsedConditions.TryAdd(s,predicate);
-        }
-        return predicate.Eval(val,flag);
+        return ParsedConditions.GetOrAdd(s,ParseCondition).Eval(val,flag);
     }
 }

@@ -605,7 +605,7 @@ public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
         try
         {
             var w=Prepare(start.Project!);w.CheckEditableContext();ct.ThrowIfCancellationRequested();
-            var ioc=Stm32NativeClock.ApplyTarget(db,w.D,w.Text(),node,field,hz);ct.ThrowIfCancellationRequested();
+            var ioc=Stm32NativeClock.ApplyTarget(db,w.D,w.Text(),node,field,hz,ct);ct.ThrowIfCancellationRequested();
             w.V=Map(ioc);w.CheckStructure();
             return new(true,Adopt(w,ioc),LocalLog,[]);
         }

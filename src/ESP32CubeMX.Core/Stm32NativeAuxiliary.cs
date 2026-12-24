@@ -16,7 +16,7 @@ public static class Stm32NativeAuxiliary
     public sealed record NvicView(string Group,IReadOnlyList<Stm32OfficialChoice> Groups,int? PreMaximum,int? SubMaximum,IReadOnlyList<NvicRow> Items,string Note);
     public sealed record DmaView(bool Allocated,string Lane,bool CanAdd,bool CanDelete,IReadOnlyList<string> Lanes,IReadOnlyList<DmaField> Fields,string Note);
     private static readonly ConditionalWeakTable<Stm32OfficialIpProfile,XElement> Xml = new();
-    private static XElement Schema(Stm32OfficialIpProfile p)=>Xml.GetValue(p,profile=>{
+    internal static XElement Schema(Stm32OfficialIpProfile p)=>Xml.GetValue(p,profile=>{
         if(string.IsNullOrEmpty(profile.SourceFile))throw Fail("找不到器件 XML。");
         using var r=XmlReader.Create(profile.SourceFile,new XmlReaderSettings{DtdProcessing=DtdProcessing.Prohibit,XmlResolver=null});
         return XElement.Load(r);
@@ -66,11 +66,12 @@ public static class Stm32NativeAuxiliary
             if(!Ips(v).Contains(action.Target)||modes.Length==0)throw Fail("该实例尚未启用可确认的模式。");
             var row=Stm32PeripheralParameters.Project(device,p,modes,v,[]).FirstOrDefault(x=>x.Parameter.Name==action.Name)??throw Fail("当前模式不含此参数。");
             if(!Stm32PeripheralParameters.Valid(row,action.Value,out var why))throw Fail(why);
-            var key=action.Target+"."+action.Name;
+            string savedName=action.Target=="ADC1"&&action.Name=="SamplingTime"&&Stm32NativeAdc.Supports(device,p.Ip)?Stm32NativeAdc.SampleKey:action.Name;
+            var key=action.Target+"."+savedName;
             if(v.ContainsKey(key+".Ext"))throw Fail("此参数带外部表达式；不能覆盖该约束。");
             var list=action.Target+".IPParameters";
             var fields=v.GetValueOrDefault(list,"").Split(',',StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries).ToList();
-            if(!fields.Contains(action.Name))fields.Add(action.Name);v[list]=string.Join(',',fields);v[key]=action.Value;
+            if(!fields.Contains(savedName))fields.Add(savedName);v[list]=string.Join(',',fields);v[key]=action.Value;
             if(action.Name is "Mode" or "WordLength" or "DataSize" or "VirtualMode" or "VirtualType" or "Direction"){
                 foreach(var request in Requests(v).Where(r=>r.Name.StartsWith(action.Target+"_",StringComparison.Ordinal))){
                     try{_ = RequestFlags(db,device,v,action.Target,request.Name);}
@@ -103,7 +104,7 @@ public static class Stm32NativeAuxiliary
             // IOC pin keys escape labels internally e.g. PH0-OSC_IN (PH0); use database's IOC codec.
             if(!v.TryGetValue(pin+".Signal",out var s))continue;
             yield return(pin,s,v.GetValueOrDefault(pin+".Mode",""));
-            if(!s.StartsWith("S_",StringComparison.Ordinal))continue;var pref="SH."+s+".";
+            if(!s.StartsWith("S_",StringComparison.Ordinal)&&!Regex.IsMatch(s,@"^ADCx_IN(?:[0-9]|1[0-5])$"))continue;var pref="SH."+s+".";
             for(var n=0;n<Count(v,pref+"ConfNb");n++){if(!v.TryGetValue(pref+n,out var sh))continue;var parts=sh.Split(',',2,StringSplitOptions.TrimEntries);yield return(pin,parts[0],parts.Length==2?parts[1]:"");}
         }
     }
@@ -263,6 +264,12 @@ public static class Stm32NativeAuxiliary
     private static HashSet<string> RequestFlags(Stm32OfficialDatabase db,Stm32OfficialDevice dev,Dictionary<string,string> v,string owner,string req)
     {
         var flags=new HashSet<string>(StringComparer.Ordinal);var p=Profile(db,dev,owner);
+        if(owner=="ADC1"&&req=="ADC1"&&Stm32NativeAdc.Supports(dev,p.Ip)){
+            var adcPins=PhysicalSignals(dev);
+            var active=Pins(v).Where(q=>q.Signal.StartsWith("ADC1_",StringComparison.Ordinal)&&adcPins.TryGetValue(q.Pin,out var names)&&names.Contains(q.Signal)).ToArray();
+            if(active.Length!=1||active[0].Signal!="ADC1_"+active[0].Mode||!Stm32NativeAdc.RecordedSingle(p,active[0].Mode,v)||Ips(v).Any(i=>Regex.IsMatch(i,@"^ADC[2-9]\d*$")))throw Fail("ADC DMA 需要独立的单端单通道 ADC1 常规转换。");
+            flags.Add("TEMP_ADC1_REQUEST_SEM");flags.Add("TEMP_ADC1_IP_SEM");return flags;
+        }
         var r=Regex.Match(req,@"^((?:USART|UART|LPUART|I2C|SPI)\d+)_(RX|TX)$");
         if(!r.Success||r.Groups[1].Value!=owner)throw Fail("此 DMA 请求的功能模式规则尚未独立核验。");
         var physical=PhysicalSignals(dev);var pins=Pins(v).Where(x=>x.Signal.StartsWith(owner+"_",StringComparison.Ordinal)&&physical.TryGetValue(x.Pin,out var known)&&known.Contains(x.Signal)).ToArray();
@@ -382,7 +389,7 @@ public static class Stm32NativeAuxiliary
             else{
                 for(int i=0;i<fields.Count;i++){
                     var row=fields[i];var parameter=p.Parameters.FirstOrDefault(d=>d.Name==row.Name);
-                    var choices=DmaChoices(p,def,row.Name);
+                    var choices=DmaChoices(p,def,row.Name);if(owner=="ADC1"&&row.Name=="Mode")choices=[];
                     if(row.Value.Length==0||!choices.Any(c=>c.Value==row.Value))choices=[];
                     var labels=p.Parameters.Where(d=>d.Name==row.Name).SelectMany(d=>d.Choices).Where(c=>c.Value==row.Value&&c.Label.Length>0).Select(c=>c.Label).Distinct().ToArray();
                     fields[i]=row with{Label=string.IsNullOrWhiteSpace(parameter?.Label)?row.Name:parameter.Label,Choices=choices,DisplayValue=labels.Length==1?labels[0]:row.Value};
@@ -413,6 +420,7 @@ public static class Stm32NativeAuxiliary
             if(a.Name is not("Mode" or "Priority" or "MemInc" or "PeriphInc"))throw Fail("该字段与其他路由/控制位关联，暂不支持独立编辑。");
             var actual=v.GetValueOrDefault(req.Prefix+"RequestParameters","").Split(',');
             if(!actual.Contains(a.Name)||!v.ContainsKey(req.Prefix+a.Name))throw Fail("该配置尚未注册此参数。");
+            if(owner=="ADC1"&&a.Name=="Mode")throw Fail("ADC 连续转换与 DMA 循环的关联约束尚未支持。");
             if(!DmaChoices(p,definition,a.Name).Any(c=>c.Value==a.Value))throw Fail("该芯片/请求不允许该 DMA 参数值。");
             v[req.Prefix+a.Name]=a.Value;return;
         }
@@ -451,14 +459,17 @@ public static class Stm32NativeAuxiliary
             string value;
             if(key=="Instance")value=lane;
             else{
-                var defs=p.Parameters.Where(d=>d.Name==key&&d.Visible&&(key=="SyncPolarity"?d.Conditions.SequenceEqual(["SyncEnable=DISABLE"]):d.Conditions.Count==0)).ToList();
+                var defs=owner=="ADC1"&&key is ("PeriphDataAlignment" or "MemDataAlignment")
+                    ?Applicable(dev,p,key,RequestFlags(db,dev,v,owner,a.Target)).Where(d=>d.Visible).ToList()
+                    :p.Parameters.Where(d=>d.Name==key&&d.Visible&&(key=="SyncPolarity"?d.Conditions.SequenceEqual(["SyncEnable=DISABLE"]):d.Conditions.Count==0)).ToList();
                 if(defs.Count!=1)throw Fail("无法唯一确定该 UART 的 DMA 默认值："+key);
                 var choices=RefOptions(key);value=choices.Length==1?choices[0]:defs[0].DefaultValue;
                 if(value.Length==0||value=="null"||(choices.Length>0&&!choices.Contains(value))||(defs[0].Choices.Count>0&&!defs[0].Choices.Any(c=>c.Value==value&&string.IsNullOrEmpty(c.Condition))))throw Fail("无法安全使用 DMA 默认项："+key);
             }
             fields[key]=value;persisted.Add(key);
         }
-        if(fields.GetValueOrDefault("SyncEnable","DISABLE")!="DISABLE"||fields.GetValueOrDefault("MemDataAlignment")!="DMA_MDATAALIGN_BYTE"||fields.GetValueOrDefault("PeriphDataAlignment")!="DMA_PDATAALIGN_BYTE")throw Fail("该请求的默认字节对齐或同步规则未验证。");
+        string alignment=owner=="ADC1"?"HALFWORD":"BYTE";
+        if(fields.GetValueOrDefault("SyncEnable","DISABLE")!="DISABLE"||fields.GetValueOrDefault("MemDataAlignment")!="DMA_MDATAALIGN_"+alignment||fields.GetValueOrDefault("PeriphDataAlignment")!="DMA_PDATAALIGN_"+alignment)throw Fail("该请求的默认对齐或同步规则未验证。");
         var entry=new Req(list.Count,a.Target);fields["RequestParameters"]=string.Join(',',persisted);
         foreach(var kv in fields)v[entry.Prefix+kv.Key]=kv.Value;
         v["Dma.Request"+entry.Index]=entry.Name;v["Dma.RequestsNb"]=(list.Count+1).ToString();

@@ -143,12 +143,15 @@ public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
         internal bool Locked(string pin)=>Stm32OfficialPinEditing.Locked(P,pin)||Eq.Equals(V.GetValueOrDefault(pin+".Locked"),"true");
         internal bool UserOwned(string pin)=>Locked(pin)||!string.IsNullOrEmpty(V.GetValueOrDefault(pin+".GPIO_Label"));
         internal string Text(){Index(V,Pins,Ips);return Serialize(V);}
-        internal bool OwnsPin(string pin,string instance)=>Pins.TryGetValue(pin,out var signal)&&(signal.StartsWith(instance+"_",StringComparison.OrdinalIgnoreCase)||signal.StartsWith("S_"+instance+"_",StringComparison.OrdinalIgnoreCase)||pin.StartsWith("VP_"+instance+"_",StringComparison.OrdinalIgnoreCase));
+        private static bool IsSharedAdc(string signal)=>Regex.IsMatch(signal,@"^ADCx_IN(?:[0-9]|1[0-5])$");
+        internal bool OwnsPin(string pin,string instance)=>Pins.TryGetValue(pin,out var signal)&&(signal.StartsWith(instance+"_",StringComparison.OrdinalIgnoreCase)||signal.StartsWith("S_"+instance+"_",StringComparison.OrdinalIgnoreCase)||pin.StartsWith("VP_"+instance+"_",StringComparison.OrdinalIgnoreCase)||
+            (IsSharedAdc(signal)&&V.GetValueOrDefault("SH."+signal+".ConfNb")=="1"&&V.GetValueOrDefault("SH."+signal+".0","").StartsWith(instance+"_",StringComparison.Ordinal)));
+        internal string ConcreteAdc(string pin)=>Pins.TryGetValue(pin,out var signal)&&IsSharedAdc(signal)&&V.GetValueOrDefault("SH."+signal+".ConfNb")=="1"?V.GetValueOrDefault("SH."+signal+".0","").Split(',')[0]:signal??"";
         internal string ModeOf(string pin)
         {
             if(V.TryGetValue(pin+".Mode",out var mode))return mode;
             var signal=Pins.GetValueOrDefault(pin)??"";
-            if(signal.StartsWith("S_",StringComparison.Ordinal)&&V.GetValueOrDefault("SH."+signal+".ConfNb")=="1"&&V.TryGetValue("SH."+signal+".0",out var row))
+            if((signal.StartsWith("S_",StringComparison.Ordinal)||IsSharedAdc(signal))&&V.GetValueOrDefault("SH."+signal+".ConfNb")=="1"&&V.TryGetValue("SH."+signal+".0",out var row))
                 return row.Split(',',2).ElementAtOrDefault(1)??"";
             return "";
         }
@@ -156,7 +159,7 @@ public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
         {
             var removed=Pins.GetValueOrDefault(pin);
             Pins.Remove(pin);Auto.Remove(pin);
-            if(removed is not null&&removed.StartsWith("S_",StringComparison.Ordinal)&&!Pins.Values.Contains(removed,Eq))
+            if(removed is not null&&(removed.StartsWith("S_",StringComparison.Ordinal)||IsSharedAdc(removed))&&!Pins.Values.Contains(removed,Eq))
                 foreach(string shared in V.Keys.Where(k=>k.StartsWith("SH."+removed+".",StringComparison.Ordinal)).ToArray())V.Remove(shared);
             foreach(string k in V.Keys.Where(k=>k.StartsWith(pin+".",StringComparison.Ordinal)).ToArray())V.Remove(k);
         }
@@ -188,6 +191,16 @@ public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
                 }
                 var pad=known[0];if(pad.IsVirtual)continue;
                 if(!physical.Add(pad.Position))throw Reject("两个引脚定义占用同一个封装位置："+pad.Position);
+                if(IsSharedAdc(signal)){
+                    // Historical ADC1/2 shared analog pads must remain importable unchanged.
+                    // Only one concrete ADC owner is editable by our single-channel mode path.
+                    if(!int.TryParse(V.GetValueOrDefault("SH."+signal+".ConfNb"),out int n)||n<1||n>3)throw Reject("ADC 共享条目数不完整："+name);
+                    for(var i=0;i<n;i++){
+                        var row=V.GetValueOrDefault("SH."+signal+"."+i,"").Split(',',2);
+                        if(row.Length!=2||!pad.Signals.Any(q=>q.Name==row[0])||!signals.Add(row[0]))throw Reject("ADC 共享条目不完整或重复："+name);
+                    }
+                    continue;
+                }
                 if(signal.StartsWith("GPXTI",StringComparison.Ordinal)||signal.StartsWith("S_",StringComparison.Ordinal))
                 {
                     bool any=V.Keys.Any(k=>k.StartsWith("SH."+signal+".",StringComparison.Ordinal));
@@ -246,11 +259,12 @@ public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
                 var current=w.Pins.GetValueOrDefault(pad.Name)??"";
                 if(w.Locked(pad.Name)&&!Eq.Equals(current,a.Name))throw Reject("引脚已锁定："+pad.Name);
                 if(Eq.Equals(current,a.Name))return;
-                if(current.StartsWith("S_",StringComparison.Ordinal)||current.StartsWith("GPXTI",StringComparison.Ordinal)||w.V.ContainsKey(pad.Name+".Mode"))throw Reject("该引脚关联已启用模式或共享功能；请先在对应外设配置中关闭/重新分配模式。");
+                if(current.StartsWith("S_",StringComparison.Ordinal)||current.StartsWith("ADCx_IN",StringComparison.Ordinal)||current.StartsWith("GPXTI",StringComparison.Ordinal)||w.V.ContainsKey(pad.Name+".Mode"))throw Reject("该引脚关联已启用模式或共享功能；请先在对应外设配置中关闭/重新分配模式。");
                 if(a.Name.Length==0){w.ClearPin(pad.Name);return;}
                 if(!string.IsNullOrEmpty(pad.Variant))throw Reject("该引脚需尚未实现的系统复用条件："+pad.Variant);
                 var pick=Stm32OfficialPinEditing.Choices(pad).FirstOrDefault(c=>Eq.Equals(c.Value,a.Name));
                 if(pick is null)throw Reject("引脚/信号不在设备 XML 中："+pad.Name+" / "+a.Name);
+                if(pick.Value.StartsWith("ADCx_IN",StringComparison.Ordinal)||Regex.IsMatch(pick.Value,@"^ADC1_IN\d+$")&&w.D.Peripherals.Any(i=>Stm32NativeAdc.Supports(w.D,i)))throw Reject("请从 ADC1 工作模式分配单通道，避免孤立模拟引脚。");
                 if(pick.Value.StartsWith("GPIO_EXTI",StringComparison.Ordinal))throw Reject("此 EXTI 共享 IRQ 映射尚未在原生规则中实现。");
                 if(Stm32OfficialPinEditing.OwnerOf(w.Pins,pad.Name,pick) is string other)throw Reject("信号已分配："+other);
                 w.ClearPin(pad.Name);w.Pins[pad.Name]=pick.Value;
@@ -337,10 +351,21 @@ public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
     private static bool TimerRemoveKnownFalse(string expression)=>
         Regex.IsMatch(expression,@"^\(\$IpNumber=\d+\)(?:\|\(\$IpNumber=\d+\))*$")&&!Regex.IsMatch(expression,@"\$IpNumber=2\)");
 
+    private bool Adc1SingleSubset(Working w,Stm32OfficialIp ip)
+    {
+        if(!Stm32NativeAdc.Supports(w.D,ip)||!Stm32NativeAdc.CanBuildSingle(w.V)||w.Ips.Any(i=>Regex.IsMatch(i,@"^ADC[2-9]\d*$")))return false;
+        var own=w.Pins.Where(q=>w.OwnsPin(q.Key,ip.Instance)).ToArray();
+        if(own.Length==0)return !w.Ips.Contains(ip.Instance)&&Stm32NativeAdc.HasOnlyIndependentSettings(db.LoadProfile(ip),w.V);
+        if(own.Length!=1)return false;
+        string mode=w.ModeOf(own[0].Key);
+        return Stm32NativeAdc.IsMode(mode)&&w.ConcreteAdc(own[0].Key)=="ADC1_"+mode&&Stm32NativeAdc.RecordedSingle(db.LoadProfile(ip),mode,w.V);
+    }
+
     private Rule Inspect(Working w,Stm32OfficialIp ip,string mode,string? group)
     {
         bool timer=Timer2Subset(w,ip)&&mode is ("Internal" or "PWM Generation1 CH1");
-        if(!timer&&(!KnownModes.TryGetValue(ip.Name,out var whitelist)||!whitelist.Contains(mode)))throw Reject("该外设模式的原生约束尚未完整实现："+ip.Instance+" / "+mode);
+        bool adc=Adc1SingleSubset(w,ip)&&Stm32NativeAdc.IsMode(mode);
+        if(!adc&&!timer&&(!KnownModes.TryGetValue(ip.Name,out var whitelist)||!whitelist.Contains(mode)))throw Reject("该外设模式的原生约束尚未完整实现："+ip.Instance+" / "+mode);
         var profile=db.LoadProfile(ip);
         if(!File.Exists(profile.SourceFile)||!Stm32OfficialPeripheralEditing.Modes(db,ip).Contains(mode,Eq))throw Reject("设备 XML 无此工作模式："+mode);
         var x=Xml.GetOrAdd(profile.SourceFile,f=>XDocument.Load(f,LoadOptions.None));
@@ -381,6 +406,7 @@ public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
             if(shared.Length>0||otherShared.Length>0)
             {
                 if(timer&&mode=="PWM Generation1 CH1"&&local=="CH1"&&shared=="S_TIM2_CH1_ETR:TIM2")groupSignal="S_TIM2_CH1_ETR";
+                else if(adc&&local==mode&&shared.Length==0&&otherShared.Split(':')[0]=="ADCx_"+local)groupSignal="ADCx_"+local;
                 else throw Reject("信号共享逻辑尚未实现："+local);
             }
             shareds.Add(groupSignal);virtuals.Add(Eq.Equals(Attr(refs[0],"Virtual"),"true"));full.Add(ip.Instance+"_"+local);
@@ -399,7 +425,7 @@ public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
         if(group is null&&ip.Name is "RCC" or "SYS" or "DEBUG"&&mode is null)
             throw Reject("系统外设必须从具体模式组关闭，避免影响其他系统功能。");
         var existing=w.Pins.Where(x=>w.OwnsPin(x.Key,instance)&&w.ModeOf(x.Key).Length>0).ToArray();
-        var allowedOld=new HashSet<string>(Eq);
+        var allowedOld=new HashSet<string>(Eq);bool adc=Adc1SingleSubset(w,ip);
         if(group is not null)
         {
             var g=Stm32OfficialSystemModes.Groups(w.D,db.LoadProfile(ip)).FirstOrDefault(x=>Eq.Equals(x.Name,group))??throw Reject("设备没有该模式组。");
@@ -409,7 +435,8 @@ public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
         }
         else
         {
-            if(Timer2Subset(w,ip))
+            if(adc)allowedOld.UnionWith(existing.Select(p=>w.ModeOf(p.Key)));
+            else if(Timer2Subset(w,ip))
             {
                 if(mode=="Internal"||resetOnly=="Internal")allowedOld.Add("Internal");
                 else if(mode=="PWM Generation1 CH1"||resetOnly=="PWM Generation1 CH1")allowedOld.Add("PWM Generation1 CH1");
@@ -425,7 +452,7 @@ public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
         }
         if(resetOnly is not null){if(!allowedOld.Contains(resetOnly))throw Reject("此模式重置尚未实现。");allowedOld.IntersectWith([resetOnly]);}
         Rule? rule=mode is null?null:Inspect(w,ip,mode,group);
-        if(rule is null&&!KnownModes.ContainsKey(ip.Name)&&!Timer2Subset(w,ip))throw Reject("不能关闭尚未解析的外设："+instance);
+        if(rule is null&&!adc&&!KnownModes.ContainsKey(ip.Name)&&!Timer2Subset(w,ip))throw Reject("不能关闭尚未解析的外设："+instance);
         if(rule is null&&existing.Length==0&&w.Ips.Contains(instance))throw Reject("无法确认无引脚/共享模式的归属，保留原外设："+instance);
         if(rule is null&&existing.Length>0&&!existing.Any(p=>allowedOld.Contains(w.ModeOf(p.Key))))
             throw Reject("当前模式来自尚未支持的配置，不能安全移除。");
@@ -433,10 +460,10 @@ public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
             throw Reject("该外设还有未知原生模式，不能安全改变。");
         if(existing.Any(p=>allowedOld.Contains(w.ModeOf(p.Key))&&(mode is null||!Eq.Equals(w.ModeOf(p.Key),mode))))
         {
-            bool dma=w.V.Any(k=>k.Key.StartsWith("Dma.",StringComparison.OrdinalIgnoreCase)&&(k.Key.Contains(instance+"_",StringComparison.OrdinalIgnoreCase)||k.Value.StartsWith(instance+"_",StringComparison.OrdinalIgnoreCase)));
-            // A SYS debug-mode selection does not own the independent SysTick IRQ.
-            // Only ordinary peripheral instance IRQs are a dependency of disabling that instance.
-            bool irq=ip.Name is not ("SYS" or "RCC" or "DEBUG")&&w.V.Any(k=>k.Key.StartsWith("NVIC."+instance+"_",StringComparison.OrdinalIgnoreCase)&&k.Value.StartsWith("true:",StringComparison.OrdinalIgnoreCase));
+            bool dma=w.V.Any(k=>k.Key.StartsWith("Dma.",StringComparison.OrdinalIgnoreCase)&&(k.Key.Contains(instance+"_",StringComparison.OrdinalIgnoreCase)||k.Value.StartsWith(instance+"_",StringComparison.OrdinalIgnoreCase)||k.Key.StartsWith("Dma."+instance+".",StringComparison.OrdinalIgnoreCase)||Eq.Equals(k.Value,instance)));
+            // SYS debug does not own the independent SysTick IRQ. ADC's shared vector may not
+            // carry its instance number, so guard the exact ADC vector namespace as well.
+            bool irq=ip.Name is not ("SYS" or "RCC" or "DEBUG")&&w.V.Any(k=>(k.Key.StartsWith("NVIC."+instance+"_",StringComparison.OrdinalIgnoreCase)||(adc&&k.Key.StartsWith("NVIC.ADC",StringComparison.OrdinalIgnoreCase)))&&k.Value.StartsWith("true:",StringComparison.OrdinalIgnoreCase));
             if(dma||irq)throw Reject("请先关闭该外设已经启用的 DMA/NVIC 请求，以免留下孤立配置。");
         }
         foreach(var prior in existing.Where(p=>allowedOld.Contains(w.ModeOf(p.Key))).ToArray())
@@ -454,6 +481,7 @@ public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
                 var fields=(w.V.GetValueOrDefault("TIM2.IPParameters")??"").Split(',',StringSplitOptions.RemoveEmptyEntries).Where(x=>x!="Channel-PWM Generation1 CH1").ToArray();
                 w.V["TIM2.IPParameters"]=string.Join(',',fields);
             }
+            if(adc)Stm32NativeAdc.ClearRegular(w.V);
             if(!w.Pins.Any(p=>w.OwnsPin(p.Key,instance))&&!(instance is "SYS" or "RCC" or "NVIC"))w.Ips.Remove(instance);
             return;
         }
@@ -496,10 +524,11 @@ public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
                 if(w.V.TryGetValue("SH."+shared+".ConfNb",out var count)&&count!="1")throw Reject("拒绝覆盖多信号共享组。");
                 w.V["SH."+shared+".0"]=signal+","+mode;
                 w.V["SH."+shared+".ConfNb"]="1";w.V.Remove(pin+".Mode");
-                Set(w,"TIM2.Channel-PWM Generation1 CH1","TIM_CHANNEL_1");AddIpParameter(w,"TIM2","Channel-PWM Generation1 CH1");
+                if(instance=="TIM2"&&shared=="S_TIM2_CH1_ETR"){Set(w,"TIM2.Channel-PWM Generation1 CH1","TIM_CHANNEL_1");AddIpParameter(w,"TIM2","Channel-PWM Generation1 CH1");}
             }
             else Set(w,pin+".Mode",mode!);
         }
+        if(adc)Stm32NativeAdc.SeedRegular(db.LoadProfile(ip),mode!,w.V);
         w.Ips.Add(instance);
     }
     private static int PinPriority(string reference,string instance,string signal,string pin)

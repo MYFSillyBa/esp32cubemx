@@ -17,15 +17,26 @@ internal sealed partial class Stm32OfficialWindow
 
     private Stm32OfficialProject? _modeViewProject;
     private readonly Dictionary<string,IReadOnlyList<string>> _modeViewCache=new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string,string[]> _sharedSignalCache=new(StringComparer.OrdinalIgnoreCase);
+    private static string[] SharedSignals(IReadOnlyDictionary<string,string> values,string signal)
+    {
+        string key="SH."+signal+".";
+        if(!int.TryParse(values.GetValueOrDefault(key+"ConfNb"),out int count)||count is <1 or >16)return [];
+        return Enumerable.Range(0,count).Select(i=>values.GetValueOrDefault(key+i,"").Split(',')[0]).Where(s=>s.Length>0).Distinct().ToArray();
+    }
 
     // Resource search and editor switches within one view should not reparse the same
     // IOC repeatedly. Every project replacement or workspace rebuild invalidates the cache.
     private void ResetModeViewCache()
     {
-        _modeViewProject=project;_modeViewCache.Clear();
-        if(project is not null&&device is not null)
+        _modeViewProject=project;_modeViewCache.Clear();_sharedSignalCache.Clear();
+        if(project is not null&&device is not null){
+            var ioc=Stm32IocDocument.Parse(string.IsNullOrEmpty(project.VerifiedIoc)?project.InitialIoc:project.VerifiedIoc);
+            foreach(var group in ioc.Keys.Where(k=>k.StartsWith("SH.",StringComparison.Ordinal)&&k.EndsWith(".ConfNb",StringComparison.Ordinal)).Select(k=>k[3..^7]))
+                _sharedSignalCache[group]=SharedSignals(ioc,group);
             foreach(var (instance,modes) in Stm32OfficialPeripheralEditing.ActiveModeMap(project,device.Peripherals.Select(i=>i.Instance)))
                 _modeViewCache[instance]=modes;
+        }
     }
     private IReadOnlyList<string> ConfirmedModes(string instance)
     {
@@ -38,9 +49,26 @@ internal sealed partial class Stm32OfficialWindow
 
     // CubeMX can encode peripheral pins as a shared signal S_TIMx_... rather than
     // TIMx_..., and it can add virtual VP_ entries. Only actual I/O pads count here.
-    private static bool IsPeripheralSignal(string instance,string signal) =>
-        signal.StartsWith(instance+"_",StringComparison.OrdinalIgnoreCase)||
-        signal.StartsWith("S_"+instance+"_",StringComparison.OrdinalIgnoreCase);
+    private bool IsPeripheralSignal(string instance,string signal,Stm32OfficialProject? snapshot=null)
+    {
+        if(signal.StartsWith(instance+"_",StringComparison.OrdinalIgnoreCase)||signal.StartsWith("S_"+instance+"_",StringComparison.OrdinalIgnoreCase))return true;
+        if(!signal.StartsWith("ADCx_IN",StringComparison.Ordinal))return false;
+        string[] group;
+        if(snapshot!=null&&!ReferenceEquals(snapshot,project)){
+            var values=Stm32IocDocument.Parse(string.IsNullOrEmpty(snapshot.VerifiedIoc)?snapshot.InitialIoc:snapshot.VerifiedIoc);
+            group=SharedSignals(values,signal);
+        }else{
+            if(!ReferenceEquals(_modeViewProject,project))ResetModeViewCache();
+            group=_sharedSignalCache.GetValueOrDefault(signal)??[];
+        }
+        return group.Any(x=>x.StartsWith(instance+"_",StringComparison.OrdinalIgnoreCase));
+    }
+    private string ViewSignal(string signal)
+    {
+        if(!signal.StartsWith("ADCx_IN",StringComparison.Ordinal))return signal;
+        if(!ReferenceEquals(_modeViewProject,project))ResetModeViewCache();
+        return _sharedSignalCache.TryGetValue(signal,out var actual)&&actual.Length>0?string.Join(" / ",actual):signal;
+    }
     private bool IsPhysicalIo(string pin) => device?.Pins.Any(p=>p.IsIo&&!p.IsVirtual&&
         Stm32OfficialPinEditing.Same(p.Name,pin))==true;
     private int AssignedPeripheralPinCount(string instance,IReadOnlyDictionary<string,string> map) =>
@@ -145,7 +173,7 @@ internal sealed partial class Stm32OfficialWindow
                 var after=Stm32OfficialPinEditing.Assignments(verified);
                 var newPins=after.Where(x=>IsPeripheralSignal(ip.Instance,x.Value)&&IsPhysicalIo(x.Key)&&
                     (!before.TryGetValue(x.Key,out var old)||!Stm32OfficialPinEditing.Same(old,x.Value))).Select(x=>x.Key).ToArray();
-                var removed=before.Where(x=>IsPeripheralSignal(ip.Instance,x.Value)&&IsPhysicalIo(x.Key)&&
+                var removed=before.Where(x=>IsPeripheralSignal(ip.Instance,x.Value,source)&&IsPhysicalIo(x.Key)&&
                     (!after.TryGetValue(x.Key,out var current)||!Stm32OfficialPinEditing.Same(current,x.Value))).Select(x=>x.Key).ToArray();
                 var currentModes=ConfirmedModes(ip.Instance);
                 notice=$"{ip.Instance} 已通过本地校验："+(currentModes.Count==0?"当前无已确认模式":string.Join(" / ",currentModes));

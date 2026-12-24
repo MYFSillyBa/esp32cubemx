@@ -44,11 +44,13 @@ internal static partial class Program
             Console.WriteLine("OUTPUT: "+output);
             var db = Stm32OfficialDatabase.Open(install);
             if(args.Contains("--native-generation-ui")){UiSmokeApp.Start();CheckNativeGenerationUi(db,output);Console.WriteLine($"{checks} native generation UI safety checks passed.");return 0;}
+            if(args.Contains("--native-adc-simple")){CheckNativeAdcSimple(db);Console.WriteLine($"{checks} native ADC single-channel checks passed.");return 0;}
             if(args.Contains("--native-aux-expanded")){CheckExpandedAux(db);Console.WriteLine($"{checks} expanded native auxiliary checks passed.");return 0;}
             if(args.Contains("--native-aux")){CheckNativeAux(db);Console.WriteLine($"{checks} native auxiliary checks passed.");return 0;}
             UiSmokeApp.Start();
             if(args.Contains("--native-h723-user-path")){CheckNativeH723UserPath(db,output);Console.WriteLine($"{checks} H723 native user path checks passed.");return 0;}
             if(args.Contains("--native-nvic-ui")){CheckNativeNvicUi(db,output);Console.WriteLine($"{checks} native NVIC/system UI checks passed.");return 0;}
+            if(args.Contains("--native-adc-ui")){CheckNativeAdcUi(db,output);Console.WriteLine($"{checks} native ADC UI checks passed.");return 0;}
             if(args.Contains("--native-dma-ui")){CheckNativeDmaUi(db,output);Console.WriteLine($"{checks} native DMA UI checks passed.");return 0;}
             if(args.Contains("--peripheral-sheet")) { CheckPeripheralSheet(db,output);Console.WriteLine($"{checks} peripheral configuration UI checks passed.");return 0; }
             if(args.Contains("--native-clock-ui")){ CheckNativeClockUi(db,output);Console.WriteLine($"{checks} native clock UI checks passed.");return 0; }

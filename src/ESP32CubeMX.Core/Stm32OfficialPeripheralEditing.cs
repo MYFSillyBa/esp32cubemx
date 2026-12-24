@@ -27,6 +27,11 @@ public static class Stm32OfficialPeripheralEditing
         var values=Stm32IocDocument.Parse(snapshot);
         var pins=Stm32IocDocument.ActivePins(snapshot);
         var result=new Dictionary<string,IReadOnlyList<string>>(Eq);
+        // A shared pad such as ADCx_INn may have a name independent of its actual owner.
+        // Parse each active shared group once rather than rescanning the IOC per instance.
+        var sharedNames=values.Keys.Where(k=>k.StartsWith("SH.",StringComparison.Ordinal)).Select(k=>k[..k.LastIndexOf('.')]).ToHashSet(Eq);
+        var shared=pins.Values.Distinct(Eq).Where(s=>sharedNames.Contains("SH."+s)).ToDictionary(s=>s,s=>SharedEntries(s,values),Eq);
+        IReadOnlyList<(string Signal,string? Mode)> Entries(string signal)=>shared.GetValueOrDefault(signal)??[];
         bool current=IsVerified(project) && project.Actions.Count==0;
         foreach(var instance in instances.Distinct(Eq))
         {
@@ -34,9 +39,9 @@ public static class Stm32OfficialPeripheralEditing
             // last official IOC, not queued/potentially unapplied actions.
             if(current && project.ConfirmedPeripheralModes?.TryGetValue(instance,out var known)==true)
             { result[instance]=known;continue; }
-            result[instance]=pins.Where(p=>OwnedSignal(instance,p.Key,p.Value))
+            result[instance]=pins.Where(p=>OwnedSignal(instance,p.Key,p.Value)||Entries(p.Value).Any(e=>OwnedSignal(instance,p.Key,e.Signal)))
                 .SelectMany(p=>new[]{Stm32IocDocument.GetValue(values,p.Key+".Mode")}
-                    .Concat(SharedEntries(p.Value,values).Where(e=>OwnedSignal(instance,p.Key,e.Signal)).Select(e=>e.Mode)))
+                    .Concat(Entries(p.Value).Where(e=>OwnedSignal(instance,p.Key,e.Signal)).Select(e=>e.Mode)))
                 .Where(m=>!string.IsNullOrWhiteSpace(m)).Select(m=>m!).Distinct(Eq).ToArray();
         }
         return result;
@@ -168,7 +173,7 @@ public static class Stm32OfficialPeripheralEditing
             if(exact.Length!=1 || !Stm32OfficialPinAliases.Addressable(device,pin.Key,pin.Value) ||
                !KnownSignal(exact[0],pin.Value,nextValues))
                 errors.Add($"Official mode would assign an unknown or read-only pad {pin.Key} ({pin.Value}).");
-            if(batch&&instances.Count(instance=>OwnedSignal(instance,pin.Key,pin.Value))!=1)
+            if(batch&&instances.Count(instance=>OwnedSignal(instance,pin.Key,pin.Value)||SharedEntries(pin.Value,nextValues).Any(e=>OwnedSignal(instance,pin.Key,e.Signal)))!=1)
                 errors.Add($"The batch would assign {pin.Key} ({pin.Value}) outside an unambiguous selected peripheral.");
             if(Stm32OfficialPinEditing.Locked(project,pin.Key))
                 errors.Add($"Official mode would change locked pin {pin.Key}.");

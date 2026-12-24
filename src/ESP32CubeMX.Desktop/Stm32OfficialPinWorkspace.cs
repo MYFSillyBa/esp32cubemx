@@ -75,6 +75,7 @@ internal sealed partial class Stm32OfficialWindow
         var pins=device.Pins;
         string? drawnPin=selectedPin,drawnPosition=_selectedPosition,lastResourceState=null;
         IReadOnlyDictionary<string,string>? drawnMap=null;
+        IReadOnlyDictionary<string,string> DrawingMap()=>map.Values.Any(x=>x.StartsWith("ADCx_IN",StringComparison.Ordinal))?map.ToDictionary(k=>k.Key,k=>ViewSignal(k.Value),StringComparer.OrdinalIgnoreCase):map;
         Stm32OfficialPin? FindSelected()=> pins.FirstOrDefault(p=>p.Name==selectedPin&&p.Position==_selectedPosition)
             ?? pins.FirstOrDefault(p=>p.Name==selectedPin);
         if(FindSelected() is null)
@@ -122,11 +123,11 @@ internal sealed partial class Stm32OfficialWindow
         bool SameMap(IReadOnlyDictionary<string,string>? a,IReadOnlyDictionary<string,string> b)=>a is not null&&a.Count==b.Count&&a.All(k=>b.TryGetValue(k.Key,out var v)&&k.Value==v);
         void RefreshDrawing()
         {
-            if(drawnPin==selectedPin&&drawnPosition==_selectedPosition&&SameMap(drawnMap,map))return;
-            package?.UpdatePins(map,selectedPin,_selectedPosition);drawnMap=map;drawnPin=selectedPin;drawnPosition=_selectedPosition;
+            var visual=DrawingMap();if(drawnPin==selectedPin&&drawnPosition==_selectedPosition&&SameMap(drawnMap,visual))return;
+            package?.UpdatePins(visual,selectedPin,_selectedPosition);drawnMap=visual;drawnPin=selectedPin;drawnPosition=_selectedPosition;
         }
-        package=new Stm32OfficialPackageView(device,map,selectedPin,SelectPhysical,camera:_packageCamera,context:OpenQuickMenu,selectedPosition:_selectedPosition);
-        Grid.SetRow(package,2);preview.Children.Add(package);drawnMap=map;drawnPin=selectedPin;drawnPosition=_selectedPosition;
+        package=new Stm32OfficialPackageView(device,DrawingMap(),selectedPin,SelectPhysical,camera:_packageCamera,context:OpenQuickMenu,selectedPosition:_selectedPosition);
+        Grid.SetRow(package,2);preview.Children.Add(package);drawnMap=DrawingMap();drawnPin=selectedPin;drawnPosition=_selectedPosition;
         var help=Text("单击焊盘选中 · 右击选择功能 · 按住左键或右键拖动 · 滚轮缩放");
         Grid.SetRow(help,3);preview.Children.Add(help);
         var packageCard=Card(preview); packageCard.ClipToBounds=true;Grid.SetColumn(packageCard,4);root.Children.Add(packageCard);

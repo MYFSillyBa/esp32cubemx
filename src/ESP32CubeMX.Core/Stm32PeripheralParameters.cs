@@ -13,6 +13,7 @@ public static class Stm32PeripheralParameters
     public static IReadOnlyList<Stm32PeripheralField> Project(Stm32OfficialDevice device, Stm32OfficialIpProfile profile,
             IReadOnlyList<string> modes, IReadOnlyDictionary<string,string> ioc, IEnumerable<Stm32OfficialAction> actions)
     {
+        if(Stm32NativeAdc.Project(device,profile,modes,ioc) is {} adc)return adc;
         var prefix=profile.Ip.Instance+".";
         var recorded=new Dictionary<string,string>(CI);
         foreach(var item in ioc.Where(x=>x.Key.StartsWith(prefix,StringComparison.OrdinalIgnoreCase)&&!x.Key.EndsWith(".Ext",StringComparison.OrdinalIgnoreCase)))
@@ -66,7 +67,7 @@ public static class Stm32PeripheralParameters
             if(choices.Length!=0&&raw==null&&choices.All(x=>x.Value!=current))current=""; // e.g. unresolved XML sentinel, never present it as an actual option.
             rows.Add(new(p,current,edit,raw is not null,reason,choices));
         }
-        return rows;
+        return Stm32NativeAdc.Supports(device,profile.Ip)?rows.Select(x=>x with{Editable=false,Reason="当前 ADC 通道/采样序列不是已核验的单通道模式，保留原配置。"}).ToArray():rows;
     }
 
     public static bool Numeric(string t)=>t.Contains("int",StringComparison.OrdinalIgnoreCase)

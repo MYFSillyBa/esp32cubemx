@@ -28,3 +28,7 @@ DMA 页按实际请求列出通道，选中已分配请求显示同一行的通�
 NVIC 专用全局配置页按 XML 提供可用优先级分组。只保留可兼容全部普通已设中断优先级的分组选择；默认 SysTick 随新分组保持编码的最低紧迫性，不允许修改强制 DMA 或内核异常开关。全局列表逐页显示最多 32 个控件，支持搜索；H723 原 137 个中断标识不用一次创建 137 个控件。系统模块页只在第一次选中一个 Tab 时创建对应面板；同一工程上下文的参数编辑保留外设资源列表、封装控制及相机，只有实际引脚/选择变化才重建焊盘图。切换芯片、工程上下文或页面后清理旧视图关联。--native-nvic-ui、--native-dma-ui、--native-h723-user-path 分别验证真实界面数据提交与容器复用。
 
 DMA 的静态模式、物理能力和中断映射使用与当前器件/描述文件生命周期绑定的缓存；请求编辑投影直接复用实际通道/IRQ 的校验规则，不为每个候选通道复制执行整份 IOC 事务。H723 同一 12 次连续参数更改的单次头部对照，累积分配由约 105894 KiB 降至 91004 KiB、耗时由 698ms 降为 567ms（为测试过程累计托管分配与 elapsed，不是进程驻留内存保证）。更重要的是普通配置中原封装/资源控件保持为同一实例。导入项目存在复杂 DMAMUX event/sync 依赖时不自动删除/换流，防止破坏其他请求。
+
+## ADC1 单通道原生扩展
+核验 STM32F103C8（aditf_v2_5F1_Cube）、STM32F407VG（aditf2_v1_1_Cube）独立 ADC1 外部 IN0–IN15 单端单通道：精确封装信号路由，遵循实际 IOC 的 ADCx_INn 共享组和 SH 归属；封装显示具体 ADC1_INn、参数页显示实际 Rank/Channel 并可以修改本器件采样时间。F4 另提供实际静态枚举 Resolution/Data Alignment。分配/关闭普通单通道 ADC DMA 按各自的通道/流和半字数据对齐，ADC DMA 循环与转换控制、硬件触发、多通道扫描、差分、双 ADC、多核代际仍明确受限。已有合法 ADC1/ADC2 共同占用焊盘的导入记录不擅自拆分或改写；单通道专用编辑器保留只读，旧配置仍可打开。修改/移除 ADC 前先处理关联 DMA，直接重设 GPIO 不会丢 ADC 序列。
+参考原项目的实际 IOC 结构：[F103 ADC 常规通道](https://github.com/afiskon/stm32-multi-channel-adc/blob/main/main.ioc) 与 [F407 ADC 常规采样及半字 DMA](https://github.com/zhanzr/stm32-radio-key-led/blob/master/Key_LED.ioc)。不包含这些项目的源代码。--native-adc-simple 和 --native-adc-ui 分别验证生产引擎、旧共享导入保护、采样/配置修改、真实可见高亮与正常工程保存回读；不代表 ADC HAL 代码生成的支持。

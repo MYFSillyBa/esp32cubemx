@@ -339,7 +339,7 @@ internal sealed partial class Stm32OfficialWindow
         panel.Children.Add(Text(assigned.Length==0?"此实例还没有已分配的引脚。可在右侧搜索信号并点选焊盘。":"点击已分配的焊盘，可直接回到它的引脚属性。"));
         foreach(var pin in assigned)
         {
-            var b=MakeButton(pin.DisplayLabel+" · "+map[pin.Name],()=>
+            var b=MakeButton(pin.DisplayLabel+" · "+ViewSignal(map[pin.Name]),()=>
             {
                 selectedPin=pin.Name;_selectedPosition=pin.Position;_inspectorIndex=0;RefreshWorkspace();return Task.CompletedTask;
             });

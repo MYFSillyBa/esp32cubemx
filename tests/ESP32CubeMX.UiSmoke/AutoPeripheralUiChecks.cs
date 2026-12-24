@@ -35,11 +35,11 @@ internal static partial class Program
              var search=(TextBox)(Find(w,"Stm32ResourceSearch")??throw new Exception("No left search"));
              search.Text=ip;Pump();
              Click(w,Find(w,"Stm32Resource-"+ip)??throw new Exception("No resource "+ip));
-             Wait(()=>Find(w,"Stm32ResourceMode-"+ip) is ComboBox,"left mode selector for "+ip);
+             Wait(()=>Find(w,"Stm32PeripheralMode") is ComboBox,"central mode selector for "+ip);
           }
           void SetMode(string ip,string token,Dictionary<string,string> expected){
               Resource(ip);
-              var combo=(ComboBox)Find(w,"Stm32ResourceMode-"+ip)!;
+              var combo=(ComboBox)Find(w,"Stm32PeripheralMode")!;
               var items=combo.Items.Select(x=>(x,x?.ToString()??"")).ToArray();
               var item=items.FirstOrDefault(x=>x.Item2.Equals(token,StringComparison.OrdinalIgnoreCase));
               if(item.Item1==null) item=items.FirstOrDefault(x=>x.Item2.Contains(token,StringComparison.OrdinalIgnoreCase));
@@ -62,7 +62,7 @@ internal static partial class Program
           Shot(w,Path.Combine(output,"USART1-auto-assignment.png"));
           SetMode("USART2","Asynchronous",new(){{"PA2","USART2_TX"},{"PA3","USART2_RX"}});
           Check(Pins().GetValueOrDefault("PA9")=="USART1_TX"&&Pins().GetValueOrDefault("PA10")=="USART1_RX","enabling USART2 retains USART1");
-          Resource("USART1"); var disable=Find(w,"Stm32ResourceDisable-USART1")??throw new Exception("Missing disable on left");
+          Resource("USART1"); var disable=Find(w,"Stm32PeripheralModeDisable")??throw new Exception("Missing mode disable");
           Click(w,disable);Wait(()=>Verified()&&!Pins().Any(p=>p.Value.StartsWith("USART1_"))&&Find(w,"Stm32ResourceSearch")?.IsEffectivelyEnabled==true,"disable USART1 official remap/release",TimeSpan.FromSeconds(200));
           foreach(var pin in new[]{"PA9","PA10"}){
              Check(ColorOf(pin)==colors[pin],"disabled "+pin+" returns to baseline unassigned appearance");
@@ -106,12 +106,12 @@ internal static partial class Program
            string previous=Stm32OfficialProjectStore.Fingerprint(Current());
            string ioc=Current().VerifiedIoc;
            var search=(TextBox)Find(w,"Stm32ResourceSearch")!;search.Text="USART1";Pump();
-           Click(w,Find(w,"Stm32Resource-USART1")!);Wait(()=>Find(w,"Stm32ResourceMode-USART1") is ComboBox,"USART1 mode selector");
-           var combo=(ComboBox)Find(w,"Stm32ResourceMode-USART1")!;
+           Click(w,Find(w,"Stm32Resource-USART1")!);Wait(()=>Find(w,"Stm32PeripheralMode") is ComboBox,"USART1 mode selector");
+           var combo=(ComboBox)Find(w,"Stm32PeripheralMode")!;
            var option=combo.Items.FirstOrDefault(x=>x?.ToString()?.Contains("Asynchronous",StringComparison.OrdinalIgnoreCase)==true);
            Check(option is not null,"blocked USART1 mode available for conflict feedback");
            combo.SelectedItem=option;Pump();
-           Wait(()=>Find(w,"Stm32ResourceMode-USART1")?.IsEffectivelyEnabled==true&&Find(w,"Stm32PeripheralModeNotice") is Control c&&c.IsEffectivelyVisible,"conflict feedback completes without native modal",TimeSpan.FromSeconds(200));
+           Wait(()=>Find(w,"Stm32PeripheralMode")?.IsEffectivelyEnabled==true&&Find(w,"Stm32PeripheralModeNotice") is Control c&&c.IsEffectivelyVisible,"conflict feedback completes without native modal",TimeSpan.FromSeconds(200));
            Check(Verified()&&previous==Stm32OfficialProjectStore.Fingerprint(Current())&&ioc==Current().VerifiedIoc,"failed transaction leaves prior confirmed project byte-for-byte unchanged");
            Check(blockers.All(p=>Pins().GetValueOrDefault(p)=="GPIO_Output")&&Current().PinEditLocks.Count==4,"existing four GPIO and editor locks not overwritten");
            Check(!Pins().Any(p=>p.Value.StartsWith("USART1_"))&&Stm32IocDocument.Parse(Current().VerifiedIoc).GetValueOrDefault("PA9.GPIO_Label")=="LOCKED_LED","failed assignment neither invents UART pin nor loses label");

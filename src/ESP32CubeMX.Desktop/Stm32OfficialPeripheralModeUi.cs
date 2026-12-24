@@ -64,7 +64,7 @@ internal sealed partial class Stm32OfficialWindow
             IsEnabled=choices.Count>0&&!busy,
             SelectedItem=queued is not null?choices.FirstOrDefault(m=>Stm32OfficialPinEditing.Same(m,queued)):active.Count==1?choices.FirstOrDefault(m=>Stm32OfficialPinEditing.Same(m,active[0])):null
         },id);
-        ToolTip.SetTip(combo,Queueing(ip)?"批量模式：选择只登记待处理，统一应用前不会分配引脚。":"选择模式后即由 STM32CubeMX 分配并校验引脚；冲突不会覆盖现有设置。");
+        ToolTip.SetTip(combo,Queueing(ip)?"批量模式：选择只登记待处理，统一应用前不会分配引脚。":"选择模式后即由本地器件规则分配并校验引脚；冲突不会覆盖现有设置。");
         combo.SelectionChanged+=async (_,_) =>
         {
             if(busy||combo.SelectedItem is not string chosen)return;
@@ -79,25 +79,8 @@ internal sealed partial class Stm32OfficialWindow
         var button=PinId(MakeButton("禁用此实例",()=>ApplyPeripheralModeAsync(ip,null)),id);
         button.IsEnabled=!busy&&!Stm32OfficialPinEditing.Same(ip.Name,GpioIpName)&&(active.Count>0||AssignedPeripheralPinCount(ip.Instance,PinAssignments)>0);
         button.HorizontalAlignment=HorizontalAlignment.Stretch;button.HorizontalContentAlignment=HorizontalAlignment.Center;
-        ToolTip.SetTip(button,"仅在原厂校验确认能够安全移除此实例时提交；已锁定或手动配置的引脚优先保留。");
+        ToolTip.SetTip(button,"仅在本地校验确认能够安全移除此实例时提交；已锁定或手动配置的引脚优先保留。");
         return button;
-    }
-
-    private Control BuildResourceModeEditor(Stm32OfficialIp ip,IReadOnlyList<string> active)
-    {
-        var choices=Stm32OfficialPeripheralEditing.Modes(database,ip);
-        var box=new StackPanel{Spacing=5, Margin=new Thickness(8,2,4,7)};
-        box.Children.Add(PinId(Text(ModeSummary(ip,active)), "Stm32ResourceModeState-"+ip.Instance));
-        if(IsSystemIp(ip)){box.Children.Add(Text("在中间的 Mode / Configuration 面板按官方独立模式组配置。"));return box;}
-        if(choices.Count>0)
-        {
-            box.Children.Add(Text(Queueing(ip)?"选择工作模式加入队列":"选择工作模式即开始分配"));
-            box.Children.Add(MakeModePicker(ip,choices,active,"Stm32ResourceMode-"+ip.Instance));
-        }
-        else box.Children.Add(Text("此实例没有可直接选择的官方模式。"));
-        var disable=MakeModeDisable(ip,active,"Stm32ResourceDisable-"+ip.Instance);
-        if(disable.IsEnabled)box.Children.Add(disable);
-        return box;
     }
 
     private void ShowModeNotice(StackPanel stack,Stm32OfficialIp ip)
@@ -125,7 +108,7 @@ internal sealed partial class Stm32OfficialWindow
         selectedIp=ip.Instance;_inspectorIndex=1;
         SetBusy(true,true);
         var elapsed=System.Diagnostics.Stopwatch.StartNew();
-        string phase="启动原厂引擎";
+        string phase="准备本地配置";
         void UpdateProgress()=>statusText.Text=$"{ip.Instance} · {verb} · {phase}（{(int)elapsed.Elapsed.TotalSeconds}秒，可查看/缩放图或取消）";
         var timer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(1)};
         timer.Tick+=(_,_)=>UpdateProgress();UpdateProgress();timer.Start();
@@ -136,7 +119,7 @@ internal sealed partial class Stm32OfficialWindow
                 if(line.StartsWith("config load",StringComparison.OrdinalIgnoreCase)||line.StartsWith("load ",StringComparison.OrdinalIgnoreCase))phase="加载工程";
                 else if(line.StartsWith("set mode",StringComparison.OrdinalIgnoreCase)||line.StartsWith("reset mode",StringComparison.OrdinalIgnoreCase))phase="配置模式与引脚";
                 else if(line.StartsWith("get mode active",StringComparison.OrdinalIgnoreCase))phase="核对实际活动模式";
-                else if(line.StartsWith("config saveext",StringComparison.OrdinalIgnoreCase))phase="读取官方配置结果";
+                else if(line.StartsWith("config saveext",StringComparison.OrdinalIgnoreCase))phase="读取本地配置结果";
                 if(busy)UpdateProgress();
             });
             Stm32PeripheralModeChange change;
@@ -150,11 +133,11 @@ internal sealed partial class Stm32OfficialWindow
             cts.Token.ThrowIfCancellationRequested();
             if(!ReferenceEquals(project,source)||fingerprint!=Stm32OfficialProjectStore.Fingerprint(source)||
                !(source.PinEditLocks??[]).SequenceEqual(snapshot.PinEditLocks??[],StringComparer.OrdinalIgnoreCase))
-                notice="工程在运行期间已变更，官方结果未应用。";
+                notice="工程在运行期间已变更，本地结果未应用。";
             else if(!change.Succeeded||change.Project is not {} verified)
-                notice="未更改工程："+(change.Errors.Count>0?string.Join("；",change.Errors.Select(e=>e.Trim().Equals("KO",StringComparison.OrdinalIgnoreCase)?"原厂未接受此模式，可能缺少可用引脚或存在模式冲突（原厂：KO）":e)):"原厂无法完成此配置，请检查冲突或已锁定引脚。");
+                notice="未更改工程："+(change.Errors.Count>0?string.Join("；",change.Errors.Select(e=>e.Trim().Equals("KO",StringComparison.OrdinalIgnoreCase)?"本地引擎未接受此模式，可能缺少可用引脚或存在模式冲突（KO）":e)):"本地引擎无法完成此配置，请检查冲突或已锁定引脚。");
             else if(string.IsNullOrWhiteSpace(verified.VerifiedIoc)||verified.VerifiedFingerprint!=Stm32OfficialProjectStore.Fingerprint(verified))
-                notice="原厂未返回当前配置的有效校验结果，工程未更改。";
+                notice="未返回当前配置的有效校验结果，工程未更改。";
             else
             {
                 undo.Push(Stm32OfficialProjectStore.Clone(source));redo.Clear();
@@ -165,7 +148,7 @@ internal sealed partial class Stm32OfficialWindow
                 var removed=before.Where(x=>IsPeripheralSignal(ip.Instance,x.Value)&&IsPhysicalIo(x.Key)&&
                     (!after.TryGetValue(x.Key,out var current)||!Stm32OfficialPinEditing.Same(current,x.Value))).Select(x=>x.Key).ToArray();
                 var currentModes=ConfirmedModes(ip.Instance);
-                notice=$"{ip.Instance} 已通过官方校验："+(currentModes.Count==0?"当前无已确认模式":string.Join(" / ",currentModes));
+                notice=$"{ip.Instance} 已通过本地校验："+(currentModes.Count==0?"当前无已确认模式":string.Join(" / ",currentModes));
                 if(newPins.Length>0)notice+="；自动分配 "+string.Join("、",newPins);
                 if(removed.Length>0)notice+="；移除 "+string.Join("、",removed);
                 notice+="。";

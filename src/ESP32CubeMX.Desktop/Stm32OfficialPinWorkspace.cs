@@ -15,6 +15,7 @@ internal sealed partial class Stm32OfficialWindow
     private readonly Stm32PackageCamera _packageCamera = new();
     private string _resourceQuery = "", _padQuery = "";
     private int _inspectorIndex;
+    private readonly HashSet<int> _collapsedPeripheralCategories=[];
     private string? _inspectorDeviceId, _selectedPosition;
 
     private static (int Order,string Label) ResourceCategory(Stm32OfficialIp ip)
@@ -46,10 +47,13 @@ internal sealed partial class Stm32OfficialWindow
         if (project is null || device is null) return Card(Text("尚未加载芯片。"));
         if (_inspectorDeviceId!=device.Entry.Id)
         {
-            _inspectorDeviceId=device.Entry.Id; _resourceQuery=""; _padQuery=""; _selectedPosition=null; _inspectorIndex=0;
+            _inspectorDeviceId=device.Entry.Id; _resourceQuery=""; _padQuery=""; _selectedPosition=null; _inspectorIndex=0;_collapsedPeripheralCategories.Clear();_parameterSearch.Clear();_configTabs.Clear();
         }
         ResetModeViewCache();
         var map=PinAssignments;
+        bool verifiedView=IsVerified;
+        var physicalNames=device.Pins.Where(p=>p.IsIo&&!p.IsVirtual).Select(p=>p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var physicalSignals=map.Where(k=>physicalNames.Contains(k.Key)).Select(k=>k.Value).ToArray();
         var pins=device.Pins;
         Stm32OfficialPin? FindSelected()=> pins.FirstOrDefault(p=>p.Name==selectedPin&&p.Position==_selectedPosition)
             ?? pins.FirstOrDefault(p=>p.Name==selectedPin);
@@ -58,10 +62,11 @@ internal sealed partial class Stm32OfficialWindow
             var first=pins.FirstOrDefault(p=>p.IsIo&&map.ContainsKey(p.Name))??pins.FirstOrDefault(p=>p.IsIo);
             selectedPin=first?.Name; _selectedPosition=first?.Position;
         }
-        var root=new Grid{ColumnDefinitions=new("224,5,320,5,*"),Margin=new Thickness(0,3,0,0)};
+        var root=new Grid{ColumnDefinitions=new("0.85*,5,1.65*,5,2.5*"),Margin=new Thickness(0,3,0,0)};
+        var resourceViews=new Dictionary<string,(Button Button,IBrush Base)>(StringComparer.OrdinalIgnoreCase);
         var left=new Grid{RowDefinitions=new("Auto,*,Auto"),RowSpacing=9};
         var resourceSearch=PinId(new TextBox{Watermark="搜索外设资源或实例",Text=_resourceQuery},"Stm32ResourceSearch");
-        var stats=PinId(Text($"{map.Keys.Count(IsPhysicalIo)} 已分配 / {pins.Count(p=>p.IsIo&&!p.IsVirtual)} 引出 GPIO"),"Stm32ResourceStats");
+        var stats=PinId(Text($"{physicalSignals.Length} 已分配 / {pins.Count(p=>p.IsIo&&!p.IsVirtual)} 引出 GPIO"),"Stm32ResourceStats");
         var batchHost=new ContentControl{Content=BuildBatchModePanel()};
         left.Children.Add(Stack(Text("目标设备"),Text(device.Entry.ReferenceName,true),
             Text($"{device.Entry.Family} · {device.Entry.Package}"),resourceSearch,batchHost));
@@ -78,11 +83,10 @@ internal sealed partial class Stm32OfficialWindow
         var pinHost=new ContentControl();
         var ipHost=new ContentControl();
         var inspector=PinId(new TabControl(),"Stm32PinInspector");
-        var pinTab=new TabItem{Header="引脚属性",Content=Scroll(pinHost)};
-        var ipTab=new TabItem{Header="外设配置",Content=Scroll(ipHost)};
+        var pinTab=SmallTab("引脚属性");pinTab.Content=Scroll(pinHost);
+        var ipTab=SmallTab("外设配置");var ipScroll=Scroll(ipHost);ipTab.Content=ipScroll;
         inspector.Items.Add(pinTab);inspector.Items.Add(ipTab);
-        var rtos=device.Peripherals.FirstOrDefault(ip=>ip.Name.Contains("FREERTOS",StringComparison.OrdinalIgnoreCase));
-        if(rtos is not null)inspector.Items.Add(new TabItem{Header="FreeRTOS",Content=Scroll(BuildIpEditor(rtos.Instance))});
+        // Middleware follows the same left resource -> central panel route; do not build an unrelated FreeRTOS editor on every load.
         inspector.SelectedIndex=Math.Clamp(_inspectorIndex,0,inspector.Items.Count-1);
         inspector.SelectionChanged+=(_,_)=>{if(inspector.SelectedIndex>=0)_inspectorIndex=inspector.SelectedIndex;};
         var inspectorCard=Card(inspector);Grid.SetColumn(inspectorCard,2);root.Children.Add(inspectorCard);
@@ -149,36 +153,46 @@ internal sealed partial class Stm32OfficialWindow
 
         void ShowPeripheral(Stm32OfficialIp ip)
         {
+            if(selectedIp is {} previous && resourceViews.TryGetValue(previous,out var oldRow))oldRow.Button.Background=oldRow.Base;
             selectedIp=ip.Instance;
+            if(resourceViews.TryGetValue(selectedIp,out var selectedRow))selectedRow.Button.Background=Brush.Parse("#DDEEF3");
             // Keep the peripheral tab bound to the highlighted resource even when another tab opens.
             ipHost.Content=BuildIpEditor(ip.Instance);
-            if(ip==rtos) inspector.SelectedIndex=2;
-            else if(string.Equals(ip.Name,"GPIO",StringComparison.OrdinalIgnoreCase))inspector.SelectedIndex=0;
+            if(string.Equals(ip.Name,"GPIO",StringComparison.OrdinalIgnoreCase))inspector.SelectedIndex=0;
             else inspector.SelectedIndex=1;
-            FillResources();
+            ipScroll.Offset=default;
         }
         void FillResources()
         {
-            resources.Children.Clear();resources.Children.Add(Text("外设资源",true));
+            resourceViews.Clear();resources.Children.Clear();resources.Children.Add(Text("外设资源",true));
             Button? selectedResource=null;
             // Categories are navigation aids based on official IP names, not routing rules.
             var groups=device.Peripherals.Where(i=>i.Name.Contains(_resourceQuery,StringComparison.OrdinalIgnoreCase)||i.Instance.Contains(_resourceQuery,StringComparison.OrdinalIgnoreCase))
                 .GroupBy(ResourceCategory).OrderBy(g=>g.Key.Order);
             foreach(var group in groups)
             {
-                resources.Children.Add(new TextBlock{Text=group.Key.Label,FontSize=12,FontWeight=FontWeight.SemiBold,
-                    Foreground=Ui.Muted,Margin=new Thickness(5,9,0,2)});
-                foreach(var ip in group.OrderBy(i=>i.Name=="GPIO"?0:1).ThenBy(i=>i.Instance,StringComparer.OrdinalIgnoreCase))
+                bool collapsed=_collapsedPeripheralCategories.Contains(group.Key.Order)&&string.IsNullOrWhiteSpace(_resourceQuery);
+                var category=new StackPanel{Orientation=Orientation.Horizontal,Spacing=5};
+                category.Children.Add(new TextBlock{Text=collapsed?"▸":"▾",FontSize=12,Foreground=Ui.Muted});
+                category.Children.Add(new TextBlock{Text=group.Key.Label,FontSize=12,FontWeight=FontWeight.SemiBold,Foreground=Ui.Muted});
+                var toggle=PinId(new Button{Content=category,HorizontalAlignment=HorizontalAlignment.Stretch,
+                    HorizontalContentAlignment=HorizontalAlignment.Left,Padding=new Thickness(4,3),MinHeight=25,
+                    Margin=new Thickness(0,4,0,0),Background=Ui.Subtle,BorderThickness=new Thickness(0)},"Stm32Category-"+group.Key.Order);
+                toggle.Click+=(_,_)=>{if(!string.IsNullOrWhiteSpace(_resourceQuery))return;
+                    if(!_collapsedPeripheralCategories.Add(group.Key.Order))_collapsedPeripheralCategories.Remove(group.Key.Order);FillResources();};
+                resources.Children.Add(toggle);
+                if(collapsed)continue;
+                foreach(var ip in group.OrderBy(i=>i.Name=="GPIO"?0:1).ThenBy(i=>System.Text.RegularExpressions.Regex.Replace(i.Instance,@"\d+",m=>m.Value.PadLeft(5,'0')),StringComparer.OrdinalIgnoreCase))
                 {
                 var active=ConfirmedModes(ip.Instance);
-                bool assigned=AssignedPeripheralPinCount(ip.Instance,map)>0;
+                bool assigned=physicalSignals.Any(sig=>IsPeripheralSignal(ip.Instance,sig));
                 bool enabled=active.Count>0;
                 bool selected=Stm32OfficialPinEditing.Same(ip.Instance,selectedIp);
                 var pending=PendingMode(ip.Instance);
                 var row=new Grid{ColumnDefinitions=new("*,Auto")};
                 row.Children.Add(new TextBlock{Text=ip.Name==ip.Instance?ip.Instance:$"{ip.Instance} · {ip.Name}",TextTrimming=TextTrimming.CharacterEllipsis});
                 var mark=Text(pending is not null?"待":enabled?"●":assigned?"◐":"○");
-                var existing=enabled?(IsVerified?"官方已确认 ":"当前 IOC 记录（待校验） ")+string.Join(" / ",active):assigned?"有已分配引脚，模式待确认":"未启用";
+                var existing=enabled?(verifiedView?"本地已确认 ":"当前 IOC 记录（待校验） ")+string.Join(" / ",active):assigned?"有已分配引脚，模式待确认":"未启用";
                 if(pending is not null)
                 {
                     PinId(mark,"Stm32ResourcePending-"+ip.Instance);mark.Foreground=Brush.Parse("#8A6416");
@@ -190,10 +204,10 @@ internal sealed partial class Stm32OfficialWindow
                     Background=pending is not null?Brush.Parse("#FFF2D5"):selected?Brush.Parse("#DDEEF3"):enabled?Brush.Parse("#E9F5F0"):Brushes.Transparent,
                     BorderThickness=new Thickness(0),Padding=new Thickness(7,3),MinHeight=25};
                 PinId(b,"Stm32Resource-"+ip.Instance);
+                resourceViews[ip.Instance]=(b,pending is not null?Brush.Parse("#FFF2D5"):enabled?Brush.Parse("#E9F5F0"):Brushes.Transparent);
                 b.Click+=(_,_)=>ShowPeripheral(ip);resources.Children.Add(b);
                 if(selected)selectedResource=b;
-                if(selected&&!string.Equals(ip.Name,GpioIpName,StringComparison.OrdinalIgnoreCase))
-                    resources.Children.Add(BuildResourceModeEditor(ip,active));
+
                 }
             }
             // Preserve the selected resource in view when the official transaction rebuilds the page.
@@ -222,7 +236,7 @@ internal sealed partial class Stm32OfficialWindow
         resourceSearch.TextChanged+=(_,_)=>{_resourceQuery=resourceSearch.Text??"";FillResources();};
         FillResources();
         if(!string.IsNullOrWhiteSpace(selectedIp))ipHost.Content=BuildIpEditor(selectedIp);
-        else ipHost.Content=Text("在左侧选择外设实例及工作模式；官方校验后立即显示分配引脚，或在这里配置参数、DMA 和 NVIC。");
+        else ipHost.Content=Text("在左侧选择外设实例及工作模式；本地校验后立即显示分配引脚，或在这里配置参数、DMA 和 NVIC。");
         pinHost.Content=FindSelected() is {} selected?BuildPinEditor(selected):Text("点击封装图上的焊盘查看属性。");
         // Queuing changes only the resource editor and queue; keep the physical package control
         // attached, camera, search field and user inspection state unchanged until actual readback.
@@ -231,6 +245,11 @@ internal sealed partial class Stm32OfficialWindow
             batchHost.Content=BuildBatchModePanel();FillResources();
             if(!string.IsNullOrWhiteSpace(selectedIp))ipHost.Content=BuildIpEditor(selectedIp);
         };
+        if(_restoreParameterScroll is {} saved&&saved.Instance==selectedIp)
+        {
+            _restoreParameterScroll=null;
+            Dispatcher.UIThread.Post(()=>{if(TopLevel.GetTopLevel(ipScroll)!=null)ipScroll.Offset=saved.Offset;},DispatcherPriority.Loaded);
+        }
         return root;
     }
 }

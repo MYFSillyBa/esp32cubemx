@@ -90,7 +90,7 @@ internal sealed partial class Stm32OfficialWindow
                     selected.Length==0&&group.AllowDisable?options.FirstOrDefault(o=>o.Name is null):null;
                 var combo=PinId(new ComboBox{ItemsSource=options,SelectedItem=selectedChoice,PlaceholderText="选择模式 / Select mode",
                     HorizontalAlignment=HorizontalAlignment.Stretch,IsEnabled=!busy},"Stm32SystemGroup-"+ip.Instance+"-"+group.Name);
-                ToolTip.SetTip(combo,"按照本型号官方 XML 定义独立配置 "+group.Label+"；实际可用性由 STM32CubeMX 验证。");
+                ToolTip.SetTip(combo,"按照本型号官方 XML 定义独立配置 "+group.Label+"；实际可用性由本地校验判定。");
                 combo.SelectionChanged+=async(_,_) =>
                 {
                     if(busy||combo.SelectedItem is not SystemModeChoice choice||ReferenceEquals(choice,selectedChoice))return;
@@ -249,13 +249,13 @@ internal sealed partial class Stm32OfficialWindow
         string notice="未修改工程。";
         try
         {
-            SetStatus($"正在通过 STM32CubeMX 验证 {ip.Instance}.{parameter.Name}…");
+            SetStatus($"正在本地验证 {ip.Instance}.{parameter.Name}…");
             string baseline=snapshot.VerifiedIoc;
             if(!IsVerified)
             {
                 var preflight=await engine.ValidateAsync(snapshot,cancellationToken:cts.Token);
                 cts.Token.ThrowIfCancellationRequested();
-                if(!preflight.Succeeded){notice="原工程尚未通过官方校验："+string.Join("；",preflight.Errors);return;}
+                if(!preflight.Succeeded){notice="原工程尚未通过本地校验："+string.Join("；",preflight.Errors);return;}
                 baseline=preflight.Ioc;
             }
             snapshot.Actions.Add(action);
@@ -264,7 +264,7 @@ internal sealed partial class Stm32OfficialWindow
             lastErrors=result.Errors;lastLog=result.Log;
             var before=Stm32IocDocument.ActivePins(baseline);
             var after=Stm32IocDocument.ActivePins(result.Ioc);
-            if(!result.Succeeded){notice="原厂未接受此参数："+string.Join("；",result.Errors);return;}
+            if(!result.Succeeded){notice="本地校验未接受此参数："+string.Join("；",result.Errors);return;}
             if(before.Count!=after.Count||before.Any(k=>!after.TryGetValue(k.Key,out var v)||v!=k.Value))
             {notice="该设置会改变已配置引脚，未修改工程。请先明确调整对应模式。";return;}
             if(!ReferenceEquals(project,source)||Stm32OfficialProjectStore.Fingerprint(source)!=fingerprint)

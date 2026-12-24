@@ -24,7 +24,7 @@ public sealed record Stm32OfficialDevice(Stm32DeviceEntry Entry, string ClockTre
 
 public sealed record Stm32OfficialChoice(string Value, string Label, string Condition);
 
-public sealed record Stm32OfficialParameter(string Name, string Label, string Type, string DefaultValue, string Minimum, string Maximum, string Unit, string Group, bool Visible, IReadOnlyList<Stm32OfficialChoice> Choices, IReadOnlyList<string> Conditions, string Display = "");
+public sealed record Stm32OfficialParameter(string Name, string Label, string Type, string DefaultValue, string Minimum, string Maximum, string Unit, string Group, bool Visible, IReadOnlyList<Stm32OfficialChoice> Choices, IReadOnlyList<string> Conditions, string Display = "", string Description = "");
 
 public sealed record Stm32OfficialMode(string Name, string BaseMode, string HalMode, bool Abstract, IReadOnlyList<string> Parameters, IReadOnlyList<string> Signals, IReadOnlyList<string> Conditions);
 
@@ -724,7 +724,7 @@ public sealed class Stm32OfficialDatabase
                 }
 
                 parametersList.Add(new Stm32OfficialParameter(
-                    name, label, type, defaultValue, minimum, maximum, unit, group, visible, choices, conditions, Attr(paramElement, "Display")));
+                    name, label, type, defaultValue, minimum, maximum, unit, group, visible, choices, conditions, Attr(paramElement, "Display"), paramElement.Elements().FirstOrDefault(e => NameIs(e, "Description"))?.Value.Trim() ?? ""));
             }
 
             var signalNames = new List<string>();

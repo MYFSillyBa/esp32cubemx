@@ -125,18 +125,18 @@ internal static partial class Program
                 var pan=Read<Vector>(view,"PanOffset");
                 Check((pan-oldPan-delta).Length<1.1,"existing package drag and zoom still operate");
                 Click(w,Find(w,"Stm32Resource-USART1")!);
-                Check(requests.Count==0&&Find(w,"Stm32ResourceMode-USART1") is ComboBox,"click resource expands official modes without guessing one");
+                Check(requests.Count==0&&Find(w,"Stm32PeripheralMode") is ComboBox,"click resource expands official modes without guessing one");
                 Check(Fields(w).OfType<TextBlock>().Any(t=>t.Text=="系统核心 / GPIO")&&
                     Fields(w).OfType<TextBlock>().Any(t=>t.Text=="通信"),"resources display functional navigation categories");
-                Choose("Stm32ResourceMode-USART1","Asynchronous");
-                Wait(()=>requests.Count==1,"left mode selection starts transaction");
+                Choose("Stm32PeripheralMode","Asynchronous");
+                Wait(()=>requests.Count==1,"central mode selection starts transaction");
                 Check(requests[0]=="Asynchronous"&&pending is { Task.IsCompleted:false }&&!Button(w,"时钟配置")!.IsEffectivelyEnabled,
                     "one mouse selection begins the transaction and prevents concurrent edits");
                 Check(Button(w,"取消操作") is {IsEffectivelyVisible:true,IsEffectivelyEnabled:true}&&!Assigned("PA9","USART1_TX")&&Current().VerifiedFingerprint==was,
                     "pending transaction keeps original pinout and exposes cancel");
                 Check(Find(w,"stm32-pin-viewport") is {IsEffectivelyEnabled:true}&&
                     Find(w,"Stm32ResourceScroll") is {IsEffectivelyEnabled:true}&&
-                    Find(w,"Stm32ResourceMode-USART1") is {IsEffectivelyEnabled:false},
+                    Find(w,"Stm32PeripheralMode") is {IsEffectivelyEnabled:false},
                     "pending mode transaction disables mutation but leaves physical view and resource scroll usable");
                 var pendingAnchor=Project(w,Find(w,"stm32-pin-PA0")!);
                 w.MouseWheel(pendingAnchor,new Vector(0,1));Pump();
@@ -156,7 +156,7 @@ internal static partial class Program
                     "official mode refresh preserves package camera");
                 Check(Stm32OfficialPinEditing.Parameter(Current(),"PA0","GPIO_Label")=="USER_LED"&&Stm32OfficialPinEditing.Locked(Current(),"PA0"),"manual GPIO label and lock retained");
                 var combo=(ComboBox)Find(w,"Stm32PeripheralMode")!;
-                Check(Equals(combo.SelectedItem,"Asynchronous")&&Find(w,"Stm32ResourceDisable-USART1") is Button,"middle mode and left disable reflect confirmed state");
+                Check(Equals(combo.SelectedItem,"Asynchronous")&&Find(w,"Stm32PeripheralModeDisable") is Button,"middle mode and central disable reflect confirmed state");
                 var tabs=Fields(w).OfType<TabControl>().FirstOrDefault(t=>t.Items.OfType<TabItem>().Any(i=>Equals(i.Header,"GPIO")));
                 if(tabs is null)throw new InvalidOperationException("no GPIO parameter tab");
                 var gpioTab=tabs.Items.OfType<TabItem>().First(t=>Equals(t.Header,"GPIO"));
@@ -171,29 +171,29 @@ internal static partial class Program
                 Check(((ComboBox)Find(w,"Stm32PeripheralMode")!).SelectedItem?.ToString()=="Asynchronous"&&Assigned("PA9","USART1_TX")&&!Assigned("PA8","S_USART1_CK"),
                     "declined mode restores old mode and pins");
                 var conflictNotice=(Find(w,"Stm32PeripheralModeNotice") as TextBlock)?.Text;
-                Check(conflictNotice?.Contains("PA8")==true&&conflictNotice.Contains("原厂未接受此模式")&&conflictNotice.Contains("（原厂：KO）"),"the conflict explains the original KO without hiding detailed feedback");
+                Check(conflictNotice?.Contains("PA8")==true&&conflictNotice.Contains("本地引擎未接受此模式")&&conflictNotice.Contains("（KO）"),"the conflict explains the original KO without hiding detailed feedback");
 
-                Choose("Stm32ResourceMode-USART1","Synchronous");
+                Choose("Stm32PeripheralMode","Synchronous");
                 Wait(()=>requests.Count==3,"mode selection after refusal retries");
                 Complete("Synchronous");
                 Check(Assigned("PA8","S_USART1_CK"),"successfully changed mode immediately adds its confirmed shared signal pin");
-                Check((Find(w,"Stm32ResourceModeState-USART1") as TextBlock)?.Text?.Contains("3 个引脚")==true,
+                Check((Find(w,"Stm32PeripheralModeState") as TextBlock)?.Text?.Contains("3 个引脚")==true,
                     "resource count includes shared signals without counting virtual pins");
                 Check((Find(w,"Stm32ResourceStats") as TextBlock)?.Text=="4 已分配 / 8 引出 GPIO",
                     "workspace totals exclude nonphysical virtual pins");
-                Click(w,Find(w,"Stm32ResourceDisable-USART1")!);
+                Click(w,Find(w,"Stm32PeripheralModeDisable")!);
                 Wait(()=>requests.Count==4,"disable command starts transaction");
                 Check(requests[3] is null,"explicit disable requests real removal");
                 Complete(null);
                 Check(!Assigned("PA9","USART1_TX")&&!Assigned("PA10","USART1_RX")&&!Assigned("PA8","S_USART1_CK")&&Assigned("PA0","GPIO_Output"),
                     "confirmed disable removes mode pins without affecting existing GPIO");
-                Check(Find(w,"Stm32ResourceDisable-USART1") is null,"disabled instance no longer offers remove");
+                Check(Find(w,"Stm32PeripheralModeDisable") is null,"disabled instance no longer offers remove");
                 ClickButton(w,"撤销");
                 Check(Assigned("PA9","USART1_TX")&&Assigned("PA8","S_USART1_CK"),"one undo restores the entire previous mode and pins");
                 ClickButton(w,"重做");
                 Check(!Assigned("PA9","USART1_TX")&&Stm32OfficialPinEditing.Locked(Current(),"PA0"),"redo restores disabled state and user lock");
                 // Use the keyboard-only interaction for this final selection instead of a popup click.
-                var keyboardCombo=(ComboBox)Find(w,"Stm32ResourceMode-USART1")!;
+                var keyboardCombo=(ComboBox)Find(w,"Stm32PeripheralMode")!;
                 keyboardCombo.Focus();Pump();
                 w.KeyPressQwerty(PhysicalKey.F4,RawInputModifiers.None);w.KeyReleaseQwerty(PhysicalKey.F4,RawInputModifiers.None);Pump();
                 Wait(()=>keyboardCombo.IsDropDownOpen,"keyboard opens the mode dropdown");

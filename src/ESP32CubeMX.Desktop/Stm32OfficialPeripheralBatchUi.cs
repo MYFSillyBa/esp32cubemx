@@ -84,7 +84,7 @@ internal sealed partial class Stm32OfficialWindow
             if(busy)return;
             if(toggle.IsChecked!=true&&GuardPendingModes("关闭批量模式")){toggle.IsChecked=true;return;}
             _batchModeEnabled=toggle.IsChecked==true;
-            BatchNotice(_batchModeEnabled?"批量开启：依次选择多个普通外设模式，最后统一应用。":"普通模式：选择一项立即官方校验。");
+            BatchNotice(_batchModeEnabled?"批量开启：依次选择多个普通外设模式，最后统一应用。":"普通模式：选择一项立即本地校验。");
             RefreshBatchQueue();
         };
         panel.Children.Add(toggle);
@@ -140,7 +140,7 @@ internal sealed partial class Stm32OfficialWindow
         var fingerprint=Stm32OfficialProjectStore.Fingerprint(source);
         var locks=(source.PinEditLocks??[]).ToArray();
         using var cts=new CancellationTokenSource();operation=cts;
-        string notice="",phase="启动原厂引擎";
+        string notice="",phase="准备本地配置";
         var elapsed=System.Diagnostics.Stopwatch.StartNew();
         SetBusy(true,true);
         void Progress()=>BatchNotice($"正在统一验证 {requests.Length} 项 · {phase}（{(int)elapsed.Elapsed.TotalSeconds}秒）。确认前只显示现有引脚。");
@@ -164,7 +164,7 @@ internal sealed partial class Stm32OfficialWindow
                !(source.PinEditLocks??[]).SequenceEqual(locks,StringComparer.OrdinalIgnoreCase))
                 notice="工程在运行期间已变化；整批结果未应用，队列保留。";
             else if(!change.Succeeded||change.Project is not {} verified)
-                notice="统一应用失败，工程未更改；队列保留："+(change.Errors.Count>0?string.Join("；",change.Errors):"原厂未接受模式或引脚冲突。");
+                notice="统一应用失败，工程未更改；队列保留："+(change.Errors.Count>0?string.Join("；",change.Errors):"本地配置不支持此模式或引脚冲突。");
             else if(!Stm32OfficialPinEditing.Same(verified.DeviceId,source.DeviceId)||string.IsNullOrWhiteSpace(verified.VerifiedIoc)||
                     verified.VerifiedFingerprint!=Stm32OfficialProjectStore.Fingerprint(verified)||
                     requests.Any(r=>!Stm32OfficialPeripheralEditing.ActiveModes(verified,r.Instance).Contains(r.Mode,StringComparer.OrdinalIgnoreCase)))

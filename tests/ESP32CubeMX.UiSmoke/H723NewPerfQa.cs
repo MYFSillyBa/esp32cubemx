@@ -59,7 +59,7 @@ internal static partial class Program
        Check(page&&zoom,label+" live package camera during backend transaction");
      }
      void Mode(string ip,string m){
-       Resource(ip);var cb=(ComboBox)Find(w,"Stm32ResourceMode-"+ip)!;
+       Resource(ip);var cb=(ComboBox)Find(w,"Stm32PeripheralMode")!;
        var opt=cb.Items.First(x=>x?.ToString()==m);
        Timed(ip+" "+m,()=>cb.SelectedItem=opt,()=>Confirmed(ip,m)&&Verified());
      }
@@ -68,14 +68,14 @@ internal static partial class Program
      var tim=sys.Items.First(x=>x?.ToString()?.Contains("TIM6")==true);
      Timed("SYS TIM6",()=>sys.SelectedItem=tim,()=>Confirmed("SYS","TIM6")&&Verified());
      Resource("FDCAN1");
-     Timed("FDCAN1 disable",()=>Click(w,Find(w,"Stm32ResourceDisable-FDCAN1")!),()=>!Confirmed("FDCAN1","FDCAN_Activate")&&Confirmed("FDCAN2","FDCAN_Activate")&&Confirmed("SYS","TIM6")&&Verified());
+     Timed("FDCAN1 disable",()=>Click(w,Find(w,"Stm32PeripheralModeDisable")!),()=>!Confirmed("FDCAN1","FDCAN_Activate")&&Confirmed("FDCAN2","FDCAN_Activate")&&Confirmed("SYS","TIM6")&&Verified());
      var free=device.Pins.First(p=>p.IsIo&&!p.IsVirtual&&!Pins().ContainsKey(p.Name)&&p.Signals.Any(s=>s.Name=="GPIO"&&s.IoModes.Contains("Output",StringComparison.OrdinalIgnoreCase))&&Find(w,"stm32-pin-"+p.Name)!=null);
      Click(w,Find(w,"stm32-pin-"+free.Name)!);Wait(()=>Find(w,"Stm32PinFunction")is ComboBox,"GPIO inspector");
      var fn=(ComboBox)Find(w,"Stm32PinFunction")!;fn.SelectedItem=fn.Items.OfType<Stm32PinChoice>().First(o=>o.Value=="GPIO_Output");Pump();
      var gp=Stopwatch.StartNew();Click(w,Find(w,"Stm32PinApply")!);Pump();Console.WriteLine($"NEW PERF GPIO {free.Name} clickToFirstFrame={gp.Elapsed.TotalMilliseconds:F0}ms running={Running()} verified={Verified()}");
      if(!Running()&&!Verified())ClickButton(w,"\u6821\u9a8c");
      Wait(()=>Verified()&&!Running()&&Pins().GetValueOrDefault(free.Name)=="GPIO_Output","GPIO official readback",TimeSpan.FromSeconds(180));Console.WriteLine($"NEW PERF GPIO {free.Name} clickThroughOfficial={gp.Elapsed.TotalMilliseconds:F0}ms");
-     Resource("USART1");var u=(ComboBox)Find(w,"Stm32ResourceMode-USART1")!;string before=Stm32OfficialProjectStore.Fingerprint(Current());string ioc=Current().VerifiedIoc;var cancelTimer=Stopwatch.StartNew();u.SelectedItem=u.Items.First(x=>x?.ToString()=="Asynchronous");Pump();
+     Resource("USART1");var u=(ComboBox)Find(w,"Stm32PeripheralMode")!;string before=Stm32OfficialProjectStore.Fingerprint(Current());string ioc=Current().VerifiedIoc;var cancelTimer=Stopwatch.StartNew();u.SelectedItem=u.Items.First(x=>x?.ToString()=="Asynchronous");Pump();
      Wait(()=>Running(),"cancellable actual operation");var cancel=(Button)wt.GetField("cancelButton",f)!.GetValue(w)!;Click(w,cancel);Wait(()=>!Running()&&Verified(),"cancelled old confirmed project");
      Check(Current().VerifiedIoc==ioc&&Stm32OfficialProjectStore.Fingerprint(Current())==before,"real cancelled UI transaction did not change confirmed state");
      Console.WriteLine($"NEW PERF cancel click to ready={cancelTimer.Elapsed.TotalMilliseconds:F0}ms");

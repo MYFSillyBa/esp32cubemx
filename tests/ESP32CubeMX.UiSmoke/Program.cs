@@ -42,6 +42,7 @@ internal static partial class Program
             Console.WriteLine("OUTPUT: "+output);
             var db = Stm32OfficialDatabase.Open(install);
             UiSmokeApp.Start();
+            if(args.Contains("--peripheral-sheet")) { CheckPeripheralSheet(db,output);Console.WriteLine($"{checks} peripheral configuration UI checks passed.");return 0; }
             if(args.Contains("--clock-snapshot-workflow"))
             {
                 CheckOfficialClockSnapshotWorkflow(db,after("--clock-reference-dir")??throw new ArgumentException("A folder containing real H743 CLI IOC snapshots is required."));

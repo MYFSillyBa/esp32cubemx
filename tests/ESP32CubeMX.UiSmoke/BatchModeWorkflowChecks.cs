@@ -109,7 +109,7 @@ internal static partial class Program
             void Resource(string name)=>Click(w,Get("Stm32Resource-"+name));
             void Choose(string instance,string mode,bool keyboard=false)
             {
-                var combo=(ComboBox)Get("Stm32ResourceMode-"+instance);
+                var combo=(ComboBox)Get("Stm32PeripheralMode");
                 int index=combo.Items.OfType<string>().ToList().FindIndex(x=>x==mode);
                 if(index<0)throw new InvalidOperationException("missing mode "+mode);
                 if(!keyboard)Click(w,combo);
@@ -181,7 +181,7 @@ internal static partial class Program
                 Resource("RCC");
                 Check(Find(w,"Stm32ResourceMode-RCC") is null&&Fields(w).OfType<TextBlock>().Any(t=>t.Text?.Contains("系统模式不加入批量")==true),
                     "system modes remain separate from batch and explain the pending queue guard");
-                Resource("USART1");Click(w,Get("Stm32ResourceDisable-USART1"));
+                Resource("USART1");Click(w,Get("Stm32PeripheralModeDisable"));
                 Check(Count(2)&&singles.Count==0&&Notice().Contains("禁用"),"disable is not silently queued or run before the pending batch");
 
                 Click(w,Get("Stm32BatchModeApply"));

@@ -26,6 +26,25 @@ public static class Stm32NativeAuxiliary
         var p=db.LoadProfile(ip);
         if(p.MissingReason is not null)throw Fail(p.MissingReason);return p;
     }
+    public static void SeedNvicDefaults(Stm32OfficialDatabase db,Stm32OfficialDevice dev,IDictionary<string,string> v)
+    {
+        // New-only caller. Use known single-core, classic IOC representations verified
+        // on F103, F407, G474 and H72/743. Other generations keep their metadata untouched.
+        if(dev.Entry.Family is not("STM32F1" or "STM32F4" or "STM32G4" or "STM32H7")||
+           Stm32OfficialTrustZone.AvailableContexts(dev).Count!=0||dev.Properties.ContainsKey("Core[1]")||
+           v.Keys.Any(k=>k.StartsWith("NVIC.",StringComparison.Ordinal)))return;
+        var ip=dev.Peripherals.FirstOrDefault(x=>x.Instance=="NVIC");if(ip==null)return;
+        var p=db.LoadProfile(ip);
+        if(!(ip.Version.StartsWith("STM32F103")||ip.Version.StartsWith("STM32F417")||ip.Version.StartsWith("STM32G484")||ip.Version.StartsWith("STM32H72")||ip.Version.StartsWith("STM32H74")))return;
+        var groups=p.Parameters.Where(x=>x.Name=="PriorityGroup"&&x.Conditions.All(c=>c=="!S_FREERTOS")).ToArray();
+        if(groups.Length!=1||groups[0].DefaultValue!="NVIC_PRIORITYGROUP_4"||!InRange(p,"PreemptionPriority",groups[0].DefaultValue,"15"))return;
+        var vectors=p.Parameters.Where(x=>x.Name=="IRQn").SelectMany(x=>x.Choices).Select(c=>c.Value.Split(':')).Where(a=>a.Length>=4&&a[2].Length==0).Select(a=>a[0]).ToHashSet();
+        if(!vectors.Contains("HardFault_IRQn")||!vectors.Contains("SysTick_IRQn"))return;
+        v["NVIC.ForceEnableDMAVector"]="true";v["NVIC.PriorityGroup"]=groups[0].DefaultValue;
+        foreach(var irq in new[]{"NonMaskableInt","HardFault","MemoryManagement","BusFault","UsageFault","SVCall","DebugMonitor","PendSV","SysTick"})
+            if(vectors.Contains(irq+"_IRQn"))v["NVIC."+irq+"_IRQn"]=irq=="SysTick"?"true:15:0:false:false:true:false:true:false":"true:0:0:false:false:true:false:false:false";
+    }
+
     public static bool TryApply(Stm32OfficialDatabase db,Stm32OfficialDevice device,IDictionary<string,string> values,Stm32OfficialAction action,out string? error)
     {
         if(action.Kind==K.IpParameter)return TryApplyIpParameter(db,device,values,action,out error);
@@ -122,7 +141,7 @@ public static class Stm32NativeAuxiliary
     }
     private static bool KnownNewIrq(string family,string target)=>
         family is "STM32H7" or "STM32G4" && Regex.IsMatch(target,@"^FDCAN[1-3]_IT[01]_IRQn$")||
-        family is "STM32F1" or "STM32H7" && Regex.IsMatch(target,@"^USART[1-2]_IRQn$");
+        family is "STM32F1" or "STM32F4" or "STM32G4" or "STM32H7" && Regex.IsMatch(target,@"^USART[1-2]_IRQn$");
     private sealed record Req(int Index,string Name){internal string Prefix=>"Dma."+Name+"."+Index+".";}
     private static List<Req> Requests(Dictionary<string,string> v)
     {
@@ -139,15 +158,85 @@ public static class Stm32NativeAuxiliary
         return list;
     }
 
-    private static IEnumerable<string> Lanes(Stm32OfficialIpProfile p,XElement root,string req,string owner,string direction)
+    private static bool? DeviceFlag(Stm32OfficialDevice dev,string token)
     {
-        var options=p.Parameters.Where(s=>s.Name=="Instance"&&s.Conditions.Count==0).SelectMany(s=>s.Choices).Where(c=>c.Condition.Length==0).Select(c=>c.Value).ToArray();
-        var sem="S_"+owner+"_"+direction;var both="S_"+owner+"_TX_RX";
+        if(token=="true"||token=="false")return token=="true";
+        if(Regex.IsMatch(token,@"^DIE[0-9A-F]+$"))return dev.Properties.TryGetValue("Die",out var d)?d==token:null;
+        if(Regex.IsMatch(token,@"^STM32[A-Z]\d$"))return dev.Entry.Family==token;
+        return null;
+    }
+    private static bool? Eval(Stm32OfficialDevice dev,string expr,HashSet<string>? yes=null,Func<string,string?>? read=null)=>
+        Stm32PeripheralParameters.Evaluate(expr,read??(_=>null),token=>yes?.Contains(token)==true?true:DeviceFlag(dev,token));
+    private static List<Stm32OfficialParameter> Applicable(Stm32OfficialDevice dev,Stm32OfficialIpProfile p,string name,HashSet<string>? flags=null,Func<string,string?>? read=null)
+    {
+        var defs=p.Parameters.Where(d=>d.Name==name).Select(d=>(P:d,Match:d.Conditions.Count==0?(bool?)true:Eval(dev,string.Join("&",d.Conditions.Select(c=>"("+c+")")),flags,read))).ToArray();
+        var specific=defs.Where(x=>x.Match==true&&x.P.Conditions.Count>0).Select(x=>x.P).ToList();
+        if(specific.Count>0)return specific;
+        return defs.Any(x=>x.Match==null)?[]:defs.Where(x=>x.Match==true).Select(x=>x.P).ToList();
+    }
+    // Build positive evidence from active pins/modes and the exact IP's semaphore declarations.
+    // Unsupported symbols remain unknown, not false; we never activate a mode from a mere name.
+    private static HashSet<string> RequestFlags(Stm32OfficialDatabase db,Stm32OfficialDevice dev,Dictionary<string,string> v,string owner,string req)
+    {
+        var flags=new HashSet<string>(StringComparer.Ordinal);var p=Profile(db,dev,owner);
+        var r=Regex.Match(req,@"^((?:USART|UART|LPUART|I2C|SPI)\d+)_(RX|TX)$");
+        if(!r.Success||r.Groups[1].Value!=owner)throw Fail("此 DMA 请求的功能模式规则尚未独立核验。");
+        var pins=Pins(v).Where(x=>x.Signal.StartsWith(owner+"_",StringComparison.Ordinal)&&dev.Pins.Any(pin=>pin.Name==x.Pin&&pin.Signals.Any(sig=>sig.Name==x.Signal))).ToArray();
+        bool serial=owner.StartsWith("USART")||owner.StartsWith("UART")||owner.StartsWith("LPUART");
+        var modes=pins.Select(q=>q.Mode).Where(m=>m.Length>0).Distinct().ToArray();
+        if(modes.Length!=1)throw Fail("DMA 需要一个明确且完整的外设工作模式。");
+        var chosen=modes[0];
+        bool? ModeCondition(string expr)
+        {
+            if(owner.StartsWith("SPI")&&expr=="!I2S$IpNumber_Used"){
+                var other="I2S"+owner[3..];
+                return !Ips(v).Contains(other)&&!Pins(v).Any(q=>q.Signal.StartsWith(other+"_",StringComparison.Ordinal));
+            }
+            return Eval(dev,expr);
+        }
+        var mode=Schema(p).Descendants().Where(e=>e.Name.LocalName=="Mode"&&A(e,"Name")==chosen&&!e.Descendants().Any(q=>q.Name.LocalName=="Mode")).ToList();
+        if(mode.Count!=1||mode[0].AncestorsAndSelf().Any(e=>A(e,"RemoveCondition").Length>0&&ModeCondition(A(e,"RemoveCondition"))!=false||Children(e,"Condition").Any(c=>ModeCondition(A(c,"Expression"))!=true)))throw Fail("当前模式或其器件条件未确认。");
+        var seen=pins.Select(q=>q.Signal[(owner.Length+1)..]).ToHashSet(StringComparer.Ordinal);
+        bool? HasSignals(XElement n)
+        {
+            if(n.Name.LocalName=="Signal")return seen.Contains(A(n,"Name"));
+            if(n.Name.LocalName!="SignalLogicalOp")return null;
+            var tests=n.Elements().Select(HasSignals).ToArray();
+            return A(n,"Name") switch{"AND"=>tests.Length>0&&tests.All(x=>x==true),"OR"=>tests.Any(x=>x==true),"XOR"=>tests.All(x=>x.HasValue)?tests.Count(x=>x==true)==1:null,_=>null};
+        }
+        var ops=Children(mode[0],"SignalLogicalOp").ToArray();
+        if(ops.Length==0||ops.Any(n=>HasSignals(n)!=true))throw Fail("选中模式所需的实际引脚不完整。");
+        foreach(var sem in Children(mode[0],"Semaphore"))flags.Add(sem.Value.Trim().Replace("$IpInstance",owner,StringComparison.Ordinal));
+        if(serial){
+            if(chosen!="Asynchronous")throw Fail("此串口 DMA 仅支持已确认的异步模式。");
+            var dir=r.Groups[2].Value;
+            if(!seen.Contains(dir))throw Fail("该串口没有对应收发引脚。");
+            if(v.ContainsKey(owner+".Mode.Ext")||v.ContainsKey(owner+".WordLength.Ext"))throw Fail("串口方向/字长受外部表达式约束。");
+            string? modeValue=v.GetValueOrDefault(owner+".Mode");
+            if(modeValue is not null&&!Regex.IsMatch(modeValue,@"^(?:UART_|USART_)?MODE_(?:TX_RX|"+dir+")$"))throw Fail("串口数据方向不允许此请求。");
+            flags.Add("S_"+owner+"_"+dir);
+            if(seen.Contains("TX")&&seen.Contains("RX")&&(modeValue is null||modeValue.EndsWith("_TX_RX")))flags.Add("S_"+owner+"_TX_RX");
+            string? word=v.GetValueOrDefault(owner+".WordLength");
+            if(word is not null&&word is not("WORDLENGTH_8B" or "UART_WORDLENGTH_8B" or "USART_WORDLENGTH_8B"))throw Fail("该 UART 字长的数据对齐尚未核验。");
+        }else if(owner.StartsWith("SPI")){
+            // The actual RefParameter enumerations carry the word-width and semaphore mapping.
+            var widths=p.Parameters.Where(x=>x.Name=="DataSize"&&x.Conditions.Count==0).Select(x=>x.DefaultValue).Distinct().ToArray();
+            if(v.ContainsKey(owner+".DataSize.Ext"))throw Fail("不能推测外部表达式定义的 SPI 数据宽度。");
+            var width=v.GetValueOrDefault(owner+".DataSize")??(widths.Length==1?widths[0]:null);
+            var match=Regex.Match(width??"", @"^SPI_DATASIZE_(\d+)BIT$");
+            if(!match.Success||!int.TryParse(match.Groups[1].Value,out int bits)||bits<4||bits>8)throw Fail("当前 SPI 数据宽度的 DMA 联动尚未支持；限明确的 4–8 位模式。");
+            if(!p.Parameters.Where(x=>x.Name=="DataSize").SelectMany(x=>x.Choices).Any(c=>c.Value==width))throw Fail("SPI 数据宽度不在器件 XML 内。");
+        }
+        return flags;
+    }
+    private static IEnumerable<string> Lanes(Stm32OfficialDevice dev,Stm32OfficialIpProfile p,XElement root,string req,HashSet<string> flags)
+    {
+        var definitions=Applicable(dev,p,"Instance");if(definitions.Count!=1)throw Fail("此 DMA 通道数量与芯片 Die 条件无法匹配。");
+        var options=definitions[0].Choices.Where(c=>Eval(dev,c.Condition,flags)==true).Select(c=>c.Value).ToArray();
         foreach(var leaf in root.Descendants().Where(e=>e.Name.LocalName=="Mode"&&A(e,"Name")==req)){
-            var conditional=Children(leaf,"Condition").Select(c=>A(c,"Expression")).ToArray();
-            if(conditional.Length!=1||!conditional[0].Split('|').All(k=>k==sem||k==both)||!conditional[0].Split('|').Contains(sem))continue;
             var chain=leaf.Ancestors().Where(e=>e.Name.LocalName=="Mode").ToArray();
-            if(chain.Length==0||chain.Any(e=>Children(e,"Condition").Any()))continue;
+            if(chain.Length==0||leaf.AncestorsAndSelf().Any(e=>Children(e,"Condition").Any(c=>Eval(dev,A(c,"Expression"),flags)!=true)||A(e,"RemoveCondition").Length>0&&Eval(dev,A(e,"RemoveCondition"),flags)!=false))continue;
+            // An unrestricted ADC/timer leaf alone is not sufficient; request family validated before this routine.
             foreach(var pat in A(chain[0],"Name").Split(':')){
                 if(options.Contains(pat)){yield return pat;continue;}
                 var m=Regex.Match(pat,@"^(DMA\d+_(?:Stream|Channel))\[(\d+)-(\d+)\]$");
@@ -161,11 +250,8 @@ public static class Stm32NativeAuxiliary
         var p=Profile(db,dev,"DMA");var root=Schema(p);var list=Requests(v);var req=list.Find(r=>r.Name==a.Target);
         var definition=Children(root,"RefMode").FirstOrDefault(e=>A(e,"Name")==a.Target&&A(e,"BaseMode")=="DMA_Request")??throw Fail("该芯片的 DMA XML 未声明此请求。");
         string[] Options(string key)=>Children(definition,"Parameter").Where(e=>A(e,"Name")==key).SelectMany(e=>Children(e,"PossibleValue")).Select(e=>e.Value.Trim()).ToArray();
-        var owners=Options("IpInstance");if(owners.Length!=1||!Ips(v).Contains(owners[0]))throw Fail("请求必须属于一个已启用的外设实例。");
-        var owner=owners[0];
-        // Non-UART requests have different semantic gates (e.g. SPI master/slave, timer request
-        // generators). Existing exact allocations may edit safe independent fields, but no new route is invented.
-        var rx=Regex.Match(a.Target,@"^((?:USART|UART|LPUART)\d+)_(RX|TX)$");
+        var owners=Options("IpInstance").SelectMany(x=>x.Split(':',StringSplitOptions.RemoveEmptyEntries)).Where(x=>Ips(v).Contains(x)).ToArray();
+        if(owners.Length!=1)throw Fail("请求必须属于一个明确启用的外设实例。");var owner=owners[0];
         if(a.Kind==K.DmaParameter){
             if(req is null)throw Fail("请先添加此 DMA 请求。");
             if(a.Extra.Length>0&&a.Extra!=v.GetValueOrDefault(req.Prefix+"Instance"))throw Fail("参数指定的通道与实际分配不符。");
@@ -177,9 +263,9 @@ public static class Stm32NativeAuxiliary
             var allowed=Options(a.Name);if(allowed.Length!=0&&!allowed.Contains(a.Value))throw Fail("该请求不允许所选参数值。");
             v[req.Prefix+a.Name]=a.Value;return;
         }
-        if(!rx.Success||rx.Groups[1].Value!=owner||!Pins(v).Any(q=>q.Signal==a.Target && dev.Pins.Any(pin=>pin.Name==q.Pin&&pin.Signals.Any(sig=>sig.Name==q.Signal))))throw Fail("尚无已验证的模式/信号可用于这项 DMA 路由操作。");
-        if(dev.Entry.Family is not("STM32F1" or "STM32H7"))throw Fail("此系列的路由持久化格式尚未验证。");
-        var lanes=Lanes(p,root,a.Target,owner,rx.Groups[2].Value).Distinct().ToList();
+        if(dev.Entry.Family is not("STM32F1" or "STM32F4" or "STM32G4" or "STM32H7"))throw Fail("此系列的路由持久化格式尚未核验。");
+        var flags=RequestFlags(db,dev,v,owner,a.Target);
+        var lanes=Lanes(dev,p,root,a.Target,flags).Distinct().ToList();
         if(lanes.Count==0)throw Fail("该器件/工作模式没有可验证的 DMA 通道。");
         var old=req==null?"":v[req.Prefix+"Instance"];if(old.Length!=0&&!lanes.Contains(old))throw Fail("已有 DMA 通道不符合当前模式约束。");
         var used=list.Where(r=>r!=req).Select(r=>v[r.Prefix+"Instance"]).ToHashSet();
@@ -203,12 +289,12 @@ public static class Stm32NativeAuxiliary
             if(v.GetValueOrDefault(req.Prefix+"SyncEnable","DISABLE")!="DISABLE"||v.GetValueOrDefault(req.Prefix+"SignalID","NONE")!="NONE"||v.GetValueOrDefault(req.Prefix+"EventEnable","DISABLE")!="DISABLE")throw Fail("此通道涉及独立 DMAMUX 同步/事件，不能自动换流。");
             RemoveAutoIrq(db,dev,v,old);ApplyAutoIrq(db,dev,v,lane);v[req.Prefix+"Instance"]=lane;return;
         }
-        if(v.TryGetValue(owner+".WordLength",out var word)&&word is not("UART_WORDLENGTH_8B" or "USART_WORDLENGTH_8B"))throw Fail("该字长的数据对齐尚未验证。");
+
         var parent=Children(root,"RefMode").FirstOrDefault(e=>A(e,"Name")=="DMA_Request")??throw Fail("缺少 DMA_Request 基模式。");
         var keys=Children(parent,"Parameter").Select(e=>A(e,"Name")).ToList();
         var persisted=new List<string>();var fields=new Dictionary<string,string>(StringComparer.Ordinal);
         foreach(var key in keys){
-            if(key is "Request" or "DMA_Handle")continue; // driver helper / DMAMUX request are derived, not persisted in the reference IOC.
+            if(key is "Request" or "DMA_Handle" or "Channel" or "RequestGeneratorInstance")continue; // driver helper / DMAMUX request are derived, not persisted in the reference IOC.
             if(key is "FIFOThreshold" or "MemBurst" or "PeriphBurst"){
                 if(fields.GetValueOrDefault("FIFOMode")!="DMA_FIFOMODE_DISABLE")throw Fail("未知的 FIFO/Burst 组合。");continue;}
             if(key is not("Instance" or "Direction" or "PeriphInc" or "MemInc" or "PeriphDataAlignment" or "MemDataAlignment" or "Mode" or "Priority" or "FIFOMode" or "SignalID" or "Polarity" or "RequestNumber" or "SyncSignalID" or "SyncPolarity" or "SyncEnable" or "EventEnable" or "SyncRequestNumber"))throw Fail("该 DMA 代际使用尚未验证的参数："+key);
@@ -242,7 +328,7 @@ public static class Stm32NativeAuxiliary
         var baseKey=v.GetValueOrDefault("NVIC.HardFault_IRQn");
         var length=baseKey is null?0:Tuple(baseKey).Length;
         if(dev.Entry.Family=="STM32F1"&&length==8)return "true:0:0:false:false:true:false:true";
-        if(dev.Entry.Family is "STM32H7" or "STM32F1"&&length==9)return "true:0:0:false:false:true:false:true:true";
+        if(dev.Entry.Family is "STM32F1" or "STM32F4" or "STM32G4" or "STM32H7"&&baseKey=="true:0:0:false:false:true:false:false:false")return "true:0:0:false:false:true:false:true:true";
         throw Fail("该芯片的 DMA 中断记录格式尚未核验。");
     }
     private static void ApplyAutoIrq(Stm32OfficialDatabase db,Stm32OfficialDevice dev,Dictionary<string,string> v,string lane)

@@ -120,6 +120,7 @@ public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
             if(e.ReferenceName=="STM32F103C8Tx")Virtual("VP_SYS_VS_ND","SYS_VS_ND","No_Debug");
             if(e.ReferenceName=="STM32G474RETx")Virtual("VP_SYS_VS_DBSignals","SYS_VS_DBSignals","DisableDeadBatterySignals");
             Index(v,pins,ips);
+            Stm32NativeAuxiliary.SeedNvicDefaults(db,d,v);
         }
         return Serialize(v);
     }

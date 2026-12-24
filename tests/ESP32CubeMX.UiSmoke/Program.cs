@@ -43,6 +43,7 @@ internal static partial class Program
             Directory.CreateDirectory(output);
             Console.WriteLine("OUTPUT: "+output);
             var db = Stm32OfficialDatabase.Open(install);
+            if(args.Contains("--native-aux-expanded")){CheckExpandedAux(db);Console.WriteLine($"{checks} expanded native auxiliary checks passed.");return 0;}
             if(args.Contains("--native-aux")){CheckNativeAux(db);Console.WriteLine($"{checks} native auxiliary checks passed.");return 0;}
             UiSmokeApp.Start();
             if(args.Contains("--native-h723-user-path")){CheckNativeH723UserPath(db,output);Console.WriteLine($"{checks} H723 native user path checks passed.");return 0;}

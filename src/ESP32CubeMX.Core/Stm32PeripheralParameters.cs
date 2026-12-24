@@ -90,7 +90,7 @@ public static class Stm32PeripheralParameters
     }
 
     // Only parse the documented subset we know; unknown symbols or formulas cannot enable editors.
-    private static bool? Evaluate(string expr,Func<string,string?> read,Func<string,bool?> atom)
+    internal static bool? Evaluate(string expr,Func<string,string?> read,Func<string,bool?> atom)
     {
         if(string.IsNullOrWhiteSpace(expr))return true;
         if(expr.Length>1024)return null;

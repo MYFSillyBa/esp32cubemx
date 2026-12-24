@@ -58,21 +58,13 @@ public static class Stm32ProjectGenerator
         var errors=Stm32ProjectRules.Validate(project).Where(d=>d.Severity=="错误").Select(d=>d.Message).ToArray();
         if(errors.Length>0)throw new InvalidOperationException(string.Join("\n",errors));
         var files=new Dictionary<string,string>(Render(project),StringComparer.Ordinal);
-        directory=Path.GetFullPath(directory);Directory.CreateDirectory(directory);
-        string mainPath=Path.Combine(directory,"Core","Src","main.c");
-        if(File.Exists(mainPath)&&files.TryGetValue("Core/Src/main.c",out string? fresh))
-        {
-            try
-            {
-                var next=new UserCodeMerger(fresh);var previous=new UserCodeMerger(File.ReadAllText(mainPath));
-                if(previous.HasBlocks)files["Core/Src/main.c"]=next.Merge(previous);
-            }
-            catch(IOException ex){throw new IOException("现有 main.c 的 USER CODE 区块无法保留，未覆盖："+ex.Message,ex);}
-        }
-        foreach(var (relative,contents) in files)ProjectStore.WriteAtomically(Path.Combine(directory,relative.Replace('/',Path.DirectorySeparatorChar)),contents);
-        ProjectStore.WriteAtomically(Path.Combine(directory,project.stmxFileName()),System.Text.Json.JsonSerializer.Serialize(project,ProjectStore.Json));
+        files[project.stmxFileName()]=System.Text.Json.JsonSerializer.Serialize(project,ProjectStore.Json);
+        // Legacy format-1 projects are still native. Use the same managed-file transaction
+        // as the independent official-data workflow, refusing unowned or outside-marker edits.
+        Stm32NativeProjectGenerator.ApplySafe(directory,
+            files.ToDictionary(p=>p.Key,p=>Encoding.UTF8.GetBytes(p.Value),StringComparer.OrdinalIgnoreCase),
+            CancellationToken.None);
     }
-
     private static string stmxFileName(this Stm32ProjectConfig project)=>Path.GetFileNameWithoutExtension(SafeName(project.Name))+".stmx";
 
     private static int KindOrder(string kind)=>kind switch{"UART"=>1,"I2C"=>2,"SPI"=>3,"TIM"=>4,"ADC"=>5,_=>9};
@@ -223,7 +215,7 @@ public static class Stm32ProjectGenerator
         int n=int.TryParse(Number(use.Instance),out int number)?number:1;
         string id=Handle(use.Kind,use.Instance),fn=InitName(use.Kind,use.Instance),inst=use.Instance;
         var s=new StringBuilder();
-        s.AppendLine($"static void {fn}(void)");s.AppendLine("{");
+        s.AppendLine($"static void {fn}(void)");s.AppendLine("{");s.AppendLine($"  __HAL_RCC_{inst}_CLK_ENABLE();");
         if(use.Kind=="UART")
         {
             int baud=ReadSetting(use,"BaudRate",115200),word=ReadSetting(use,"WordLength",8),stop=ReadSetting(use,"StopBits",1),parity=ReadSetting(use,"Parity",0);

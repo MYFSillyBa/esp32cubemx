@@ -429,6 +429,8 @@ public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
         }
         return Task.FromResult(new Stm32OfficialRun(true,r.Project!.VerifiedIoc,LocalLog+"\n"+string.Join('\n',lines),[],QueryLines:lines));
     }
+    public Task<Stm32ClockChange> ChangeClockAsync(Stm32OfficialProject p,Stm32OfficialAction action,Action<string>? progress=null,CancellationToken cancellationToken=default)
+        =>Task.FromResult(new Stm32ClockChange(false,null,LocalLog,["原生时钟求解器尚未集成。"]));
     public Task<Stm32OfficialRun> GenerateAsync(Stm32OfficialProject p,string output,Action<string>? progress=null,CancellationToken cancellationToken=default)
         =>Task.FromResult(Failure("原生工程生成器尚未集成；不会启动 STM32CubeMX。"));
 }

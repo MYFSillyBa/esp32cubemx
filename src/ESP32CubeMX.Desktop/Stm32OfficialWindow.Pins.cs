@@ -111,7 +111,7 @@ internal sealed partial class Stm32OfficialWindow
             var a=new Stm32OfficialAction(Stm32OfficialActionKind.IpParameter,ip.Instance,f.Parameter.Name,value);
             try{_=Stm32CubeMxEngine.RenderAction(a);}catch(InvalidOperationException ex){SetStatus(ex.Message);return;}
             if(panel.FindAncestorOfType<ScrollViewer>() is {} scroll)_restoreParameterScroll=(ip.Instance,scroll.Offset);
-            AddActions([a]);SetStatus($"{ip.Instance}.{f.Parameter.Name} = {value}（已编辑，待本地校验）。");
+            if(!AddActions([a]))return;SetStatus($"{ip.Instance}.{f.Parameter.Name} = {value}（本地已确认）。");
         }
         void Fill()
         {
@@ -219,7 +219,7 @@ internal sealed partial class Stm32OfficialWindow
         bool SafeAction(Stm32OfficialAction act)
         {
             try{_=Stm32CubeMxEngine.RenderAction(act);}catch(InvalidOperationException ex){SetStatus(ex.Message);return false;}
-            AddActions([act]);return true;
+            return AddActions([act]);
         }
         var tools=new WrapPanel();
         tools.Children.Add(MakeButton("设置通道",()=>{

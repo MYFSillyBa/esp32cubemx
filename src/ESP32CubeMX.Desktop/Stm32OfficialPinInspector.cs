@@ -137,7 +137,7 @@ string old=map.GetValueOrDefault(pin.Name)??"";
         else locked=false;
         if(actions.Count==0&&wasLocked==locked){SetStatus("引脚配置没有变化。");return;}
         selectedPin=pin.Name;_selectedPosition=pin.Position;_inspectorIndex=0;
-        EditProject(p=>{p.Actions.AddRange(actions); Stm32OfficialPinEditing.SetLocked(p,pin.Name,locked);});
+        if(!EditProject(p=>{p.Actions.AddRange(actions); Stm32OfficialPinEditing.SetLocked(p,pin.Name,locked);}))return;
         SetStatus(next.Value.Length==0?$"{pin.Name} 已取消分配。":$"已应用 {pin.Name} → {next.Caption}"+(label.Length>0?$"（{label}）":"")+"。");
     }
 

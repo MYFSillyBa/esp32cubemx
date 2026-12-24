@@ -16,7 +16,7 @@ namespace ESP32CubeMX.Desktop;
 internal sealed partial class Stm32OfficialWindow : Window
 {
     private readonly Stm32OfficialDatabase database;
-    private readonly Stm32CubeMxEngine engine;
+    private readonly Stm32NativeEngine engine;
     private Stm32OfficialProject? project;
     private Stm32OfficialDevice? device;
     private string? projectFile;
@@ -44,8 +44,8 @@ internal sealed partial class Stm32OfficialWindow : Window
     public Stm32OfficialWindow(Stm32OfficialDatabase db, string? path = null)
     {
         database = db ?? throw new ArgumentNullException(nameof(db));
-        engine = new Stm32CubeMxEngine(database);
-        Title = "SECubemx — STM32 官方配置";
+        engine = new Stm32NativeEngine(database);
+        Title = "SECubemx — STM32 原生配置";
         Icon = Ui.AppIcon;
         Width = 1500; Height = 900; MinWidth = 1100; MinHeight = 700;
         Background = Ui.Page; Foreground = Ui.Ink;
@@ -55,7 +55,7 @@ internal sealed partial class Stm32OfficialWindow : Window
         Opened += async (_, _) => await InitializeAsync(path);
     }
 
-    private bool IsVerified => project is not null && !string.IsNullOrEmpty(project.VerifiedIoc)
+    private bool IsVerified => project is not null && project.ValidationSource=="Native" && !string.IsNullOrEmpty(project.VerifiedIoc)
         && string.Equals(project.VerifiedFingerprint, Stm32OfficialProjectStore.Fingerprint(project), StringComparison.Ordinal);
 
     private IReadOnlyDictionary<string, string> IocValues =>
@@ -170,7 +170,7 @@ internal sealed partial class Stm32OfficialWindow : Window
         if (project is null || device is null)
         {
             pageHost.Content = BuildPicker();
-            titleText.Text = "SECubemx · STM32 官方配置";
+            titleText.Text = "SECubemx · STM32 原生配置";
             subtitleText.Text = "请选择精确的 STM32 型号";
             return;
         }
@@ -214,7 +214,7 @@ internal sealed partial class Stm32OfficialWindow : Window
                 device = database.LoadDevice(project.DeviceId);
                 dirty = false;
                 RefreshWorkspace();
-                SetStatus("已载入工程，正在后台校验以获取官方默认值…");
+                SetStatus("已载入工程，正在本地原生校验以获取本地静态配置…");
                 await ValidateAsync();
             }
             else
@@ -297,7 +297,7 @@ internal sealed partial class Stm32OfficialWindow : Window
             projectFile = null; dirty = false; undo.Clear(); redo.Clear();
             selectedPin = null; selectedIp = null; selectedClock = null;
             RefreshWorkspace();
-            SetStatus("已创建工程，正在后台校验以获取官方默认值…");
+            SetStatus("已创建工程，正在本地原生校验以获取本地静态配置…");
             await ValidateAsync();
         }
         catch (Exception ex) { await MessageAsync("创建工程失败", ex.Message); }
@@ -384,22 +384,31 @@ internal sealed partial class Stm32OfficialWindow : Window
         await Task.CompletedTask;
     }
 
-    private void EditProject(Action<Stm32OfficialProject> edit)
+    private bool EditProject(Action<Stm32OfficialProject> edit)
     {
-        if (project is null || busy) return;
-        undo.Push(Stm32OfficialProjectStore.Clone(project));
-        redo.Clear();
-        edit(project);
-        dirty = true;
-        RefreshWorkspace();
+        if (project is null || busy) return false;
+        var prior=project;var candidate=Stm32OfficialProjectStore.Clone(prior);
+        edit(candidate);
+        // Newly added lock preferences take effect after this pin transaction;
+        // pre-existing locks remain enforceable until explicitly removed.
+        var desiredLocks=(candidate.PinEditLocks??[]).ToList();
+        candidate.PinEditLocks=desiredLocks.Where(p=>prior.PinEditLocks?.Contains(p,StringComparer.OrdinalIgnoreCase)==true).ToList();
+        var confirmed=engine.Confirm(candidate);
+        if(!confirmed.Succeeded)
+        {
+            lastErrors=confirmed.Errors;lastLog=confirmed.Log;
+            SetStatus("未修改工程："+string.Join("；",confirmed.Errors));return false;
+        }
+        undo.Push(Stm32OfficialProjectStore.Clone(prior)); redo.Clear();
+        project=confirmed.Project!;project.PinEditLocks=desiredLocks;dirty=true;
+        RefreshWorkspace();return true;
     }
 
-    private void AddActions(IEnumerable<Stm32OfficialAction> actions)
+    private bool AddActions(IEnumerable<Stm32OfficialAction> actions)
     {
-        if (project is null) return;
-        var list = actions.ToList();
-        if (list.Count == 0) return;
-        EditProject(p => p.Actions.AddRange(list));
+        var list=actions.ToList();
+        if(project is null||list.Count==0)return false;
+        return EditProject(p=>p.Actions.AddRange(list));
     }
 
     private async Task<bool> ValidateAsync()
@@ -414,13 +423,15 @@ internal sealed partial class Stm32OfficialWindow : Window
         SetStatus("正在校验…");
         try
         {
-            var run = await engine.ValidateAsync(snapshot, line => Dispatcher.UIThread.Post(() => SetStatus(Trim(line))), cts.Token);
+            var run = await Task.Run(()=>engine.Confirm(snapshot,null,cts.Token),cts.Token);
             lastLog = run.Log; lastErrors = run.Errors;
             if (run.Succeeded && project is not null && Stm32OfficialProjectStore.Fingerprint(project) == fingerprint)
             {
-                if (Stm32OfficialProjectStore.AdoptUnqueriedSnapshot(project, run.Ioc, fingerprint)) dirty = true;
+                if(project.ValidationSource!="Native"||project.VerifiedIoc!=run.Project!.VerifiedIoc||
+                    project.Actions.Count>0)dirty=true;
+                project=run.Project!;
                 RefreshWorkspace();
-                SetStatus("校验通过，已获取官方默认值。");
+                SetStatus("本地已校验设备、引脚及已实现的规则；未知功能保持明确受限。");
                 return true;
             }
             if (run.Succeeded)
@@ -428,7 +439,7 @@ internal sealed partial class Stm32OfficialWindow : Window
                 SetStatus("校验完成，但工程在运行期间被修改，未应用结果。");
                 return false;
             }
-            await MessageAsync("校验失败", BuildErrorText(run.Errors, run.Log));
+            await MessageAsync("原生校验受限", BuildErrorText(run.Errors, run.Log));
             SetStatus("校验失败。");
             return false;
         }
@@ -462,7 +473,7 @@ internal sealed partial class Stm32OfficialWindow : Window
             generatedDirectory = FindGeneratedProjectDirectory(run.GeneratedDirectory) ?? run.GeneratedDirectory;
             if (project is not null && Stm32OfficialProjectStore.Fingerprint(project) == fingerprint)
             {
-                Stm32OfficialProjectStore.AdoptUnqueriedSnapshot(project, run.Ioc, fingerprint);
+                project=engine.Confirm(snapshot,null,cts.Token).Project??project;
                 dirty = true;
                 var generatedProjectFile = Directory.EnumerateFiles(output, "*.stmx", SearchOption.TopDirectoryOnly).FirstOrDefault();
                 if (generatedProjectFile is not null)

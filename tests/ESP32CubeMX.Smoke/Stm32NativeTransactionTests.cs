@@ -34,6 +34,13 @@ internal static class Stm32NativeTransactionTests
         locked=Pin(locked,"PA10","GPIO_Output");Stm32OfficialPinEditing.SetLocked(locked,"PA10",true);
         locked=Change(locked,"USART1","Asynchronous");PinIs(locked,"PA9","GPIO_Output");PinIs(locked,"PB6","USART1_TX");PinIs(locked,"PB7","USART1_RX");Check(Stm32OfficialPinEditing.Parameter(locked,"PA9","GPIO_Label")=="KEEP","label preserved");
         var r=await engine.ChangePeripheralModeAsync(locked,"USART1",null);Check(r.Succeeded,"native disable:"+string.Join(";",r.Errors));Check(!Stm32OfficialPinEditing.Assignments(r.Project!).Values.Contains("USART1_TX"),"native disable removed only owned pins");PinIs(r.Project!,"PA9","GPIO_Output");
+        var fSpi=Change(New("STM32F407VGTx"),"SPI1","Full_Duplex_Master");
+        PinIs(fSpi,"PA5","SPI1_SCK");PinIs(fSpi,"PA6","SPI1_MISO");PinIs(fSpi,"PA7","SPI1_MOSI");
+        var fI2c=Change(New("STM32F407VGTx"),"I2C1","I2C");PinIs(fI2c,"PB6","I2C1_SCL");PinIs(fI2c,"PB7","I2C1_SDA");
+        var hRcc=Change(New("STM32H723VGTx"),"RCC","HSE-External-Oscillator");
+        PinIs(hRcc,"PH0","RCC_OSC_IN");PinIs(hRcc,"PH1","RCC_OSC_OUT");
+        var lse=await engine.ChangePeripheralModeAsync(hRcc,"RCC","LSE-External-Oscillator");
+        Check(lse.Succeeded,"independent LSE "+string.Join(",",lse.Errors));PinIs(lse.Project!,"PH0","RCC_OSC_IN");PinIs(lse.Project!,"PC14","RCC_OSC32_IN");
         var h=New("STM32H723VGTx");h=Pin(h,"PA0","GPIO_Input","KEEP");Stm32OfficialPinEditing.SetLocked(h,"PA0",true);
         var sw=Stopwatch.StartNew();var batch=await engine.ChangePeripheralModesAsync(h,[new("FDCAN1","FDCAN_Activate"),new("FDCAN2","FDCAN_Activate")]);Check(batch.Succeeded,"H723 two FDCAN "+sw.Elapsed.TotalMilliseconds.ToString("F2")+"ms "+string.Join(";",batch.Errors));
         PinIs(batch.Project!,"PA11","FDCAN1_RX");PinIs(batch.Project!,"PA12","FDCAN1_TX");PinIs(batch.Project!,"PB12","FDCAN2_RX");PinIs(batch.Project!,"PB13","FDCAN2_TX");

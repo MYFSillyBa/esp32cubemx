@@ -394,9 +394,9 @@ internal sealed partial class Stm32OfficialWindow
         var run = await engine.ValidateAsync(candidate, null, token);
         if (!run.Succeeded)
         {
-            var reasons = run.Errors.Count > 0 ? run.Errors : ["STM32CubeMX rejected the candidate configuration."];
-            AppendAi("系统", "候选配置未通过官方校验：" + string.Join("；", reasons));
-            return JsonSerializer.Serialize(new { error = "Official validation failed.", details = reasons });
+            var reasons = run.Errors.Count > 0 ? run.Errors : ["Native validation rejected the candidate configuration."];
+            AppendAi("系统", "候选配置未通过原生校验：" + string.Join("；", reasons));
+            return JsonSerializer.Serialize(new { error = "Native validation failed.", details = reasons });
         }
 
         if (project is null || Stm32OfficialProjectStore.Fingerprint(project) != fingerprint)
@@ -405,7 +405,7 @@ internal sealed partial class Stm32OfficialWindow
             return JsonSerializer.Serialize(new { error = "Workspace changed while validating; candidate discarded." });
         }
 
-        AddActions(actions);
+        if(!AddActions(actions))return JsonSerializer.Serialize(new { error = "Native validation rejected the actions; workspace unchanged." });
         AppendAi("系统", $"已应用 {actions.Count} 个动作：" + string.Join("；", actions.Select(Stm32CubeMxEngine.RenderAction)));
         return JsonSerializer.Serialize(new { applied = actions.Count });
     }
@@ -500,7 +500,7 @@ internal sealed partial class Stm32OfficialWindow
         if (!run.Succeeded)
         {
             var reasons = run.Errors.Count > 0 ? run.Errors : ["STM32CubeMX 拒绝了候选配置。"];
-            await MessageAsync("导入原理图", "候选配置未通过官方校验：\n" + string.Join("\n", reasons));
+            await MessageAsync("导入原理图", "候选配置未通过原生校验：\n" + string.Join("\n", reasons));
             return;
         }
 
@@ -510,7 +510,7 @@ internal sealed partial class Stm32OfficialWindow
             return;
         }
 
-        AddActions(actions);
+        if(!AddActions(actions)){await MessageAsync("导入原理图","原生规则不支持此配置，工程未修改。");return;}
         var summary = $"已应用 {actions.Count} 个动作。";
         if (conflicts.Count > 0) summary += "\n保留的手动配置：\n" + string.Join("\n", conflicts);
         await MessageAsync("导入原理图", summary);

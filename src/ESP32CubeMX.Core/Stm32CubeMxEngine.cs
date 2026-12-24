@@ -468,21 +468,6 @@ public sealed partial class Stm32CubeMxEngine
         }
     }
 
-    private static async Task ReadAsync(StreamReader reader, Action<string> append)
-    {
-        while (await reader.ReadLineAsync().ConfigureAwait(false) is string line) append(line);
-    }
-
-    private string? FindJava()
-    {
-        var candidates = new[]
-        {
-            Path.Combine(_db.InstallationPath, "jre", "bin", OperatingSystem.IsWindows() ? "java.exe" : "java"),
-            Path.Combine(_db.InstallationPath, "jre", "bin", "java")
-        };
-        return candidates.FirstOrDefault(File.Exists);
-    }
-
     private static void VerifyRequested(Stm32OfficialProject project, string snapshot, IReadOnlyDictionary<string, string> values, List<string> errors)
     {
         var expectedPins = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);

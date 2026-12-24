@@ -271,7 +271,7 @@ internal sealed partial class Stm32OfficialWindow
             {notice="工程已改变，没有应用之前的结果。";return;}
             cts.Token.ThrowIfCancellationRequested();
             undo.Push(Stm32OfficialProjectStore.Clone(source));redo.Clear();
-            Stm32OfficialProjectStore.AdoptUnqueriedSnapshot(snapshot,result.Ioc,Stm32OfficialProjectStore.Fingerprint(snapshot));project=snapshot;dirty=true;
+            var confirmed=engine.Confirm(snapshot,null,cts.Token);if(!confirmed.Succeeded){notice=string.Join("；",confirmed.Errors);return;}project=confirmed.Project!;dirty=true;
             notice=$"已由官方确认 {ip.Instance}.{parameter.Name} = {value}。";
         }
         catch(OperationCanceledException){notice="已取消，工程未更改。";}

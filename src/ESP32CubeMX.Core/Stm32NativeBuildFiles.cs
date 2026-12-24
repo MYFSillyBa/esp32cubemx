@@ -146,6 +146,7 @@ public static partial class Stm32NativeProjectGenerator
             SYSCLK={{model.Clock.Sys}} Hz, HCLK={{model.Clock.Hclk}} Hz, PCLK1={{model.Clock.Apb1}} Hz, PCLK2={{model.Clock.Apb2}} Hz.
             SDK: {{Path.GetFileName(sdk)}}, library mode: {{p.LibraryCopyMode}}.
             {{build}}
+            {{(model.F1NoDebug?"WARNING: This verified SYS No Debug selection disables JTAG and SWD when firmware runs. Select Serial Wire before generating if SWD debugging is needed.":"")}}
 
             The renderer currently supports the bounded device/clock/GPIO/asynchronous UART configurations explicitly accepted during generation.
             Unsupported settings stop generation, rather than producing incomplete initialization or using CubeMX as a fallback.

@@ -75,6 +75,9 @@ public static partial class Stm32NativeProjectGenerator
             var generated = new Dictionary<string,byte[]>(Eq);
             void Text(string path,string data)=>generated.Add(path,Utf8.GetBytes(data));
             var model = ReadModel(spec, device, ioc, project.VerifiedIoc);
+            if(model.F1NoDebug && project.ConfirmedPeripheralModes is not null && project.ConfirmedPeripheralModes.TryGetValue("SYS",out var sysModes) &&
+                sysModes.Any(m=>m is not ("No_Debug" or "SysTick")))
+                throw Bad("F1 SYS No Debug conflicts with another confirmed SYS mode.");
             var coreIp = new HashSet<string>(["RCC","PWR","SYS","NVIC","DEBUG","GPIO"],Eq);
             foreach (var mode in project.ConfirmedPeripheralModes ?? new(Eq))
                 if ((mode.Value?.Length??0)>0 && !coreIp.Contains(mode.Key) && !model.Uarts.Any(u=>Eq.Equals(u.Instance,mode.Key))
@@ -146,7 +149,7 @@ public static partial class Stm32NativeProjectGenerator
             progress?.Invoke("Checking generated files and user-code protection...");
             ApplySafe(output,generated,token);
             return new(true,project.VerifiedIoc,
-                $"SECubemx native HAL generation: {spec.Reference}, {project.Toolchain}; {generated.Count} managed files. No STM32CubeMX/Java process used.",[],Path.GetFullPath(output));
+                $"SECubemx native HAL generation: {spec.Reference}, {project.Toolchain}; {generated.Count} managed files. No STM32CubeMX/Java process used."+(model.F1NoDebug?" Warning: SYS No Debug disables JTAG/SWD in the generated firmware; select Serial Wire to retain debugging.":""),[],Path.GetFullPath(output));
         }
         catch (OperationCanceledException)
         { return new(false,"","",["Native generation cancelled."]); }

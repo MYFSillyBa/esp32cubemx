@@ -188,4 +188,61 @@ foreach(var target in new[]{"STM32F407VGTx","STM32H723VGTx"})
     }
 }
 
+
+// F103's original cold seed has an exact explicit No_Debug virtual mode.
+// Its generated startup must preserve that mode, and warn about SWD.
+var f103Project=Stm32OfficialProjectStore.Create(db.Entries.First(x=>x.ReferenceName=="STM32F103C8Tx"));
+f103Project.Name="LiveSTM32F103C8Tx";f103Project.LibraryCopyMode="copy as reference";
+var f103Engine=new Stm32NativeEngine(db);
+var f103Start=f103Engine.Confirm(f103Project);
+Check(f103Start.Succeeded&&f103Start.Project is not null,"F103 cold native Confirm");
+var f103Gpio=f103Engine.Confirm(f103Start.Project!,[new Stm32OfficialAction(Stm32OfficialActionKind.Pin,"PB0","GPIO_Output")]);
+Check(f103Gpio.Succeeded&&f103Gpio.Project is not null,"F103 cold native GPIO");
+var f103Uart=await f103Engine.ChangePeripheralModeAsync(f103Gpio.Project!,"USART1","Asynchronous");
+Check(f103Uart.Succeeded&&f103Uart.Project is not null,"F103 cold native USART1");
+f103Project=f103Uart.Project!;
+Check(Stm32IocDocument.GetValue(Stm32IocDocument.Parse(f103Project.VerifiedIoc),"VP_SYS_VS_ND.Mode")=="No_Debug","F103 exact No_Debug context");
+string f103NativePath=Path.Combine(output,f103Project.Name);
+var life=await f103Engine.GenerateAsync(f103Project,f103NativePath);
+Check(life.Succeeded,"F103 cold integrated Generate "+string.Join("|",life.Errors));
+string f103GpioCode=File.ReadAllText(Path.Combine(f103NativePath,"Core/Src/gpio.c"));
+Check(f103GpioCode.Contains("__HAL_AFIO_REMAP_SWJ_DISABLE();")&&!f103GpioCode.Contains("__HAL_AFIO_REMAP_SWJ_NOJTAG();"),"F103 No Debug explicitly disables both JTAG and SWD");
+Check(life.Log.Contains("select Serial Wire")&&File.ReadAllText(Path.Combine(f103NativePath,"README.md")).Contains("disables JTAG and SWD"),"F103 explicit generated debugger warning");
+var swSelection=await f103Engine.ChangePeripheralGroupAsync(f103Project,"SYS","Debug","Serial_Wire");
+// The SYS group editor can presently refuse a mode switch because of the
+// default NVIC dependency. Independently test generation of an explicitly
+// imported Serial_Wire snapshot, confirmed by the native editor, not a
+// silently rewritten No_Debug project.
+var swMap=new Dictionary<string,string>(Stm32IocDocument.Parse(f103Project.VerifiedIoc),StringComparer.Ordinal);
+var debugIndex=swMap.Single(kv=>kv.Key.StartsWith("Mcu.Pin",StringComparison.Ordinal)&&kv.Value=="VP_SYS_VS_ND").Key;
+swMap[debugIndex]="PA13";
+int pinsNb=int.Parse(swMap["Mcu.PinsNb"]);
+swMap["Mcu.Pin"+pinsNb]="PA14";swMap["Mcu.PinsNb"]=(pinsNb+1).ToString();
+swMap.Remove("VP_SYS_VS_ND.Mode");swMap.Remove("VP_SYS_VS_ND.Signal");
+swMap["PA13.Signal"]="SYS_JTMS-SWDIO";swMap["PA13.Mode"]="Serial_Wire";
+swMap["PA14.Signal"]="SYS_JTCK-SWCLK";swMap["PA14.Mode"]="Serial_Wire";
+var swProject=Stm32OfficialProjectStore.Create(db.Entries.First(x=>x.ReferenceName=="STM32F103C8Tx"));
+swProject.Name="LiveSTM32F103C8TxSerialWire";swProject.LibraryCopyMode="copy as reference";
+swProject.InitialIoc=Stm32NativeEngine.Serialize(swMap);
+var swConfirmed=f103Engine.Confirm(swProject);
+Check(swConfirmed.Succeeded&&swConfirmed.Project is not null,"F103 native confirmation of explicit imported Serial Wire "+string.Join("|",swConfirmed.Errors));
+swProject=swSelection.Succeeded?swSelection.Project!:swConfirmed.Project!; swProject.Name="LiveSTM32F103C8TxSerialWire";swProject.LibraryCopyMode="copy as reference";
+Console.WriteLine("F103 actual SYS group change availability: "+swSelection.Succeeded+" "+string.Join("|",swSelection.Errors));
+var swDest=Path.Combine(output,swProject.Name);
+var swGen=await f103Engine.GenerateAsync(swProject,swDest);
+Check(swGen.Succeeded,"F103 explicit Serial Wire native generation "+string.Join("|",swGen.Errors));
+var swCode=File.ReadAllText(Path.Combine(swDest,"Core/Src/gpio.c"));
+Check(swCode.Contains("__HAL_AFIO_REMAP_SWJ_NOJTAG();")&&!swCode.Contains("__HAL_AFIO_REMAP_SWJ_DISABLE();"),"F103 Serial Wire preserves SWD and disables only JTAG");
+var keilF103=Stm32OfficialProjectStore.Clone(f103Project);keilF103.Name="LiveF103NoDebugKeil";keilF103.Toolchain="MDK-ARM";
+var keilDest=Path.Combine(output,keilF103.Name);
+var keilGen=await f103Engine.GenerateAsync(keilF103,keilDest);
+Check(keilGen.Succeeded&&File.Exists(Path.Combine(keilDest,keilF103.Name+".uvprojx")),"F103 No Debug native Keil");
+var badModeF1=Stm32OfficialProjectStore.Clone(f103Project);
+var f103Map=new Dictionary<string,string>(Stm32IocDocument.Parse(badModeF1.VerifiedIoc),StringComparer.Ordinal);
+f103Map["VP_SYS_VS_ND.Mode"]="Serial_Wire";
+Stm32OfficialProjectStore.AdoptUnqueriedSnapshot(badModeF1,Stm32NativeEngine.Serialize(f103Map),Stm32OfficialProjectStore.Fingerprint(badModeF1));
+var badModeDest=Path.Combine(output,"F103BadDebug");
+var badModeResult=await Stm32NativeProjectGenerator.GenerateAsync(db,badModeF1,badModeDest);
+Check(!badModeResult.Succeeded&&!Directory.Exists(badModeDest),"F103 conflicting virtual debug representation refused");
+
 Console.WriteLine($"PASS {checks} assertions; output={output}");

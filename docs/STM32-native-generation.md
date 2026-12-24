@@ -23,6 +23,7 @@
 - GPIO 输入、推挽/开漏输出和模拟模式、初始电平、速度、上下拉和标签；异步 USART/UART 的真实 TX/RX 复用 AF、时钟使能、波特率、字长、停止位、校验，默认 SysTick 时基及标准调试。
 - CMake/GCC，与 Keil MDK-ARM + Arm Compiler 6。支持只复制已使用的 HAL 模块或引用本地 SDK。保留源文件和头文件的许可通知。
 - 每个项目的已确认 IOC 原文和 .stmx 保存，管理清单、原生 USER CODE 区域再生成保护和未托管文件拒绝。
+- F103 冷建原生 SYS 模式已区分：明确的 No Debug（默认虚拟 SYS_VS_ND / NoJTAGConfig）生成 F1 HAL 的 JTAG/SWD 全禁用操作，并在代码、README、生成日志中提醒；明确的 Serial Wire 保留 SWD、仅禁 JTAG。冲突的虚拟/物理调试配置拒绝。参考 ST 官方 [UM1850](https://www.st.com/resource/en/user_manual/um1850-description-of-stm32f1-hal-and-lowlayer-drivers-stmicroelectronics.pdf) GPIOEx SWJ 宏及 [RM0008](https://www.st.com/resource/en/reference_manual/rm0008-stm32f101xx-stm32f102xx-stm32f103xx-stm32f105xx-and-stm32f107xx-advanced-arm-based-32-bit-mcus-stmicroelectronics.pdf) AFIO_MAPR SWJ_CFG。没有连接或烧录 MCU。
 
 对于上述范围以外的 MCU、SPI/I2C/ADC/TIM/FDCAN/DMA/NVIC 自定义中断、LL/中间件、TrustZone/多上下文、非默认 H7 外设时钟、复杂电压/供电/RTC/MCO 配置，以及不一致或未确认的 IOC，明确停止生成，提供错误信息；没有 Java 或其他生成器作为隐蔽后备。之后需补齐对应 HAL 渲染器和真实编译验证。
 

@@ -9,13 +9,22 @@ public static partial class Stm32NativeProjectGenerator
     private sealed record PinUse(string Pad,string Signal,string Port,int Bit,string Mode,string Pull,string Speed,string Initial,string Label,int? Af);
     private sealed record UartUse(string Instance,int Baud,string Word,string Stop,string Parity,string Mode,string OverSampling,string Handle);
     private sealed record ClockPlan(string Code,long Hse,long Lse,long Sys,long Hclk,long Apb1,long Apb2,int TickPriority,long Lsi,int HseTimeout,int LseTimeout,int VddMv);
-    private sealed record Model(ClockPlan Clock,PinUse[] Pins,UartUse[] Uarts,IReadOnlySet<string> Modules, bool F1SwdOnly);
+    private sealed record Model(ClockPlan Clock,PinUse[] Pins,UartUse[] Uarts,IReadOnlySet<string> Modules, bool F1SwdOnly, bool F1NoDebug);
 
     private static Model ReadModel(Spec spec,Stm32OfficialDevice device,IReadOnlyDictionary<string,string> values,string ioc)
     {
         var pins=new List<PinUse>();
         bool f1=spec.Family=="F1";
         var active=Stm32IocDocument.ActivePins(ioc);
+        // SYS-STM32F10x_sys_v1_0 defines No_Debug as the exact VS_ND virtual
+        // signal / NoJTAGConfig. Honor this mode, not physically unrelated pins.
+        bool f1NoDebug=f1 &&
+            active.TryGetValue("VP_SYS_VS_ND",out var noDebugSignal) &&
+            noDebugSignal=="SYS_VS_ND" && Read(values,"VP_SYS_VS_ND.Mode")=="No_Debug";
+        if(f1NoDebug && active.Any(p=>!p.Key.StartsWith("VP_",StringComparison.Ordinal)&&
+            (p.Value.StartsWith("SYS_",StringComparison.Ordinal)||p.Value.StartsWith("DEBUG_",StringComparison.Ordinal))&&
+            new[]{"SWDIO","SWCLK","JTMS","JTCK","JTDI","JTDO","NJTRST","TRACESWO"}.Any(v=>p.Value.Contains(v,StringComparison.OrdinalIgnoreCase))))
+            throw Bad("F1 SYS No Debug conflicts with allocated physical JTAG/SWD/trace pins.");
         bool defaultH7Memory=spec.Family=="H7" &&
             active.TryGetValue("VP_MEMORYMAP_VS_MEMORYMAP",out string? memorySignal) &&
             memorySignal=="MEMORYMAP_VS_MEMORYMAP" &&
@@ -30,6 +39,11 @@ public static partial class Stm32NativeProjectGenerator
         foreach(var (pad,signal) in active)
         {
             var sig=signal.Trim();
+            if(pad=="VP_SYS_VS_ND"||sig=="SYS_VS_ND")
+            {
+                if(f1NoDebug&&pad=="VP_SYS_VS_ND"&&sig=="SYS_VS_ND")continue;
+                throw Bad("Unsupported or inconsistent No Debug virtual resource.");
+            }
             if(pad=="VP_MEMORYMAP_VS_MEMORYMAP"||sig.StartsWith("MEMORYMAP_",StringComparison.Ordinal))
             {
                 if(defaultH7Memory&&pad=="VP_MEMORYMAP_VS_MEMORYMAP"&&sig=="MEMORYMAP_VS_MEMORYMAP")continue;
@@ -185,7 +199,7 @@ public static partial class Stm32NativeProjectGenerator
         }
         return new(clock,pins.ToArray(),uarts.ToArray(),modules,
             f1&&active.Values.Any(v=>v.Contains("SWDIO",StringComparison.OrdinalIgnoreCase))&&
-            !active.Values.Any(v=>v.Contains("JTDI",StringComparison.OrdinalIgnoreCase)));
+            !active.Values.Any(v=>v.Contains("JTDI",StringComparison.OrdinalIgnoreCase)),f1NoDebug);
     }
 
     private static ClockPlan ReadClock(Spec spec,IReadOnlyDictionary<string,string> v)
@@ -424,7 +438,9 @@ public static partial class Stm32NativeProjectGenerator
         gpio.AppendLine("void MX_GPIO_Init(void)\n{");
         if(model.Pins.Length>0)
             gpio.AppendLine("  GPIO_InitTypeDef pin = {0};");
-        if(model.F1SwdOnly)gpio.AppendLine("  __HAL_RCC_AFIO_CLK_ENABLE();\n  __HAL_AFIO_REMAP_SWJ_NOJTAG();");
+        if(model.F1NoDebug)
+            gpio.AppendLine("  /* Verified SYS No Debug: disable JTAG and SWD when the firmware runs.\n     To retain SWD, select SYS Serial Wire before generating. */\n  __HAL_RCC_AFIO_CLK_ENABLE();\n  __HAL_AFIO_REMAP_SWJ_DISABLE();");
+        else if(model.F1SwdOnly)gpio.AppendLine("  __HAL_RCC_AFIO_CLK_ENABLE();\n  __HAL_AFIO_REMAP_SWJ_NOJTAG();");
         foreach(var port in model.Pins.Select(p=>p.Port).Distinct().OrderBy(v=>v,StringComparer.Ordinal))
             gpio.AppendLine($"  __HAL_RCC_GPIO{port}_CLK_ENABLE();");
         foreach(var p in model.Pins)

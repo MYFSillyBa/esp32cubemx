@@ -9,7 +9,7 @@ public static partial class Stm32NativeProjectGenerator
     private sealed record PinUse(string Pad,string Signal,string Port,int Bit,string Mode,string Pull,string Speed,string Initial,string Label,int? Af);
     private sealed record UartUse(string Instance,int Baud,string Word,string Stop,string Parity,string Mode,string OverSampling,string Handle);
     private sealed record ClockPlan(string Code,long Hse,long Lse,long Sys,long Hclk,long Apb1,long Apb2,int TickPriority,long Lsi,int HseTimeout,int LseTimeout,int VddMv,long Apb4,double PllQHz);
-    private sealed record Model(ClockPlan Clock,PinUse[] Pins,UartUse[] Uarts,BasicBusUse[] Buses,IReadOnlySet<string> Modules, bool F1SwdOnly, bool F1NoDebug);
+    private sealed record Model(ClockPlan Clock,PinUse[] Pins,UartUse[] Uarts,BasicBusUse[] Buses,IReadOnlySet<string> Modules, bool F1SwdOnly, bool F1NoDebug, bool G4DisableDeadBattery);
 
     private static Model ReadModel(Spec spec,Stm32OfficialDevice device,IReadOnlyDictionary<string,string> values,string ioc)
     {
@@ -36,9 +36,18 @@ public static partial class Stm32NativeProjectGenerator
                 p.Key is not ("VP_MEMORYMAP_VS_MEMORYMAP.Mode" or "VP_MEMORYMAP_VS_MEMORYMAP.Signal" or "VP_MEMORYMAP_VS_MEMORYMAP.Locked") &&
                 !string.IsNullOrWhiteSpace(p.Value))))
             throw Bad("Custom Cortex-M7 or MEMORYMAP/MPU/cache settings are not implemented by the standalone linker profile.");
+        bool g4NoBattery=spec.Family=="G4" &&
+            active.TryGetValue("VP_SYS_VS_DBSignals",out var batterySignal) &&
+            batterySignal=="SYS_VS_DBSignals" &&
+            Read(values,"VP_SYS_VS_DBSignals.Mode")=="DisableDeadBatterySignals";
         foreach(var (pad,signal) in active)
         {
             var sig=signal.Trim();
+            if(pad=="VP_SYS_VS_DBSignals"||sig=="SYS_VS_DBSignals")
+            {
+                if(g4NoBattery&&pad=="VP_SYS_VS_DBSignals"&&sig=="SYS_VS_DBSignals")continue;
+                throw Bad("Unsupported or inconsistent UCPD dead-battery virtual resource.");
+            }
             if(pad=="VP_SYS_VS_ND"||sig=="SYS_VS_ND")
             {
                 if(f1NoDebug&&pad=="VP_SYS_VS_ND"&&sig=="SYS_VS_ND")continue;
@@ -183,12 +192,12 @@ public static partial class Stm32NativeProjectGenerator
                 if(!allowed.Contains(v,StringComparer.Ordinal))throw Bad($"Unsupported {inst} {prefix} value {v}.");
                 return "UART_"+v;
             }
-            string word=strip(get("WordLength"),"WORDLENGTH_8B","word length",spec.Family=="H7"?["WORDLENGTH_7B","WORDLENGTH_8B","WORDLENGTH_9B"]:["WORDLENGTH_8B","WORDLENGTH_9B"]);
+            string word=strip(get("WordLength"),"WORDLENGTH_8B","word length",(spec.Family is "H7" or "G0" or "G4" or "L4")?["WORDLENGTH_7B","WORDLENGTH_8B","WORDLENGTH_9B"]:["WORDLENGTH_8B","WORDLENGTH_9B"]);
             string stop=strip(get("StopBits"),"STOPBITS_1","stop bits",["STOPBITS_1","STOPBITS_2"]);
             string parity=strip(get("Parity"),"PARITY_NONE","parity",["PARITY_NONE","PARITY_EVEN","PARITY_ODD"]);
             string over=spec.Family=="F1"?"":strip(get("OverSampling"),"OVERSAMPLING_16","oversampling",["OVERSAMPLING_16","OVERSAMPLING_8"]);
             if(spec.Family=="F1"&&get("OverSampling") is not (null or "UART_OVERSAMPLING_16" or "OVERSAMPLING_16"))throw Bad("F1 UART oversampling is fixed.");
-            if(spec.Family=="H7")
+            if(spec.Family is "H7" or "G0" or "G4" or "L4")
             {
                 if(get("ClockPrescaler") is not (null or "UART_PRESCALER_DIV1" or "PRESCALER_DIV1") ||
                     get("OneBitSampling") is not (null or "UART_ONE_BIT_SAMPLE_DISABLE" or "ONE_BIT_SAMPLE_DISABLE") ||
@@ -199,6 +208,8 @@ public static partial class Stm32NativeProjectGenerator
                 "ClockPrescaler","OneBitSampling","FifoMode"],Eq);
             var explicitKeys=(get("IPParameters")??"").Split(',',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
             if(explicitKeys.Any(k=>!permitted.Contains(k)))throw Bad($"{inst} contains unsupported explicit parameters: "+string.Join(",",explicitKeys.Where(k=>!permitted.Contains(k)))+".");
+            if(IsModern(spec))
+                CheckModernUartClock(spec,values,inst);
             uarts.Add(new(inst,baud,word,stop,parity,"UART_MODE_"+expected,over,"h"+inst.ToLowerInvariant()));
         }
 
@@ -228,11 +239,12 @@ public static partial class Stm32NativeProjectGenerator
         }
         return new(clock,pins.ToArray(),uarts.ToArray(),buses,modules,
             f1&&active.Values.Any(v=>v.Contains("SWDIO",StringComparison.OrdinalIgnoreCase))&&
-            !active.Values.Any(v=>v.Contains("JTDI",StringComparison.OrdinalIgnoreCase)),f1NoDebug);
+            !active.Values.Any(v=>v.Contains("JTDI",StringComparison.OrdinalIgnoreCase)),f1NoDebug,g4NoBattery);
     }
 
     private static ClockPlan ReadClock(Spec spec,IReadOnlyDictionary<string,string> v)
     {
+        if(IsModern(spec))return ReadModernClock(spec,v);
         bool f1=spec.Family=="F1",h7=spec.Family=="H7";
         long hsi=f1?8_000_000:h7?64_000_000:16_000_000;
         long hse=ReadInt(v,1_000_000,50_000_000,f1?8_000_000:25_000_000,"RCC.HSE_VALUE");
@@ -475,6 +487,8 @@ public static partial class Stm32NativeProjectGenerator
         if(model.F1NoDebug)
             gpio.AppendLine("  /* Verified SYS No Debug: disable JTAG and SWD when the firmware runs.\n     To retain SWD, select SYS Serial Wire before generating. */\n  __HAL_RCC_AFIO_CLK_ENABLE();\n  __HAL_AFIO_REMAP_SWJ_DISABLE();");
         else if(model.F1SwdOnly)gpio.AppendLine("  __HAL_RCC_AFIO_CLK_ENABLE();\n  __HAL_AFIO_REMAP_SWJ_NOJTAG();");
+        if(model.G4DisableDeadBattery)
+            gpio.AppendLine("  __HAL_RCC_PWR_CLK_ENABLE();\n  HAL_PWREx_DisableUCPDDeadBattery();");
         foreach(var port in model.Pins.Select(p=>p.Port).Distinct().OrderBy(v=>v,StringComparer.Ordinal))
             gpio.AppendLine($"  __HAL_RCC_GPIO{port}_CLK_ENABLE();");
         foreach(var p in model.Pins)
@@ -497,12 +511,14 @@ public static partial class Stm32NativeProjectGenerator
             body.AppendLine($"  __HAL_RCC_{u.Instance}_CLK_ENABLE();");
             body.AppendLine($"  {u.Handle}.Instance = {u.Instance};\n  {u.Handle}.Init.BaudRate = {u.Baud};\n  {u.Handle}.Init.WordLength = {u.Word};\n  {u.Handle}.Init.StopBits = {u.Stop};\n  {u.Handle}.Init.Parity = {u.Parity};\n  {u.Handle}.Init.Mode = {u.Mode};\n  {u.Handle}.Init.HwFlowCtl = UART_HWCONTROL_NONE;");
             if(spec.Family!="F1")body.AppendLine($"  {u.Handle}.Init.OverSampling = {u.OverSampling};");
-            if(spec.Family=="H7")
+            if(spec.Family is "H7" or "G0" or "G4" or "L4")
             {
-                body.AppendLine($"  {u.Handle}.Init.OneBitSampling = UART_ONE_BIT_SAMPLE_DISABLE;\n  {u.Handle}.Init.ClockPrescaler = UART_PRESCALER_DIV1;\n  {u.Handle}.AdvancedInit.AdvFeatureInit = UART_ADVFEATURE_NO_INIT;");
+                body.AppendLine($"  {u.Handle}.Init.OneBitSampling = UART_ONE_BIT_SAMPLE_DISABLE;\n  {u.Handle}.AdvancedInit.AdvFeatureInit = UART_ADVFEATURE_NO_INIT;");
+                if(spec.Family!="L4")
+                    body.AppendLine($"  {u.Handle}.Init.ClockPrescaler = UART_PRESCALER_DIV1;");
             }
             body.AppendLine($"  if (HAL_UART_Init(&{u.Handle}) != HAL_OK) Error_Handler();");
-            if(spec.Family=="H7")body.AppendLine($"  if (HAL_UARTEx_DisableFifoMode(&{u.Handle}) != HAL_OK) Error_Handler();");
+            if(spec.Family is "H7" or "G0" or "G4")body.AppendLine($"  if (HAL_UARTEx_DisableFifoMode(&{u.Handle}) != HAL_OK) Error_Handler();");
             body.AppendLine($"  /* USER CODE BEGIN {u.Instance}_Init */\n  /* USER CODE END {u.Instance}_Init */\n}}");
             if(split)
             {

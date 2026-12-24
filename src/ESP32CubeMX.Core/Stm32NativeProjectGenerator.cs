@@ -28,7 +28,10 @@ public static partial class Stm32NativeProjectGenerator
         new("STM32H723VGTx","H7","STM32H723xx","stm32h723xx","Cortex-M7","-mcpu=cortex-m7 -mthumb -mfpu=fpv5-d16 -mfloat-abi=hard",1024,0x24000000,320),
         new("STM32H723ZGTx","H7","STM32H723xx","stm32h723xx","Cortex-M7","-mcpu=cortex-m7 -mthumb -mfpu=fpv5-d16 -mfloat-abi=hard",1024,0x24000000,320),
         new("STM32H743ZITx","H7","STM32H743xx","stm32h743xx","Cortex-M7","-mcpu=cortex-m7 -mthumb -mfpu=fpv5-d16 -mfloat-abi=hard",2048,0x24000000,512),
-        new("STM32H743VITx","H7","STM32H743xx","stm32h743xx","Cortex-M7","-mcpu=cortex-m7 -mthumb -mfpu=fpv5-d16 -mfloat-abi=hard",2048,0x24000000,512)
+        new("STM32H743VITx","H7","STM32H743xx","stm32h743xx","Cortex-M7","-mcpu=cortex-m7 -mthumb -mfpu=fpv5-d16 -mfloat-abi=hard",2048,0x24000000,512),
+        new("STM32G474RETx","G4","STM32G474xx","stm32g474xx","Cortex-M4","-mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard",512,0x20000000,128),
+        new("STM32G071RBTx","G0","STM32G071xx","stm32g071xx","Cortex-M0+","-mcpu=cortex-m0plus -mthumb",128,0x20000000,36),
+        new("STM32L476RGTx","L4","STM32L476xx","stm32l476xx","Cortex-M4","-mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard",1024,0x20000000,96)
     ];
     public static IReadOnlyList<string> SupportedReferenceNames => Devices.Select(s=>s.Reference).ToArray();
 
@@ -66,6 +69,7 @@ public static partial class Stm32NativeProjectGenerator
                 Stm32OfficialActionKind.NvicFreeRtos or Stm32OfficialActionKind.NvicHandler))
                 throw Bad("Native generator cannot emit this driver, pack, context, custom constant, DMA or interrupt customization.");
             var ioc = Stm32IocDocument.Parse(project.VerifiedIoc);
+            if(IsModern(spec))CheckModernScope(spec,project,ioc);
             CheckUnsupportedIoc(ioc);
             var sdk = FindSdk(spec, project.FirmwarePath);
             var name = Stm32ProjectGenerator.SafeName(project.Name);
@@ -217,7 +221,7 @@ public static partial class Stm32NativeProjectGenerator
         return File.Exists(Path.Combine(path,l.HalRelative,"Inc",Prefix(spec)+"_hal_conf_template.h"))
             && File.Exists(Path.Combine(path,l.DeviceRelative,"Include",Prefix(spec)+".h"))
             && File.Exists(Path.Combine(path,l.DeviceRelative,"Source/Templates/gcc","startup_"+spec.Startup+".s"))
-            && File.Exists(Path.Combine(path,l.CmsisRelative,"Include","core_cm"+(spec.Family=="F1"?"3":spec.Family=="F4"?"4":"7")+".h"));
+            && File.Exists(Path.Combine(path,l.CmsisRelative,"Include","core_cm"+(spec.Family switch {"F1"=>"3","F4" or "G4" or "L4"=>"4","G0"=>"0plus",_=>"7"})+".h"));
     }
     private static string FindSdk(Spec spec,string explicitPath)
     {

@@ -1,0 +1,68 @@
+using ESP32CubeMX.Core;
+
+if(args.Length!=2)throw new ArgumentException("Specify SDK root and new output directory.");
+var db=Stm32OfficialDatabase.Open(Stm32OfficialDatabase.DiscoverInstallation()!);
+var eng=new Stm32NativeEngine(db);
+string sdkRoot=Path.GetFullPath(args[0]),root=Path.GetFullPath(args[1]);
+if(Directory.Exists(root))throw new ArgumentException("Use a new smoke-output directory.");
+Directory.CreateDirectory(root);
+int passed=0,failed=0;
+void Check(bool c,string text)
+{
+    Console.WriteLine((c?"PASS ":"FAIL ")+text);
+    if(c)passed++;else failed++;
+}
+foreach(var (reference,sdkName,flash,ram,cpu) in new[]{
+    ("STM32G474RETx","STM32Cube_FW_G4_V1.6.2",512,128,"cortex-m4"),
+    ("STM32G071RBTx","STM32Cube_FW_G0_V1.6.2",128,36,"cortex-m0plus"),
+    ("STM32L476RGTx","STM32Cube_FW_L4_V1.18.2",1024,96,"cortex-m4")})
+{
+    var p=Stm32OfficialProjectStore.Create(db.Entries.First(e=>e.ReferenceName==reference));
+    p.Name=reference;
+    p.FirmwarePath=Path.Combine(sdkRoot,sdkName);
+    p.Toolchain="CMake";
+    p.LibraryCopyMode="copy as reference";
+    var f=eng.Confirm(p);Check(f.Succeeded,reference+" Confirm "+string.Join("|",f.Errors));if(!f.Succeeded)continue;
+    var io=eng.Confirm(f.Project!,[new Stm32OfficialAction(Stm32OfficialActionKind.Pin,"PB0","GPIO_Output")]);
+    Check(io.Succeeded,reference+" GPIO "+string.Join("|",io.Errors));if(!io.Succeeded)continue;
+    var u=await eng.ChangePeripheralModeAsync(io.Project!,"USART1","Asynchronous");
+    Check(u.Succeeded,reference+" UART "+string.Join("|",u.Errors));if(!u.Succeeded)continue;
+    p=u.Project!;
+    string dest=Path.Combine(root,reference);
+    var result=await eng.GenerateAsync(p,dest);
+    Check(result.Succeeded,reference+" Generate "+string.Join("|",result.Errors));if(!result.Succeeded)continue;
+    string main=File.ReadAllText(Path.Combine(dest,"Core","Src","main.c"));
+    string allSources=string.Join("\n",Directory.GetFiles(Path.Combine(dest,"Core","Src"),"*.c").Select(File.ReadAllText));
+    var cmake=File.ReadAllText(Path.Combine(dest,"CMakeLists.txt"));
+    string ld=string.Join("\n",Directory.GetFiles(dest,"*.ld",SearchOption.AllDirectories).Select(File.ReadAllText));
+    Check(cmake.Contains(cpu),reference+" target CPU");
+    Check(ld.Contains($"{flash}K")&&ld.Contains($"{ram}K"),reference+" official flash/RAM");
+    Check(allSources.Contains("GPIO_PIN_0")&&allSources.Contains("HAL_UART_Init"),reference+" actual GPIO+UART");
+    if(reference.Contains("G474"))Check(allSources.Contains("HAL_PWREx_DisableUCPDDeadBattery()"),reference+" confirms UCPD default");
+    if(reference.Contains("G071"))Check(main.Contains("RCC_HSI_DIV1")&&!main.Contains("clk.APB2CLKDivider"),reference+" M0+ single APB");
+    if(reference.Contains("L476"))Check(main.Contains("RCC_MSIRANGE_6")&&main.Contains("RCC_SYSCLKSOURCE_MSI")&&!allSources.Contains(".Init.ClockPrescaler"),reference+" MSI and L476 UART layout");
+    // A successful repeat must preserve the user's protected code.
+    string mainPath=Path.Combine(dest,"Core","Src","main.c");
+    File.WriteAllText(mainPath,main.Replace("/* USER CODE BEGIN 3 */","/* USER CODE BEGIN 3 */\n    /* retain user marker */"));
+    var repeat=await eng.GenerateAsync(p,dest);
+    Check(repeat.Succeeded&&File.ReadAllText(mainPath).Contains("retain user marker"),reference+" preserves user code");
+    var wrong=Stm32OfficialProjectStore.Clone(p);
+    wrong.VerifiedIoc=wrong.VerifiedIoc.Replace(reference.Contains("L476")?"RCC_SYSCLKSOURCE_MSI":"RCC_SYSCLKSOURCE_HSI","RCC_SYSCLKSOURCE_PLLCLK");
+    var rejectDir=Path.Combine(root,reference+"-unsupported");
+    var rejected=await Stm32NativeProjectGenerator.GenerateAsync(db,wrong,rejectDir);
+    Check(!rejected.Succeeded&&!Directory.Exists(rejectDir)&&rejected.Errors.Any(e=>e.Contains("clock rendering currently supports",StringComparison.Ordinal)),reference+" refuses unimplemented clock before writing: "+string.Join("|",rejected.Errors));
+    foreach(var (label,key,reason) in new[]{
+        ("ADC","ADC1.IPParameters=Resolution","cannot emit"),
+        ("SPI","SPI1.IPParameters=Mode","cannot emit"),
+        ("I2C","I2C1.IPParameters=Timing","cannot emit"),
+        ("DMA","Dma.Request0=USART1_RX","cannot emit DMA"),
+        ("IRQ",@"NVIC.USART1_IRQn=true\:0\:0\:false\:false","cannot emit IRQ")})
+    {
+        var bad=Stm32OfficialProjectStore.Clone(p);bad.VerifiedIoc+="\n"+key+"\n";
+        var target=Path.Combine(root,reference+"-"+label);
+        var refused=await Stm32NativeProjectGenerator.GenerateAsync(db,bad,target);
+        Check(!refused.Succeeded&&!Directory.Exists(target)&&refused.Errors.Any(e=>e.Contains(reason,StringComparison.Ordinal)),reference+" blocks "+label+" "+string.Join("|",refused.Errors));
+    }
+}
+Console.WriteLine($"Modern native smoke passed={passed} failed={failed}");
+Environment.ExitCode=failed>0?1:0;

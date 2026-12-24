@@ -89,7 +89,7 @@ public static partial class Stm32NativeProjectGenerator
         var common=option.Element("TargetCommonOption")!;
         Set(common,"OutputDirectory","build_keil\\");Set(common,"OutputName",name);Set(common,"ListingPath",".\\build_keil\\");
         Set(common,"Device",spec.Reference);Set(common,"Vendor","STMicroelectronics");Set(common,"CreateHexFile","1");
-        string fpu=spec.Family=="F1"?"":spec.Family=="F4"?" FPU2":" FPU3";
+        string fpu=spec.Family is "F1" or "G0"?"":spec.Family is "F4" or "G4" or "L4"?" FPU2":" FPU3";
         Set(common,"Cpu",$"IRAM({Hex(spec.RamBase)}-{Hex(spec.RamBase+(uint)spec.RamK*1024-1)}) IROM(0x08000000-{Hex(0x08000000u+(uint)spec.FlashK*1024-1)}) CLOCK({model.Clock.Hclk}) CPUTYPE(\"{spec.Cpu}\"){fpu}");
         var arm=option.Element("TargetArmAds")!;
         var armMisc=arm.Element("ArmAdsMisc")!;

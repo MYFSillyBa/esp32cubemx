@@ -36,6 +36,26 @@
 - I2C 标准/快速主机、7 位寻址、SCL/SDA 开漏、默认无从机地址。F1/F407 使用 ClockSpeed/DutyCycle，固定滤波（自定义滤波拒绝）；H7 使用已确认的 TIMINGR，支持原生 HAL 的模拟/数字滤波，并验证选择的时钟和速度。H7 需要实际 Timing 字段，不捏造时序计算结果。物理 I2C 上升/下降沿、外部上拉、电缆和负载需另行电气验证。
 - F1 严格使用已验证默认 AFIO 引脚映射，未实现的重映射拒绝。H7 SPI1/2/3 仅确认主 PLL1Q，SPI6 支持 D3PCLK1；SPI4/5 的历史 XML D2PCLK1 与 HAL D2PCLK2 命名/语义不一致，目前不猜测。H7 I2C 默认已确认 APB 时钟，其他 PLL/内核 Mux 不支持。
 - 实际 ARM GNU 14.3.1 构建 F103C8、F407VG、H723VG 的 SPI+I2C 组合，并通过 F407 冷建 NativeEngine→SPI1 Full_Duplex_Master、I2C1 I2C →GenerateAsync →GCC 的完整路径；F407/H723 的 Keil Arm Compiler 6.19 编译均 0 error。测试含用户代码再生成、错误模式、未确认 H7 Timing 与错误内核频率的拒绝。未烧录 MCU。
+## G4/G0/L4 初始原生支持
+
+新增三个严格限定的器件：
+
+| MCU | 内核 | 主 Flash / 连续 SRAM | 已实测 |
+| --- | --- | --- | --- |
+| STM32G474RETx | Cortex-M4F | 512 KiB / 128 KiB（CCM 的系统地址别名） | GNU ARM 14.3.1 链接 |
+| STM32G071RBTx | Cortex-M0+ | 128 KiB / 36 KiB | GNU ARM 14.3.1 链接 |
+| STM32L476RGTx | Cortex-M4F | 1024 KiB / 96 KiB SRAM1（不含独立 SRAM2） | GNU ARM 14.3.1 链接 |
+
+具体型号、CMSIS 编译宏、CPU/FPU 及 Flash/SRAM 取自现有 Keil STM32G4xx/G0xx/L4xx DFP PDSC 中对应器件的 compile、processor 和 memory 节点及 ST 官方数据手册：[G474RE](https://www.st.com/resource/en/datasheet/stm32g474re.pdf)、[G071RB](https://www.st.com/resource/en/datasheet/stm32g071rb.pdf)、[L476RG](https://www.st.com/resource/en/datasheet/stm32l476rg.pdf)。本阶段不以家族名猜测其他封装/密度；需后续逐个建立可审计的器件和 HAL 配置。
+
+使用 ST 官方 CubeG4 v1.6.2、CubeG0 v1.6.2、CubeL4 v1.18.2 本地 SDK 真正冷建、GPIO PB0、USART1 异步、原生生成、CMake/Ninja/GCC 链接，45 项断言。G4 生成官方默认 UCPD dead-battery 禁用动作；G0 Cortex-M0+ 使用 2 位 NVIC 优先级及独立 HSI 分频、单 APB；L476 使用 MSI 4 MHz、实际该器件的 UART 布局。只接受经实际 readback 核实的内部默认 HSI/MSI 时钟及总线分频，电压 Scale1、Flash 延迟0，UART 默认 kernel clock。尚未实现/验收现代三系列 PLL、外部时钟、SPI/I2C、ADC、DMA 等额外组合；不允许把旧系列的 HAL 参数猜填到这些器件。现代三款暂仅允许 GCC/CMake，Keil 要待专项实际编译验收后才开放。
+
+独立现代系列验证（需用户安装官方 SDK；不会联网下载 SDK）：
+~~~powershell
+dotnet run --project tests/ESP32CubeMX.NativeModernSmoke -c Release -- D:\SDK-root D:\new-modern-test-output
+~~~
+生成项目按各自 README/CMake 工具链进行离线实际编译。不启动 Java、不连接目标板、不烧录。
+
 ## 验证
 
 使用安装好的 STM32Cube 固件和本地官方数据：

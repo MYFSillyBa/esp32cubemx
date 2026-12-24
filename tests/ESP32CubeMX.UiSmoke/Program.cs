@@ -43,6 +43,7 @@ internal static partial class Program
             Directory.CreateDirectory(output);
             Console.WriteLine("OUTPUT: "+output);
             var db = Stm32OfficialDatabase.Open(install);
+            if(args.Contains("--native-generation-ui")){UiSmokeApp.Start();CheckNativeGenerationUi(db,output);Console.WriteLine($"{checks} native generation UI safety checks passed.");return 0;}
             if(args.Contains("--native-aux-expanded")){CheckExpandedAux(db);Console.WriteLine($"{checks} expanded native auxiliary checks passed.");return 0;}
             if(args.Contains("--native-aux")){CheckNativeAux(db);Console.WriteLine($"{checks} native auxiliary checks passed.");return 0;}
             UiSmokeApp.Start();

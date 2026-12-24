@@ -21,6 +21,11 @@ internal sealed partial class Stm32OfficialWindow : Window
     private Stm32OfficialDevice? device;
     private string? projectFile;
     private string? previewOriginalFile;
+    private static bool InManagedGenerationDirectory(string path)
+    {
+        var folder=Path.GetDirectoryName(Path.GetFullPath(path));
+        return folder is not null && File.Exists(Path.Combine(folder,".secubemx-native","manifest.json"));
+    }
     private string? selectedPin;
     private string? selectedIp;
     private string? selectedClock;
@@ -204,7 +209,7 @@ internal sealed partial class Stm32OfficialWindow : Window
                 if (Stm32OfficialProjectStore.IsOfficialProject(path))
                 {
                     project = Stm32OfficialProjectStore.Load(path);
-                    projectFile = project.ValidationSource=="Native"?path:null; previewOriginalFile=projectFile is null?path:null;
+                    projectFile = project.ValidationSource=="Native"&&!InManagedGenerationDirectory(path)?path:null; previewOriginalFile=projectFile is null?path:null;
                 }
                 else if (path.EndsWith(".ioc", StringComparison.OrdinalIgnoreCase))
                 {
@@ -328,7 +333,7 @@ internal sealed partial class Stm32OfficialWindow : Window
                 ? Stm32OfficialProjectStore.Load(path)
                 : Stm32OfficialProjectStore.ImportIoc(path, database);
             var dev = await Task.Run(() => database.LoadDevice(loaded.DeviceId));
-            project = loaded; device = dev; projectFile = loaded.ValidationSource=="Native"&&Stm32OfficialProjectStore.IsOfficialProject(path) ? path : null; previewOriginalFile=projectFile is null?path:null;
+            project = loaded; device = dev; projectFile = loaded.ValidationSource=="Native"&&Stm32OfficialProjectStore.IsOfficialProject(path)&&!InManagedGenerationDirectory(path) ? path : null; previewOriginalFile=projectFile is null?path:null;
             ResetBatchModeState();
             dirty = false; undo.Clear(); redo.Clear(); selectedPin = null; selectedIp = null; selectedClock = null;
             RefreshWorkspace();
@@ -355,6 +360,7 @@ internal sealed partial class Stm32OfficialWindow : Window
         try
         {
             if(previewOriginalFile is not null && string.Equals(Path.GetFullPath(path),Path.GetFullPath(previewOriginalFile),StringComparison.OrdinalIgnoreCase)){await MessageAsync("保护原工程","原生预览版不得覆盖打开的旧版工程。请选择不同文件名另存。");return false;}
+            if(File.Exists(path)&&InManagedGenerationDirectory(path)){await MessageAsync("保护生成快照","请选择生成目录之外或一个新的文件名。普通保存不能覆盖生成器管理的快照。");return false;}
             Stm32OfficialProjectStore.Save(project, path);
             projectFile = path; dirty = false;
             RefreshWorkspace();
@@ -456,42 +462,53 @@ internal sealed partial class Stm32OfficialWindow : Window
         if (HoldForTrustZoneChoice()) return;
         var dirs = await StorageProvider.OpenFolderPickerAsync(new() { Title = "选择 STM32 工程输出目录" });
         if (dirs.FirstOrDefault()?.TryGetLocalPath() is not string output) return;
-        var snapshot = Stm32OfficialProjectStore.Clone(project);
-        var fingerprint = Stm32OfficialProjectStore.Fingerprint(snapshot);
-        var cts = new CancellationTokenSource();
-        operation = cts;
+        await GenerateToDirectoryAsync(output,true);
+    }
+
+    // Both the actual toolbar action and the isolated UI regression use this exact execution
+    // path. The generator owns every generated file and its manifest. The editor's ordinary
+    // project-file identity must never be rebound to an arbitrary stmx in the output folder.
+    private async Task<bool> GenerateToDirectoryAsync(string output,bool notify)
+    {
+        if(busy||project is null||device is null||HoldForTrustZoneChoice()||GuardPendingModes("生成工程"))return false;
+        var source=project;
+        var snapshot=Stm32OfficialProjectStore.Clone(source);
+        var fingerprint=Stm32OfficialProjectStore.Fingerprint(snapshot);
+        using var cts=new CancellationTokenSource();
+        operation=cts;
         SetBusy(true);
-        SetStatus("正在生成代码…");
+        SetStatus("正在原生生成代码…");
         try
         {
-            var run = await engine.GenerateAsync(snapshot, output, line => Dispatcher.UIThread.Post(() => SetStatus(Trim(line))), cts.Token);
-            lastLog = run.Log; lastErrors = run.Errors;
-            if (!run.Succeeded)
+            var confirmed=engine.Confirm(snapshot,null,cts.Token);
+            var run=confirmed.Succeeded&&confirmed.Project is not null
+                ?await engine.GenerateAsync(confirmed.Project,output,line=>SetStatus(Trim(line)),cts.Token)
+                :new Stm32OfficialRun(false,"",confirmed.Log,confirmed.Errors);
+            lastLog=run.Log;lastErrors=run.Errors;
+            if(!run.Succeeded)
             {
-                await MessageAsync("生成失败", BuildErrorText(run.Errors, run.Log));
-                SetStatus("生成失败。");
-                return;
+                if(notify)await MessageAsync("生成失败",BuildErrorText(run.Errors,run.Log));
+                SetStatus("生成失败："+string.Join("；",run.Errors));return false;
             }
-            generatedDirectory = FindGeneratedProjectDirectory(run.GeneratedDirectory) ?? run.GeneratedDirectory;
-            if (project is not null && Stm32OfficialProjectStore.Fingerprint(project) == fingerprint)
+            generatedDirectory=FindGeneratedProjectDirectory(run.GeneratedDirectory)??run.GeneratedDirectory;
+            if(ReferenceEquals(project,source)&&Stm32OfficialProjectStore.Fingerprint(source)==fingerprint)
             {
-                project=engine.Confirm(snapshot,null,cts.Token).Project??project;
-                dirty = true;
-                var generatedProjectFile = Directory.EnumerateFiles(output, "*.stmx", SearchOption.TopDirectoryOnly).FirstOrDefault();
-                if (generatedProjectFile is not null)
-                {
-                    projectFile = generatedProjectFile;
-                    Stm32OfficialProjectStore.Save(project, projectFile);
-                    dirty = false;
-                }
+                var accepted=confirmed.Project!;
+                dirty=dirty||source.VerifiedIoc!=accepted.VerifiedIoc||
+                    Stm32OfficialProjectStore.Fingerprint(source)!=Stm32OfficialProjectStore.Fingerprint(accepted);
+                project=accepted;
+                // No extra project save, no directory search for .stmx, and no change to
+                // projectFile / previewOriginalFile. The generated snapshot is content in
+                // the producer's own protected manifest, not the editable source document.
                 RefreshWorkspace();
             }
-            SetStatus("生成成功：" + output);
-            await MessageAsync("生成成功", "输出目录：\n" + output + "\n\n工程目录：\n" + generatedDirectory);
+            SetStatus("生成成功："+output+"；源工程的保存路径保持不变。");
+            if(notify)await MessageAsync("生成成功","输出目录：\n"+output+"\n\n工程目录：\n"+generatedDirectory);
+            return true;
         }
-        catch (OperationCanceledException) { SetStatus("生成已取消。"); }
-        catch (Exception ex) { await MessageAsync("生成异常", ex.Message); }
-        finally { operation = null; SetBusy(false); }
+        catch(OperationCanceledException){SetStatus("生成已取消。");return false;}
+        catch(Exception ex){SetStatus("生成失败："+ex.Message);if(notify)await MessageAsync("生成异常",ex.Message);return false;}
+        finally{operation=null;SetBusy(false);}
     }
 
     private static string? FindGeneratedProjectDirectory(string root)
@@ -528,6 +545,7 @@ internal sealed partial class Stm32OfficialWindow : Window
         var path = picker?.TryGetLocalPath();
         if (string.IsNullOrWhiteSpace(path)) return;
         if(previewOriginalFile is not null&&string.Equals(Path.GetFullPath(path),Path.GetFullPath(previewOriginalFile),StringComparison.OrdinalIgnoreCase)){await MessageAsync("保护原工程","请选择与原始工程不同的导出文件名。");return;}
+        if(File.Exists(path)&&InManagedGenerationDirectory(path)){await MessageAsync("保护生成快照","请导出至其它新文件；不能覆盖生成器管理的快照。");return;}
         try { await File.WriteAllTextAsync(path, project.VerifiedIoc, new UTF8Encoding(false)); SetStatus("已导出 IOC：" + path); }
         catch (Exception ex) { await MessageAsync("导出失败", ex.Message); }
     }

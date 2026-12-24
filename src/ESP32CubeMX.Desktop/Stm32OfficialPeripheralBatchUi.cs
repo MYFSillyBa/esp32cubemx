@@ -78,7 +78,7 @@ internal sealed partial class Stm32OfficialWindow
         var panel=new StackPanel{Spacing=5};
         var toggle=PinId(new CheckBox{Content="批量配置外设",IsChecked=_batchModeEnabled,FontSize=12,
             IsEnabled=!busy},"Stm32BatchModeToggle");
-        ToolTip.SetTip(toggle,"连续选择多个普通外设模式，然后一次启动官方引脚分配。默认单项即时校验。");
+        ToolTip.SetTip(toggle,"连续选择多个普通外设模式，然后一次执行原生引脚分配。默认单项即时校验。");
         toggle.Click+=(_,_) =>
         {
             if(busy)return;
@@ -168,7 +168,7 @@ internal sealed partial class Stm32OfficialWindow
             else if(!Stm32OfficialPinEditing.Same(verified.DeviceId,source.DeviceId)||string.IsNullOrWhiteSpace(verified.VerifiedIoc)||
                     verified.VerifiedFingerprint!=Stm32OfficialProjectStore.Fingerprint(verified)||
                     requests.Any(r=>!Stm32OfficialPeripheralEditing.ActiveModes(verified,r.Instance).Contains(r.Mode,StringComparer.OrdinalIgnoreCase)))
-                notice="统一应用未得到完整官方回读，工程未更改；队列保留。";
+                notice="统一应用未得到完整原生结果，工程未更改；队列保留。";
             else
             {
                 undo.Push(Stm32OfficialProjectStore.Clone(source));redo.Clear();

@@ -33,7 +33,7 @@ internal sealed partial class Stm32OfficialWindow
     private bool HoldForTrustZoneChoice()
     {
         if (!NeedsTrustZoneChoice()) return false;
-        SetStatus("请先在工作区选择这个工程的配置。尚未启动 STM32CubeMX。");
+        SetStatus("请先在工作区选择这个工程的配置。不会启动 STM32CubeMX。");
         return true;
     }
 
@@ -70,7 +70,7 @@ internal sealed partial class Stm32OfficialWindow
                     if(trust)p.TrustZoneMode=value==Stm32OfficialTrustZone.EnabledContext?Stm32TrustZoneProjectMode.WithTrustZone:Stm32TrustZoneProjectMode.WithoutTrustZone;
                     else p.ContextProjectName=value;
                 });
-                SetStatus("已记录工程配置，正在使用官方引擎校验。");
+                SetStatus("已记录工程配置，正在原生校验。");
                 await ValidateAsync();
             });
             button.Margin=new Thickness(0,3,10,3);

@@ -34,15 +34,51 @@ public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
         string.Join('\n',values.OrderBy(v=>v.Key,StringComparer.Ordinal).Select(v=>Escape(v.Key,true)+"="+Escape(v.Value)))+"\n";
     private static Dictionary<string,string> Map(string ioc)=>new(Stm32IocDocument.Parse(ioc),StringComparer.Ordinal);
     private static Dictionary<string,string> Pins(string ioc)=>new(Stm32IocDocument.ActivePins(ioc),Eq);
-    private static readonly Regex IpKey=new(@"^Mcu\.IP\d+$",RegexOptions.CultureInvariant|RegexOptions.Compiled);
-    private static readonly Regex PinKey=new(@"^Mcu\.Pin\d+(?:\..+)?$",RegexOptions.CultureInvariant|RegexOptions.Compiled);
     private static void Index(Dictionary<string,string> v,Dictionary<string,string> pins,HashSet<string> ips)
     {
-        foreach(string k in v.Keys.Where(k=>IpKey.IsMatch(k)||PinKey.IsMatch(k)).ToArray())v.Remove(k);
-        int i=0;foreach(string p in pins.Keys.Order(StringComparer.Ordinal)){v["Mcu.Pin"+i++]=p;v[p+".Signal"]=pins[p];}
-        v["Mcu.PinsNb"]=i.ToString(CultureInfo.InvariantCulture);i=0;
-        foreach(string ip in ips.Order(StringComparer.Ordinal))v["Mcu.IP"+i++]=ip;
-        v["Mcu.IPNb"]=i.ToString(CultureInfo.InvariantCulture);
+        // Preserve unknown per-index metadata from imported IOC by identity, not by stale slot.
+        // Retain original active ordering and append new objects rather than sorting all old indices.
+        void Reindex(string prefix,string countKey,IEnumerable<string> desired,Action<string,int>? place)
+        {
+            var names=desired.ToHashSet(Eq);
+            var indices=new SortedDictionary<int,(string Name,Dictionary<string,string> Fields)>();
+            var rx=new Regex("^"+Regex.Escape(prefix)+@"(?<i>\d+)(?<suffix>\..+)?$",RegexOptions.CultureInvariant);
+            bool counted=int.TryParse(v.GetValueOrDefault(countKey),out int oldCount)&&oldCount>=0;
+            var rows=v.Keys.Select(k=>(Key:k,Match:rx.Match(k))).Where(x=>x.Match.Success).ToArray();
+            foreach(var row in rows)
+            {
+                if(!int.TryParse(row.Match.Groups["i"].Value,out int slot)||slot<0||(counted&&slot>=oldCount))continue;
+                var name=v.GetValueOrDefault(prefix+slot);
+                if(string.IsNullOrEmpty(name))throw Reject("IOC 索引扩展缺少对应对象："+row.Key);
+                if(!indices.TryGetValue(slot,out var state))state=(name,new(StringComparer.Ordinal));
+                string suffix=row.Match.Groups["suffix"].Value;
+                if(suffix.Length>0)state.Fields[suffix]=v[row.Key];
+                indices[slot]=state;
+            }
+            var order=new List<string>();var meta=new Dictionary<string,Dictionary<string,string>>(Eq);
+            foreach(var (_,state) in indices)
+            {
+                if(!names.Contains(state.Name))
+                {
+                    if(state.Fields.Keys.Any(k=>k!=".Signal"))throw Reject("无法无损移除带有未知索引扩展的原配置："+state.Name);
+                    continue;
+                }
+                if(meta.ContainsKey(state.Name))throw Reject("IOC 含重复索引对象："+state.Name);
+                order.Add(state.Name);meta[state.Name]=state.Fields;
+            }
+            order.AddRange(names.Where(x=>!meta.ContainsKey(x)).Order(StringComparer.Ordinal));
+            foreach(var row in rows)v.Remove(row.Key);
+            int i=0;foreach(string name in order)
+            {
+                string root=prefix+i;v[root]=name;
+                if(meta.TryGetValue(name,out var fields))foreach(var (suffix,value) in fields)
+                    if(suffix!=".Signal")v[root+suffix]=value;
+                place?.Invoke(name,i);i++;
+            }
+            v[countKey]=i.ToString(CultureInfo.InvariantCulture);
+        }
+        Reindex("Mcu.Pin","Mcu.PinsNb",pins.Keys,(p,i)=>v[p+".Signal"]=pins[p]);
+        Reindex("Mcu.IP","Mcu.IPNb",ips,null);
     }
     private Stm32OfficialDevice Device(Stm32OfficialProject p)
     {
@@ -94,9 +130,10 @@ public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
         internal Working(Stm32OfficialProject p,Stm32OfficialDevice d,string ioc)
         {
             P=p;D=d;V=Map(ioc);Pins=Stm32NativeEngine.Pins(ioc);
-            int.TryParse(V.GetValueOrDefault("Mcu.IPNb"),out int count);
-            Ips=Enumerable.Range(0,Math.Clamp(count,0,4096)).Select(i=>V.GetValueOrDefault("Mcu.IP"+i)).Where(x=>!string.IsNullOrWhiteSpace(x)).Select(x=>x!).ToHashSet(Eq);
+            Ips=Stm32OfficialPeripheralEditing.ActiveInstances(V).ToHashSet(Eq);
             Auto=Stm32OfficialPeripheralEditing.ExistingAutoPins(p,ioc);
+            if(string.IsNullOrEmpty(p.InitialIoc))foreach(var (name,signal) in Pins)
+                if(name.StartsWith("VP_SYS_",StringComparison.Ordinal)&&V.ContainsKey(name+".Mode"))Auto[name]=new("SYS",name,signal);
         }
         internal bool Locked(string pin)=>Stm32OfficialPinEditing.Locked(P,pin)||Eq.Equals(V.GetValueOrDefault(pin+".Locked"),"true");
         internal bool UserOwned(string pin)=>Locked(pin)||!string.IsNullOrEmpty(V.GetValueOrDefault(pin+".GPIO_Label"));
@@ -280,6 +317,14 @@ public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
     private void ChangeMode(Working w,string instance,string? group,string? mode,string? resetOnly=null)
     {
         var ip=w.D.Peripherals.FirstOrDefault(i=>Eq.Equals(i.Instance,instance))??throw Reject("设备无此外设："+instance);instance=ip.Instance;
+        if(group is null&&ip.Name is "RCC" or "SYS" or "DEBUG"&&mode is not null)
+        {
+            var groups=Stm32OfficialSystemModes.Groups(w.D,db.LoadProfile(ip)).Where(g=>g.Options.Any(o=>Eq.Equals(o.Name,mode))).ToArray();
+            if(groups.Length!=1)throw Reject("系统模式必须定位到唯一的 XML 模式组。");
+            group=groups[0].Name;
+        }
+        if(group is null&&ip.Name is "RCC" or "SYS" or "DEBUG"&&mode is null)
+            throw Reject("系统外设必须从具体模式组关闭，避免影响其他系统功能。");
         var existing=w.Pins.Where(x=>w.OwnsPin(x.Key,instance)&&w.V.ContainsKey(x.Key+".Mode")).ToArray();
         var allowedOld=new HashSet<string>(Eq);
         if(group is not null)
@@ -368,9 +413,11 @@ public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
         var p=w.P; p.InitialIoc=ioc;p.Actions.Clear();p.VerifiedIoc=ioc;p.ValidationSource="Native";
         p.VerifiedFingerprint=Stm32OfficialProjectStore.Fingerprint(p);
         p.AutomaticPeripheralPins=w.Auto.Values.Where(a=>w.Pins.TryGetValue(a.Pin,out var actual)&&Eq.Equals(actual,a.Signal)).OrderBy(a=>a.Pin,StringComparer.Ordinal).ToList();
-        p.ConfirmedPeripheralModes=w.D.Peripherals
-            .Select(ip=>new {ip.Instance,Modes=w.Pins.Where(x=>w.OwnsPin(x.Key,ip.Instance)).Select(x=>w.V.GetValueOrDefault(x.Key+".Mode")).OfType<string>().Where(x=>x.Length>0).Distinct(Eq).ToArray()})
-            .Where(x=>x.Modes.Length>0).ToDictionary(x=>x.Instance,x=>x.Modes,Eq);
+        // Preserve genuine shared/virtual mode evidence from IOC; never blindly carry old
+        // stored "confirmed" lists for a revision that was edited or manually imported.
+        p.ConfirmedPeripheralModes=new(Eq);
+        var evidence=Stm32OfficialPeripheralEditing.ActiveModeMap(p,w.D.Peripherals.Select(ip=>ip.Instance));
+        p.ConfirmedPeripheralModes=evidence.Where(x=>x.Value.Count>0).ToDictionary(x=>x.Key,x=>x.Value.ToArray(),Eq);
         return p;
     }
     private string RefreshClock(Working w)=>w.Text(); // wired to Stm32NativeClock.ApplyDefaults after the solver integration
@@ -379,7 +426,16 @@ public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
         try
         {
             token.ThrowIfCancellationRequested(); var w=Prepare(project);
-            foreach(var a in (project.Actions??[]).Concat(extra??[])){token.ThrowIfCancellationRequested();Apply(w,a);}
+            var actions=(project.Actions??[]).Concat(extra??[]).ToArray();
+            var current=string.IsNullOrEmpty(project.InitialIoc)?w.Text():project.InitialIoc;
+            if(Stm32OfficialTrustZone.AvailableContexts(w.D).Count>0||Stm32LpbamClockSnapshot.Read(current,w.D.Entry.ReferenceName).IsMultiConfiguration)
+            {
+                if(actions.Length>0) return Failed("复杂上下文尚无完整的原生安全规则，保留原工程。");
+                var copy=w.P;copy.VerifiedIoc=current;copy.ValidationSource="NativeReadOnly";
+                copy.VerifiedFingerprint=Stm32OfficialProjectStore.Fingerprint(copy);
+                return new(true,copy,LocalLog+" Read-only context; no configuration authority.",[]);
+            }
+            foreach(var a in actions){token.ThrowIfCancellationRequested();Apply(w,a);}
             w.CheckStructure();var ioc=RefreshClock(w);token.ThrowIfCancellationRequested();
             return new(true,Adopt(w,ioc),LocalLog,[]);
         }

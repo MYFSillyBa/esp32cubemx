@@ -224,7 +224,7 @@ internal sealed partial class Stm32OfficialWindow
                     }
                     var line=new StackPanel{Spacing=2};
                     line.Children.Add(Field(label,input));
-                    if(x.Actual is null&&val.Length>0)line.Children.Add(Text("官方参数默认值，尚未在 IOC 中明确；修改后需经官方确认。"));
+                    if(x.Actual is null&&val.Length>0)line.Children.Add(Text("官方参数默认值，尚未在 IOC 中明确；修改后需经本地规则确认。"));
                     panel.Children.Add(line);
                 }
                 rows.Children.Add(SystemSection(section.Key,panel));
@@ -272,7 +272,7 @@ internal sealed partial class Stm32OfficialWindow
             cts.Token.ThrowIfCancellationRequested();
             undo.Push(Stm32OfficialProjectStore.Clone(source));redo.Clear();
             var confirmed=engine.Confirm(snapshot,null,cts.Token);if(!confirmed.Succeeded){notice=string.Join("；",confirmed.Errors);return;}project=confirmed.Project!;dirty=true;
-            notice=$"已由官方确认 {ip.Instance}.{parameter.Name} = {value}。";
+            notice=$"已在本地确认 {ip.Instance}.{parameter.Name} = {value}。";
         }
         catch(OperationCanceledException){notice="已取消，工程未更改。";}
         catch(Exception ex){notice="未更改工程："+ex.Message;lastLog=ex.ToString();lastErrors=[ex.Message];}

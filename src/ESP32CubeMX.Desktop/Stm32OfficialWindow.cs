@@ -431,7 +431,7 @@ internal sealed partial class Stm32OfficialWindow : Window
                     project.Actions.Count>0)dirty=true;
                 project=run.Project!;
                 RefreshWorkspace();
-                SetStatus("本地已校验设备、引脚及已实现的规则；未知功能保持明确受限。");
+                SetStatus(project.ValidationSource=="NativeReadOnly"?"当前安全/多上下文工程保留只读，未声称配置已校验。":"本地已校验设备、引脚及已实现的规则；未知功能保持明确受限。");
                 return true;
             }
             if (run.Succeeded)
@@ -610,7 +610,7 @@ internal sealed partial class Stm32OfficialWindow : Window
     private async void OnClosingAsync(object? sender, WindowClosingEventArgs e)
     {
         if(GuardPendingModes("关闭窗口")){e.Cancel=true;return;}
-        if(busy){e.Cancel=true;SetStatus("官方事务正在运行，请先等待或取消操作。");return;}
+        if(busy){e.Cancel=true;SetStatus("原生事务正在运行，请先等待或取消操作。");return;}
         if (!dirty || closingApproved) return;
         e.Cancel = true;
         var choice = await AskCloseChoiceAsync();

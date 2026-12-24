@@ -11,7 +11,7 @@ public static partial class Stm32NativeClock
         public readonly Dictionary<string,Stm32OfficialClockNode> Nodes;
         public readonly IReadOnlyList<Stm32OfficialParameter> Parameters;
         public readonly Dictionary<string,Stm32OfficialParameter[]> Defs;
-        public readonly Schema Schema;
+        public readonly Schema Schema; readonly bool? secureContext;
         public readonly Dictionary<string,string> Original;
         public readonly HashSet<string> Listed;
         public readonly Dictionary<string,string> Edits=new(CI), SystemFields=new(CI);
@@ -26,7 +26,7 @@ public static partial class Stm32NativeClock
             var ip=db.LoadProfile(p);Parameters=ip.Parameters;
             Defs=Parameters.GroupBy(x=>x.Name,CI).ToDictionary(g=>g.Key,g=>g.ToArray(),CI);
             var flags=new Dictionary<string,bool>(CI){{"S_LPBAM_CONF",false}};
-            if(Stm32OfficialTrustZone.ReadChoice(ioc) is {} tz)flags["S_SECURE"]=tz==Stm32TrustZoneProjectMode.WithTrustZone;
+            if(Stm32OfficialTrustZone.ReadChoice(ioc) is {} tz){secureContext=tz==Stm32TrustZoneProjectMode.WithTrustZone;flags["S_SECURE"]=secureContext.Value;}
             Graph=db.LoadClock(d,flags);Nodes=Graph.Nodes.GroupBy(n=>n.Id,CI).Where(g=>g.Count()==1).ToDictionary(g=>g.Key,g=>g.First(),CI);
             if(Nodes.Count==0)throw new InvalidOperationException("此型号没有可求值的时钟图。");
             Schema=ReadSchema(ip.SourceFile,Graph.SourceFile);
@@ -56,8 +56,7 @@ public static partial class Stm32NativeClock
         public bool? Flag(string k)
         {
             if(CI.Equals(k,"S_LPBAM_CONF"))return false; // this model only handles a single normal run configuration.
-            if(CI.Equals(k,"S_SECURE"))return Stm32OfficialTrustZone.ReadChoice(string.Join('\n',Original.Select(p=>p.Key+"="+p.Value))) switch{
-                Stm32TrustZoneProjectMode.WithTrustZone=>true,Stm32TrustZoneProjectMode.WithoutTrustZone=>false,_=>null};
+            if(CI.Equals(k,"S_SECURE"))return secureContext;
             if(k.Equals("true",StringComparison.OrdinalIgnoreCase)||k=="1")return true;
             if(k.Equals("false",StringComparison.OrdinalIgnoreCase)||k=="0")return false;
             if(Schema.Flags.TryGetValue(k,out var ff)){
@@ -179,7 +178,7 @@ public static partial class Stm32NativeClock
                 rules.Clear();
             }
         }
-        public string Write(string ioc)
+        public string Write(string ioc,bool requireCompleteHistoricalClock=false)
         {
             var fields=new Dictionary<string,string>(CI);
             foreach(var (k,v) in Edits)fields[StoreKey(k)]=v;
@@ -189,9 +188,13 @@ public static partial class Stm32NativeClock
             // Do not destroy historical values when this model cannot yet verify an entire
             // previously saved tree (e.g. a complex multi-domain crossbar). A clock edit
             // is transactional: the affected project's original text survives unchanged.
-            var unresolved=remove.Where(k=>Original.ContainsKey("RCC."+k)||Original.ContainsKey("RCC."+k+".Ext")).ToArray();
+            var archived=Original.Where(x=>x.Key.StartsWith("RCC.",StringComparison.OrdinalIgnoreCase)&&Num(x.Value)!=null)
+                .Select(x=>x.Key[4..]).Select(k=>k.EndsWith(".Ext",StringComparison.OrdinalIgnoreCase)?k[..^4]:k)
+                .Where(k=>k.EndsWith("Freq_Value",StringComparison.OrdinalIgnoreCase)).ToArray();
+            var unresolved=remove.Where(k=>Original.ContainsKey("RCC."+k)||Original.ContainsKey("RCC."+k+".Ext"))
+                .Concat(archived.Where(k=>!Computed.ContainsKey(k))).Distinct(CI).ToArray();
             if(unresolved.Length>0){
-                if(Edits.Count==0)return ioc;
+                if(Edits.Count==0&&!requireCompleteHistoricalClock)return ioc;
                 throw new InvalidDataException("导入工程中有暂不能由本地独立核验的历史频率，原配置完整保留："+string.Join("、",unresolved.Take(5)));
             }
             var data=new Dictionary<string,string>(CI);
@@ -239,11 +242,18 @@ public static partial class Stm32NativeClock
         var m=new Model(db,device,ioc);m.Recompute();
         return m.Nodes.Keys.ToDictionary(k=>k,k=>m.Eval(k),CI);
     }
-    public static string ApplyDefaults(Stm32OfficialDatabase db,Stm32OfficialDevice device,string ioc)
+    public static string ApplyDefaults(Stm32OfficialDatabase db,Stm32OfficialDevice device,string ioc) =>
+        ApplyDefaults(db,device,ioc,false);
+
+    /// <summary>Use strict mode when an external RCC/pin transaction changes the clock
+    /// source state: all previously recorded outputs must now be independently recomputed.</summary>
+    public static string ApplyDefaults(Stm32OfficialDatabase db,Stm32OfficialDevice device,string ioc,bool requireCompleteHistoricalClock)
     {
-        if(Stm32LpbamClockSnapshot.Read(ioc,device.Entry.ReferenceName).IsMultiConfiguration)return ioc;
-        if(!device.Peripherals.Any(p=>CI.Equals(p.Instance,"RCC"))||string.IsNullOrEmpty(device.ClockTree))return ioc;
-        if(db.LoadClock(device).Nodes.Count==0)return ioc;
-        var m=new Model(db,device,ioc);m.Recompute();return m.Write(ioc);
+        if(Stm32LpbamClockSnapshot.Read(ioc,device.Entry.ReferenceName).IsMultiConfiguration
+            ||!device.Peripherals.Any(p=>CI.Equals(p.Instance,"RCC"))||string.IsNullOrEmpty(device.ClockTree)||db.LoadClock(device).Nodes.Count==0){
+            if(requireCompleteHistoricalClock)throw new InvalidDataException("此芯片或多配置工程当前无法完整独立核验时钟，原配置未改。");
+            return ioc;
+        }
+        var m=new Model(db,device,ioc);m.Recompute();return m.Write(ioc,requireCompleteHistoricalClock);
     }
 }

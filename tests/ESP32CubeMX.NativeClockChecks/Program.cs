@@ -22,10 +22,16 @@ foreach(var (part,targets,active) in new (string,decimal[],string)[]{("STM32H723
     Check(Raw(ioc,active)==first.ToString(CultureInfo.InvariantCulture),"impossible target leaves immutable input");
 }
 foreach(var (name,hsi) in new[]{("STM32H723VGTx","64000000"),("STM32H743VITx","64000000"),("STM32G474RETx","16000000"),("STM32F407VGTx","16000000"),("STM32F103C8Tx","8000000")}){
-    var f=Stm32NativeClock.ApplyDefaults(db,Device(name),$"Mcu.UserName={name}\\n");
+    var f=Stm32NativeClock.ApplyDefaults(db,Device(name),$"Mcu.UserName={name}\n");
     var values=Stm32ClockReadback.Fields(f);
     Check(values.GetValueOrDefault("RCC.HSI_VALUE.Ext")==hsi,"fresh displayed HSI must match the model: "+name);
     Check(values.ContainsKey("RCC.HSE_VALUE.Ext")&&values.ContainsKey("RCC.SYSCLKSource.Ext"),"fresh physical source and mux selectors present: "+name);
+}
+{
+    var h=Device("STM32H723VGTx");string original="Mcu.UserName=STM32H723VGTx\nRCC.QSPIFreq_Value=314159\nRCC.IPParameters=QSPIFreq_Value\n";
+    Check(Stm32NativeClock.ApplyDefaults(db,h,original)==original,"unknown imported output preserved byte-for-byte");
+    try{Stm32NativeClock.ApplyDefaults(db,h,original,true);throw new Exception("uncertain historic frequency incorrectly accepted");}
+    catch(InvalidDataException ex){Check(ex.Message.Contains("QSPIFreq_Value"),"strict RCC changes roll back and name unresolved historical output");}
 }
 var lists=args.Where(a=>!a.StartsWith("--")).SelectMany(a=>Directory.Exists(a)?Directory.GetFiles(a,"*.ioc"):new[]{a}).ToArray();
 int read=0,agree=0,unknown=0,diff=0;foreach(var path in lists){

@@ -25,6 +25,8 @@ internal sealed class Stm32OfficialClockView : UserControl
     private readonly Dictionary<string, Stm32OfficialParameter> parameters;
     private readonly IReadOnlyList<Stm32OfficialParameter> parameterDefinitions;
     private readonly bool confirmedSnapshot;
+    private readonly IReadOnlyDictionary<string,decimal?>? nativeReadbacks;
+    private bool Unresolved(Stm32OfficialClockNode n)=>nativeReadbacks!=null&&(!nativeReadbacks.TryGetValue(n.Id,out var v)||v==null);
     private readonly IReadOnlyDictionary<string,string> values;
     private readonly HashSet<string> rccModes;
     private readonly string model;
@@ -45,11 +47,11 @@ internal sealed class Stm32OfficialClockView : UserControl
 
     public Stm32OfficialClockView(Stm32OfficialClockGraph graph, IEnumerable<Stm32OfficialParameter> parameters,
         IReadOnlyDictionary<string,string> values, Action<Stm32OfficialAction,string?> commit, Action<Stm32OfficialClockNode,string,double,string?> resolve, Action<string> status,
-        Vector offset, Action<Vector> offsetChanged, IEnumerable<string> modes, string model, bool readOnly=false,string? restoreFocusId=null,bool confirmedSnapshot=false)
+        Vector offset, Action<Vector> offsetChanged, IEnumerable<string> modes, string model, bool readOnly=false,string? restoreFocusId=null,bool confirmedSnapshot=false,IReadOnlyDictionary<string,decimal?>? nativeReadbacks=null)
     {
         this.graph = graph; this.values = values; this.commit = commit; this.resolve=resolve; this.status = status;
         rccModes=modes.ToHashSet(StringComparer.OrdinalIgnoreCase);this.model=model;
-        this.confirmedSnapshot=confirmedSnapshot;
+        this.confirmedSnapshot=confirmedSnapshot;this.nativeReadbacks=nativeReadbacks;
         parameterDefinitions=parameters.ToArray();
         this.parameters = parameterDefinitions.GroupBy(p=>p.Name,StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g=>g.Key,g=>g.FirstOrDefault(p=>p.Conditions.Count>0&&p.Conditions.All(ConfirmedCondition))??g.FirstOrDefault(p=>p.Conditions.Count==0)??g.First(),StringComparer.OrdinalIgnoreCase);
@@ -299,12 +301,17 @@ internal sealed class Stm32OfficialClockView : UserControl
         bool available=IsAvailable(node.Enable);
         bool locked=Stm32ClockReadback.IsEditLocked(node,values,parameterDefinitions,confirmedSnapshot,out var lockReason)||
             (kind=="activeoutput"&&Stm32ClockReadback.IsTargetLocked(graph,node,values,parameterDefinitions,confirmedSnapshot,out lockReason));
+        var unresolved=Unresolved(node);
+        if(unresolved){
+            locked=true;lockReason="本地尚未独立算出此节点，当前只读。"+(raw==null?"":" 导入文件保存值："+raw+"（未重新计算）");
+            displayed="—";available=false;
+        }
         bool editable=!locked&&!Stm32ClockReadback.HasUnverifiedCompositeWrite(node,name)&&available&&p is not null&&kind!="fixedsource"&&kind!="output"&&!(Number(p.Minimum,out var mn)&&Number(p.Maximum,out var mx)&&mn==mx);
         bool numeric=p is not null && (p.Type.Contains("int",StringComparison.OrdinalIgnoreCase)||p.Type.Equals("float",StringComparison.OrdinalIgnoreCase)||
             p.Type.Equals("double",StringComparison.OrdinalIgnoreCase)||Number(raw,out _));
         var tooltip=node.Id+(p is null?"":" · "+p.Label)+"\nRCC."+name+
             (p is not null&&!string.IsNullOrWhiteSpace(p.Unit)?" ("+p.Unit+")":"")+
-            (editable?"\n点击修改并按回车；在可调输出框中输入目标频率会逆向匹配时钟源和分频。Esc 取消。":"\n官方固定值或派生结果。")+(raw is null?"\n未读取到此值，不显示推测频率。":Raw(name) is null?"\n官方参数默认值（不是当前派生快照）。":"\n当前工程保存的时钟值。");
+            (editable?"\n点击修改并按回车；在可调输出框中输入目标频率会逆向匹配时钟源和分频。Esc 取消。":"\n固定值或派生结果。")+(raw is null?"\n未读取到此值，不显示推测频率。":Raw(name) is null?"\n官方参数默认值（不是当前派生快照）。":"\n当前工程保存的时钟值。");
         if(locked)tooltip+="\n"+lockReason;
         var reference=node.Parameter.Split(',',StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries)
             .FirstOrDefault(r=>r.StartsWith(name+"/",StringComparison.OrdinalIgnoreCase));
@@ -420,6 +427,7 @@ internal sealed class Stm32OfficialClockView : UserControl
         var host=new Canvas {Background=Brushes.Transparent,Tag=node.Id};AutomationProperties.SetAutomationId(host,Id(node));
         var (name,p,raw)=Binding(node); var inputs=node.Inputs.Where(i=>!string.IsNullOrWhiteSpace(i.From)).ToArray();
         bool locked=Stm32ClockReadback.IsEditLocked(node,values,parameterDefinitions,confirmedSnapshot,out var lockReason);
+        if(Unresolved(node)){locked=true;lockReason="本地未能确认此选择器的当前路径，只读。";raw=null;}
         for(int i=0;i<inputs.Length;i++)
         {
             var input=inputs[i];var match=p?.Choices.FirstOrDefault(c=>string.Equals(c.Label,input.Signal,StringComparison.OrdinalIgnoreCase));

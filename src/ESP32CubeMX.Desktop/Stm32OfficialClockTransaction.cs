@@ -27,7 +27,7 @@ internal sealed partial class Stm32OfficialWindow
     private string ClockNoteText()
     {
         string state=IsVerified
-            ?"本地 C# 时钟树。修改输入或在可调输出中输入目标频率，按回车后自动计算。"
+            ?"本地 C# 时钟树。修改输入或在可调输出中输入目标频率，按回车后自动计算；— 表示当前未算出，只读。"
             :"有待校验修改；现在显示上次保存的快照，未求得的频率不推测。";
         return ReferenceEquals(_clockNoticeProject,project)&&_clockNotice.Length>0?_clockNotice+"\n"+state:state;
     }

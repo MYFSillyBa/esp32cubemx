@@ -35,11 +35,18 @@ internal sealed partial class Stm32OfficialWindow
         var raw=string.IsNullOrEmpty(project.VerifiedIoc)?project.InitialIoc:project.VerifiedIoc;
         var fields=Stm32ClockReadback.Fields(raw);
         var focus=_clockRestoreFocusId;_clockRestoreFocusId=null;
+        IReadOnlyDictionary<string,decimal?>? nativeReadbacks=null;
+        if(project.ValidationSource=="Native"){
+            try{nativeReadbacks=Stm32NativeClock.InspectNodes(database,device,raw);}
+            catch(Exception ex) when(ex is InvalidOperationException or IOException or UnauthorizedAccessException){
+                nativeReadbacks=new Dictionary<string,decimal?>(); // fail closed; keep the graph view and its recorded data.
+            }
+        }
         var view=new Stm32OfficialClockView(graph,parameters,fields,
             (action,focusId)=>_ = ApplyClockChangeAsync(action,focusId),
             (node,name,hz,focusId)=>_ = ResolveClockTargetAsync(graph,parameters,node,name,hz,focusId),
             ClockStatus,clockViewportOffset,offset=>clockViewportOffset=offset,profile?.SelectableModes??[],
-            device.Entry.ReferenceName,restoreFocusId:focus,confirmedSnapshot:IsVerified);
+            device.Entry.ReferenceName,restoreFocusId:focus,confirmedSnapshot:IsVerified,nativeReadbacks:nativeReadbacks);
         _clockView=view;
         var main=new DockPanel();
         var bar=new DockPanel {Margin=new Avalonia.Thickness(8,4),LastChildFill=true};

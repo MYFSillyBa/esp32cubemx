@@ -109,7 +109,7 @@ internal sealed partial class Stm32OfficialWindow
             value=value.Trim();if(value==f.Value)return;
             if(!Stm32PeripheralParameters.Valid(f,value,out var problem)){SetStatus($"{ip.Instance}.{f.Parameter.Name}：{problem}");return;}
             var a=new Stm32OfficialAction(Stm32OfficialActionKind.IpParameter,ip.Instance,f.Parameter.Name,value);
-            try{_=Stm32CubeMxEngine.RenderAction(a);}catch(InvalidOperationException ex){SetStatus(ex.Message);return;}
+            try{_=Stm32ActionRules.RenderAction(a);}catch(InvalidOperationException ex){SetStatus(ex.Message);return;}
             if(panel.FindAncestorOfType<ScrollViewer>() is {} scroll)_restoreParameterScroll=(ip.Instance,scroll.Offset);
             if(!AddActions([a]))return;SetStatus($"{ip.Instance}.{f.Parameter.Name} = {value}（本地已确认）。");
         }
@@ -218,7 +218,7 @@ internal sealed partial class Stm32OfficialWindow
         details.Children.Add(SettingsRow("通道 / 流",flow));details.Children.Add(SettingsRow("参数",key));details.Children.Add(SettingsRow("值",value));
         bool SafeAction(Stm32OfficialAction act)
         {
-            try{_=Stm32CubeMxEngine.RenderAction(act);}catch(InvalidOperationException ex){SetStatus(ex.Message);return false;}
+            try{_=Stm32ActionRules.RenderAction(act);}catch(InvalidOperationException ex){SetStatus(ex.Message);return false;}
             return AddActions([act]);
         }
         var tools=new WrapPanel();

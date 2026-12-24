@@ -10,7 +10,7 @@ public sealed record Stm32PinField(Stm32OfficialParameter Parameter, IReadOnlyLi
 public static class Stm32PinGpioFields
 {
     private static readonly StringComparer Eq=StringComparer.OrdinalIgnoreCase;
-    private static readonly ConcurrentDictionary<string, Dictionary<string,Dictionary<string,HashSet<string>>>> Cache=new(StringComparer.OrdinalIgnoreCase);
+    private static readonly BoundedCache<string, Dictionary<string,Dictionary<string,HashSet<string>>>> Cache=new(64,StringComparer.OrdinalIgnoreCase);
 
     public static IReadOnlyList<Stm32PinField> For(Stm32OfficialIpProfile gpio,Stm32PinChoice choice)
     {

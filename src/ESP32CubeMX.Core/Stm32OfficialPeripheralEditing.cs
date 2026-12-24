@@ -14,7 +14,7 @@ public static class Stm32OfficialPeripheralEditing
         var profile = db.LoadProfile(ip);
         // RefMode also contains inheritance/templates; the official Mode tree expresses UI choices.
         return (profile.SelectableModes ?? profile.Modes.Where(m=>!m.Abstract).Select(m=>m.Name).ToArray())
-            .Where(Stm32CubeMxEngine.CanAddressModeName)
+            .Where(Stm32ActionRules.CanAddressModeName)
             .Distinct(Eq).ToArray();
     }
 

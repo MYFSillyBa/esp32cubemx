@@ -19,7 +19,7 @@ internal static partial class Program
    Stm32OfficialProject Current()=>(Stm32OfficialProject)wt.GetField("project",f)!.GetValue(w)!;
    bool Verified()=>wt.GetProperty("IsVerified",f)?.GetValue(w)is true;bool Running()=>wt.GetField("operation",f)!.GetValue(w)!=null;
    IReadOnlyDictionary<string,string> Pins()=>(IReadOnlyDictionary<string,string>)wt.GetProperty("PinAssignments",f)!.GetValue(w)!;
-   var engine=new Stm32CubeMxEngine(db);
+   var engine=new Stm32NativeEngine(db);
    async Task<Stm32PeripheralModeChange> Measure(string ip,string? m,Action<string>? progress,Func<Action<string>,Task<Stm32PeripheralModeChange>> run){
      var sw=Stopwatch.StartNew();var marks=new ConcurrentDictionary<string,double>();int loads=0;
      var r=await run(line=>{

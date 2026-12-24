@@ -149,7 +149,7 @@ internal static class Stm32OfficialTests
 
         if (!runCubeMx) return checks;
 
-        var engine = new Stm32CubeMxEngine(db);
+        var engine = new Stm32NativeEngine(db);
         var project = Stm32OfficialProjectStore.Create(f407Entry);
         project.Actions.Add(new Stm32OfficialAction(Stm32OfficialActionKind.Mode, "USART1", "Asynchronous"));
         project.Actions.Add(new Stm32OfficialAction(Stm32OfficialActionKind.Pin, "PA9", "USART1_TX"));

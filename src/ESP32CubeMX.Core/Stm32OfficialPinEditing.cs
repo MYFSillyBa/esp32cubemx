@@ -123,7 +123,7 @@ public static class Stm32OfficialPinEditing
     // The official CLI is line-oriented. Never strip whitespace/brackets from a real pin or
     // substitute an unverified short name: aliasing two different pads would silently misroute.
     public static bool Addressable(string target,string signal="") =>
-        Stm32CubeMxEngine.CanAddressPinToken(target) && (signal.Length==0 || Stm32CubeMxEngine.CanAddressPinToken(signal));
+        Stm32ActionRules.CanAddressPinToken(target) && (signal.Length==0 || Stm32ActionRules.CanAddressPinToken(signal));
 
     public static bool ValidLabel(string text) => text.Length == 0 ||
         Regex.IsMatch(text, @"^[A-Za-z_][A-Za-z0-9_]{0,127}$", RegexOptions.CultureInvariant);

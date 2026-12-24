@@ -17,7 +17,7 @@ internal static class Stm32SystemGroupTests
         var projected=Stm32OfficialSystemModes.Groups(d,prof).Single();
         Check(projected.Exclusive&&!projected.AllowDisable&&projected.Options.Select(x=>x.Name).ToHashSet().SetEquals(["SysTick","TIM6","SomeContextMode"]),
             "system group preserves required selection, filters nonexistent timer, leaves unknown context to official engine");
-        var beforeAfter=typeof(Stm32CubeMxEngine).GetMethod("TryBeforeAfterModeResponse",BindingFlags.Static|BindingFlags.NonPublic)!;
+        var beforeAfter=typeof(Stm32ActionRules).GetMethod("TryBeforeAfterModeResponse",BindingFlags.Static|BindingFlags.NonPublic)!;
         bool Parse(string[] lines,out IReadOnlyList<string>? before,out IReadOnlyList<string>? after)
         {
             var args=new object?[]{lines,"RCC",new[]{"HSE-External-Oscillator","LSE-External-Oscillator"},null,null};
@@ -55,7 +55,7 @@ internal static class Stm32SystemGroupTests
         Check(Groups(f407,"SYS").Any(g=>g.Name=="Debug"&&g.Options.Any(o=>o.Name=="Serial_Wire"))&&
             !Groups(h743,"SYS").Any(g=>g.Name=="Debug")&&Groups(h743,"DEBUG").Any(g=>g.Name=="Debug"),
             "older SYS debug versus H7 independent DEBUG model is accurately represented");
-        var engine=new Stm32CubeMxEngine(db);
+        var engine=new Stm32NativeEngine(db);
         var f=Stm32OfficialProjectStore.Create(f407.Entry);var h=Stm32OfficialProjectStore.Create(h743.Entry);
         var bad=await engine.ChangePeripheralGroupAsync(f,"SYS","TimeBase",null);
         var wrong=await engine.ChangePeripheralGroupAsync(h,"RCC","OSC","LSE-External-Oscillator");
@@ -134,7 +134,7 @@ internal static class Stm32SystemGroupTests
         int checks=0;
         void Check(bool ok,string text){if(!ok)throw new InvalidOperationException("FAIL: "+text);Console.WriteLine("PASS: "+text);++checks;}
         var db=Stm32OfficialDatabase.Open(Stm32OfficialDatabase.DiscoverInstallation()!);
-        var engine=new Stm32CubeMxEngine(db);
+        var engine=new Stm32NativeEngine(db);
         var f407=db.LoadDevice("STM32F407VGTx");var h743=db.LoadDevice("STM32H743VIHx");
         var fProfile=db.LoadProfile(f407.Peripherals.Single(p=>p.Instance=="RCC"));
         var hProfile=db.LoadProfile(h743.Peripherals.Single(p=>p.Instance=="RCC"));

@@ -6,7 +6,7 @@ internal static class Stm32PinWorkflowTests
     public static async Task<int> AliasOfficialAsync(string folder,string? only=null)
     {
         var path=Stm32OfficialDatabase.DiscoverInstallation()??throw new InvalidOperationException("STM32CubeMX not installed.");
-        var db=Stm32OfficialDatabase.Open(path);var engine=new Stm32CubeMxEngine(db);int checks=0;
+        var db=Stm32OfficialDatabase.Open(path);var engine=new Stm32NativeEngine(db);int checks=0;
         async Task Case(string tag,string model,string alias,string signal,bool remap=false)
         {
             if(only is not null&&only!=tag)return;
@@ -134,8 +134,8 @@ internal static class Stm32PinWorkflowTests
         Stm32OfficialPinEditing.SetLocked(loaded,"PA9",false);
         loaded.Actions.Add(new(Stm32OfficialActionKind.Pin,"PA9",""));
         Check(!Stm32OfficialPinEditing.Locked(loaded,"PA9")&&!Stm32OfficialPinEditing.Assignments(loaded).ContainsKey("PA9")&&!Stm32OfficialPinEditing.Labels(loaded).ContainsKey("PA9")&&
-            Stm32CubeMxEngine.RenderAction(loaded.Actions[^1])=="reset pin PA9"&&
-            Stm32CubeMxEngine.RenderAction(new(Stm32OfficialActionKind.GpioParameter,"PA9","GPIO_Label",""))=="set gpio parameters PA9 GPIO_Label \"\"",
+            Stm32ActionRules.RenderAction(loaded.Actions[^1])=="reset pin PA9"&&
+            Stm32ActionRules.RenderAction(new(Stm32OfficialActionKind.GpioParameter,"PA9","GPIO_Label",""))=="set gpio parameters PA9 GPIO_Label \"\"",
             "pin unlock and reset clear local values and emit the official per-pin commands");
         Check(!Stm32OfficialPinEditing.MatchesSnapshotSignal("GPIO_EXTI9","GPXTI9",Stm32IocDocument.Parse("SH.GPXTI9.ConfNb=0"))&&
             Stm32OfficialPinEditing.MatchesSnapshotSignal("GPIO_EXTI9","GPXTI9",Stm32IocDocument.Parse("SH.GPXTI9.0=GPIO_EXTI9")),
@@ -154,7 +154,7 @@ internal static class Stm32PinWorkflowTests
             new(Stm32OfficialActionKind.GpioParameter,"PA9","GPIO_PuPd","GPIO_PULLUP"),new(Stm32OfficialActionKind.GpioParameter,"PA9","PinState","GPIO_PIN_SET"),
             new(Stm32OfficialActionKind.Pin,"PA10","GPIO_EXTI10"),new(Stm32OfficialActionKind.Pin,"PB1","GPIO_Input"),new(Stm32OfficialActionKind.Pin,"PB1","")]);
         Stm32OfficialPinEditing.SetLocked(test,"PA9",true);
-        var run=await new Stm32CubeMxEngine(db).ValidateAsync(test);
+        var run=await new Stm32NativeEngine(db).ValidateAsync(test);
         var ioc=Stm32IocDocument.Parse(run.Ioc);
         if(!run.Succeeded)
         {

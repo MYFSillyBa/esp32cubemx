@@ -57,10 +57,10 @@ public sealed class Stm32OfficialDatabase
     private readonly IReadOnlyList<Stm32DeviceEntry> _entries;
     private readonly Dictionary<string, Stm32DeviceEntry> _entryById;
     private readonly Dictionary<string, Stm32DeviceEntry> _entryByDescriptor;
-    private readonly ConcurrentDictionary<string, Lazy<Stm32OfficialDevice>> _deviceCache = new(StringComparer.OrdinalIgnoreCase);
-    private readonly ConcurrentDictionary<string, Lazy<Stm32OfficialIpProfile>> _profileCache = new(StringComparer.OrdinalIgnoreCase);
-    private readonly ConcurrentDictionary<string, Lazy<Stm32OfficialClockGraph>> _clockCache = new(StringComparer.OrdinalIgnoreCase);
-    private readonly ConcurrentDictionary<string, Lazy<Dictionary<string, int?>>> _gpioAfCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly BoundedCache<string, Lazy<Stm32OfficialDevice>> _deviceCache = new(64,StringComparer.OrdinalIgnoreCase);
+    private readonly BoundedCache<string, Lazy<Stm32OfficialIpProfile>> _profileCache = new(128,StringComparer.OrdinalIgnoreCase);
+    private readonly BoundedCache<string, Lazy<Stm32OfficialClockGraph>> _clockCache = new(96,StringComparer.OrdinalIgnoreCase);
+    private readonly BoundedCache<string, Lazy<Dictionary<string, int?>>> _gpioAfCache = new(64,StringComparer.OrdinalIgnoreCase);
     private readonly Lazy<IReadOnlyDictionary<string, string>> _ipModeIndex;
     private readonly Lazy<IReadOnlyDictionary<string, string>> _clockImages;
 

@@ -19,6 +19,8 @@ internal static partial class Program
     {
         try
         {
+            if(args.Any(a=>a is "--h723-vnext-perf-qa" or "--clock-link-real-qa" or "--auto-peripheral-ui" or "--auto-peripheral-conflict-only"))
+                throw new NotSupportedException("Historical live official-engine UI tests retired; run --native-h723-user-path or --native-clock-ui.");
             bool captureOnly = args.Contains("--capture-only", StringComparer.Ordinal);
             string? after(string key) => Array.IndexOf(args, key) is int i && i >= 0 && i + 1 < args.Length ? args[i+1] : null;
             phase = after("--phase") ?? "all"; if(phase is not ("all" or "gestures" or "pins" or "clock")) throw new ArgumentException("Unknown test phase");

@@ -12,7 +12,7 @@ namespace ESP32CubeMX.Core;
 public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
 {
     private static readonly StringComparer Eq=StringComparer.OrdinalIgnoreCase;
-    private static readonly ConcurrentDictionary<string,XDocument> Xml=new(StringComparer.OrdinalIgnoreCase);
+    private static readonly BoundedCache<string,XDocument> Xml=new(96,StringComparer.OrdinalIgnoreCase);
     private const string LocalLog="SECubemx native C# structural/implemented-rule validation; not an official CubeMX validation or hardware verification.";
     private static InvalidDataException Reject(string reason)=>new(reason);
     private static Stm32OfficialRun Failure(string s)=>new(false,"",LocalLog,[s]);
@@ -528,7 +528,7 @@ public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
         p.ConfirmedPeripheralModes=evidence.Where(x=>x.Value.Count>0).ToDictionary(x=>x.Key,x=>x.Value.ToArray(),Eq);
         return p;
     }
-    private string RefreshClock(Working w)=>Stm32NativeClock.ApplyDefaults(db,w.D,w.Text());
+    private string RefreshClock(Working w,bool strict=false)=>Stm32NativeClock.ApplyDefaults(db,w.D,w.Text(),requireCompleteHistoricalClock:strict);
     public Stm32PeripheralModeChange Confirm(Stm32OfficialProject project,IEnumerable<Stm32OfficialAction>? extra=null,CancellationToken token=default)
     {
         try
@@ -544,7 +544,7 @@ public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
                 return new(true,copy,LocalLog+" Read-only context; no configuration authority.",[]);
             }
             foreach(var a in actions){token.ThrowIfCancellationRequested();Apply(w,a);}
-            w.CheckStructure();var ioc=RefreshClock(w);token.ThrowIfCancellationRequested();
+            w.CheckStructure();var ioc=RefreshClock(w,actions.Any(a=>Eq.Equals(a.Target,"RCC")&&(a.Kind is Stm32OfficialActionKind.Mode or Stm32OfficialActionKind.ModeReset)));token.ThrowIfCancellationRequested();
             return new(true,Adopt(w,ioc),LocalLog,[]);
         }
         catch(Exception e) when(e is InvalidDataException or ArgumentException or IOException or InvalidOperationException){return Failed(e.Message);}
@@ -565,7 +565,7 @@ public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
             var transition=edits.Count>1?Stm32OfficialPeripheralEditing.CheckBatchTransition(w.P,w.D,targetNames,before,after,auto):
                 Stm32OfficialPeripheralEditing.CheckTransition(w.P,w.D,edits[0].Instance,before,after,auto);
             if(transition.Count>0)return Failed(string.Join("\n",transition));
-            var ioc=RefreshClock(w);ct.ThrowIfCancellationRequested();
+            var ioc=RefreshClock(w,edits.Any(e=>Eq.Equals(e.Instance,"RCC")));ct.ThrowIfCancellationRequested();
             return new(true,Adopt(w,ioc),LocalLog,[]);
         }
         catch(Exception e)when(e is InvalidDataException or IOException or ArgumentException or InvalidOperationException){return Failed(e.Message);}
@@ -612,5 +612,9 @@ public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
         { return new(false,null,LocalLog,[e.Message]); }
     }
     public Task<Stm32OfficialRun> GenerateAsync(Stm32OfficialProject p,string output,Action<string>? progress=null,CancellationToken cancellationToken=default)
-        =>Task.FromResult(Failure("原生工程生成器尚未集成；不会启动 STM32CubeMX。"));
+    {
+        var r=Confirm(p,null,cancellationToken);
+        if(!r.Succeeded||r.Project?.ValidationSource!="Native")return Task.FromResult(Failure(r.Succeeded?"只读工程不可生成。":string.Join("\n",r.Errors)));
+        return Stm32NativeProjectGenerator.GenerateAsync(db,r.Project,output,progress,cancellationToken);
+    }
 }

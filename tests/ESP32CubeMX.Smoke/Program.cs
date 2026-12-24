@@ -10,8 +10,9 @@ void Check(bool value,string label){if(!value)throw new Exception("FAIL: "+label
 bool Errors(ProjectConfig p)=>ConfigValidator.Validate(p).Any(d=>d.Severity=="错误");
 var output=Path.GetFullPath(args.FirstOrDefault()??Path.Combine(Path.GetTempPath(),"ESP32CubeMX-tests-"+Guid.NewGuid().ToString("N")));
 Directory.CreateDirectory(output);
+if(args.Any(a=>a.Contains("-official",StringComparison.Ordinal)||a.StartsWith("--backend-queue",StringComparison.Ordinal)||a.StartsWith("--peripheral-disabled-reload",StringComparison.Ordinal)||a=="--system-group-remaining"))
+    throw new NotSupportedException("Historical live CubeMX/Java tests are retired. Use --native-transaction, static catalog and NativeClockChecks/NativeGenerationSmoke.");
 if(args.Contains("--native-transaction")) { Console.WriteLine($"{await Stm32NativeTransactionTests.Run()} native transaction checks passed."); return; }
-if(args.Contains("--backend-queue-hold")) { await Stm32BackendQueueTests.HoldAsync(output); return; }
 if(args.Contains("--system-group-remaining")) { Console.WriteLine($"{await Stm32SystemGroupTests.RunRemainingAsync(output)} independent system groups remaining checks passed.");return; }
 if(args.Contains("--system-group-only")) { Console.WriteLine($"{Stm32SystemGroupTests.Run()} system group logic checks passed."); return; }
 if(args.Contains("--system-group-catalog")||args.Contains("--system-group-official")) { Console.WriteLine($"{await Stm32SystemGroupTests.RunOfficialAsync(output,args.Contains("--system-group-official"))} official system group checks passed.");return; }
@@ -30,7 +31,6 @@ if(args.FirstOrDefault(a=>a.StartsWith("--clock-hsi-official=",StringComparison.
 if(args.FirstOrDefault(a=>a.StartsWith("--clock-change-official=",StringComparison.Ordinal)) is string clockFixture)
 { Console.WriteLine($"{await Stm32ClockChangeTests.RunOfficialAsync(output,clockFixture["--clock-change-official=".Length..])} official clock change checks passed."); return; }
 if(args.Contains("--stm32-clock-number-only")) { Console.WriteLine($"{Stm32ClockNumberTests.Run()} integer clock input checks passed."); return; }
-if(args.Contains("--backend-queue-only")) { int passed=await Stm32BackendQueueTests.RunAsync(output); Console.WriteLine($"{passed} backend queue checks passed."); return; }
 if(args.Contains("--stm32-context-only"))
 {
     int contextChecks=await Stm32ContextAndClockTests.RunAsync(Path.Combine(output,"contexts"),args.Contains("--stm32-official"));
@@ -267,7 +267,6 @@ checks += await SchematicSyncTests.RunAsync(output, fake55);
 checks += await SchematicV071Tests.RunAsync(fake55);
 checks += ClockTreeTests.Run(fake55, projectSdk);
 checks += await Stm32Tests.RunAsync(output,args.Contains("--stm32"));
-if(args.Contains("--stm32-official")) checks += await Stm32BackendQueueTests.RunAsync(Path.Combine(output,"backend-queue"));
 checks += await Stm32OfficialTests.RunAsync(output,args.Contains("--stm32-official"));
 checks += await Stm32ContextAndClockTests.RunAsync(Path.Combine(output,"contexts"),args.Contains("--stm32-official"));
 checks += await Stm32PinWorkflowTests.RunAsync(output,args.Contains("--stm32-official") || args.Contains("--stm32-pin-official"));

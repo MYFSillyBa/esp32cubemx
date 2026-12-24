@@ -276,7 +276,7 @@ internal sealed partial class Stm32OfficialWindow
         if (project is not null)
         {
             builder.AppendLine($"当前工程：{project.Name}，动作数 {project.Actions.Count}。");
-            var recent = project.Actions.TakeLast(20).Select(Stm32CubeMxEngine.RenderAction);
+            var recent = project.Actions.TakeLast(20).Select(Stm32ActionRules.RenderAction);
             builder.AppendLine("最近动作：" + string.Join(" | ", recent));
         }
         return new JsonObject { ["role"] = "system", ["content"] = builder.ToString() };
@@ -406,7 +406,7 @@ internal sealed partial class Stm32OfficialWindow
         }
 
         if(!AddActions(actions))return JsonSerializer.Serialize(new { error = "Native validation rejected the actions; workspace unchanged." });
-        AppendAi("系统", $"已应用 {actions.Count} 个动作：" + string.Join("；", actions.Select(Stm32CubeMxEngine.RenderAction)));
+        AppendAi("系统", $"已应用 {actions.Count} 个动作：" + string.Join("；", actions.Select(Stm32ActionRules.RenderAction)));
         return JsonSerializer.Serialize(new { applied = actions.Count });
     }
 

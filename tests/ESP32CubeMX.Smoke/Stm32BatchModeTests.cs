@@ -61,13 +61,13 @@ internal static class Stm32BatchModeTests
             "a batch may move an old auto pin when both its owners are selected");
         Check(Conflicts(after+"PA1.GPIO_Label=USER_ASSIGNED\n",after.Replace("PA1.Signal=FDCAN1_RX","PA1.Signal=FDCAN2_RX"),previousAuto).Any(e=>e.Contains("PA1")),
             "an explicit saved label on a formerly auto-routed pin prevents replacement");
-        Check(Stm32CubeMxEngine.CanBatchMode(new("FDCAN","FDCAN1","v",""))&&
-            !Stm32CubeMxEngine.CanBatchMode(new("SYS","SYS_S","v",""))&&
-            !Stm32CubeMxEngine.CanBatchMode(new("DEBUG","DEBUG","v",""))&&
-            !Stm32CubeMxEngine.CanBatchMode(new("RCC","RCC","v",""))&&
-            !Stm32CubeMxEngine.CanBatchMode(new("MDMA","MDMA","v",""))&&!Stm32CubeMxEngine.CanBatchMode(new("GTZC","GTZC","v",""))&&
-            !Stm32CubeMxEngine.CanBatchMode(new("MEMORYMAP","MEMORYMAP","v",""))&&!Stm32CubeMxEngine.CanBatchMode(new("ICACHE","ICACHE","v",""))&&!Stm32CubeMxEngine.CanBatchMode(new("FREERTOS","FREERTOS","v",""))&&
-            Stm32CubeMxEngine.CanBatchMode(new("DMA2D","DMA2D","v","")),
+        Check(Stm32ActionRules.CanBatchMode(new("FDCAN","FDCAN1","v",""))&&
+            !Stm32ActionRules.CanBatchMode(new("SYS","SYS_S","v",""))&&
+            !Stm32ActionRules.CanBatchMode(new("DEBUG","DEBUG","v",""))&&
+            !Stm32ActionRules.CanBatchMode(new("RCC","RCC","v",""))&&
+            !Stm32ActionRules.CanBatchMode(new("MDMA","MDMA","v",""))&&!Stm32ActionRules.CanBatchMode(new("GTZC","GTZC","v",""))&&
+            !Stm32ActionRules.CanBatchMode(new("MEMORYMAP","MEMORYMAP","v",""))&&!Stm32ActionRules.CanBatchMode(new("ICACHE","ICACHE","v",""))&&!Stm32ActionRules.CanBatchMode(new("FREERTOS","FREERTOS","v",""))&&
+            Stm32ActionRules.CanBatchMode(new("DMA2D","DMA2D","v","")),
             "ordinary batch predicate excludes actual system core and context variants");
         return checks;
     }
@@ -77,7 +77,7 @@ internal static class Stm32BatchModeTests
         int checks=0;
         void Check(bool ok,string message){if(!ok)throw new InvalidOperationException("FAIL: "+message);Console.WriteLine("PASS: "+message);++checks;}
         var db=Stm32OfficialDatabase.Open(Stm32OfficialDatabase.DiscoverInstallation()??throw new InvalidOperationException("CubeMX installation required."));
-        var entry=db.Entries.Single(e=>e.Id=="STM32H723VGTx");var device=db.LoadDevice(entry);var engine=new Stm32CubeMxEngine(db);
+        var entry=db.Entries.Single(e=>e.Id=="STM32H723VGTx");var device=db.LoadDevice(entry);var engine=new Stm32NativeEngine(db);
         var p=Stm32OfficialProjectStore.Create(entry);
         p.Actions.AddRange([new(Stm32OfficialActionKind.Pin,"PA0","GPIO_Input"),new(Stm32OfficialActionKind.GpioParameter,"PA0","GPIO_Label","KEEP")]);
         Stm32OfficialPinEditing.SetLocked(p,"PA0",true);

@@ -19,7 +19,7 @@ internal sealed partial class Stm32OfficialWindow
     private Func<Stm32OfficialProject,IReadOnlyList<Stm32PeripheralModeRequest>,Action<string>?,CancellationToken,Task<Stm32PeripheralModeChange>>? _batchModeChangeOverride=null;
 
     private static bool CanQueueMode(Stm32OfficialIp ip) =>
-        Stm32CubeMxEngine.CanBatchMode(ip)&&!IsSystemIp(ip)&&ResourceCategory(ip).Order!=5&&!Stm32OfficialPinEditing.Same(ip.Name,GpioIpName);
+        Stm32ActionRules.CanBatchMode(ip)&&!IsSystemIp(ip)&&ResourceCategory(ip).Order!=5&&!Stm32OfficialPinEditing.Same(ip.Name,GpioIpName);
     private bool Queueing(Stm32OfficialIp ip)=>_batchModeEnabled&&CanQueueMode(ip);
     private string? PendingMode(string instance)=>_pendingModes.TryGetValue(instance,out var item)?item.Mode:null;
     private bool HasPendingModes=>_pendingModes.Count>0;

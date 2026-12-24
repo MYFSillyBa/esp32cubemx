@@ -12,7 +12,7 @@ public static class Stm32GpioReadback
             if (a.Kind == Stm32OfficialActionKind.ClearPinout) { requested.Clear(); continue; }
             var pin = a.Target.Trim();
             // Noncanonical pad names already use the stricter, full-name alias verification path.
-            if (!Stm32CubeMxEngine.CanAddressPinToken(pin)) continue;
+            if (!Stm32ActionRules.CanAddressPinToken(pin)) continue;
             if (a.Kind == Stm32OfficialActionKind.Pin && string.IsNullOrWhiteSpace(a.Name))
             { requested.Remove(pin); continue; }
             if (a.Kind != Stm32OfficialActionKind.GpioParameter || a.Name == "GPIO_Label") continue;

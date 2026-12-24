@@ -57,7 +57,7 @@ internal static class Stm32ClockChangeTests
     public static async Task<int> RunOfficialAsync(string output,string fixture)
     {
         var root=Stm32OfficialDatabase.DiscoverInstallation()??throw new InvalidOperationException("Official STM32CubeMX installation required.");
-        var db=Stm32OfficialDatabase.Open(root);var engine=new Stm32CubeMxEngine(db);
+        var db=Stm32OfficialDatabase.Open(root);var engine=new Stm32NativeEngine(db);
         var original=Stm32OfficialProjectStore.ImportIoc(fixture,db);
         var initialized=await engine.ValidateAsync(original);
         if(!initialized.Succeeded)throw new InvalidOperationException(string.Join("; ",initialized.Errors));
@@ -103,7 +103,7 @@ internal static class Stm32ClockChangeTests
     public static async Task<int> RunHsiAsync(string output,string fixture)
     {
         var db=Stm32OfficialDatabase.Open(Stm32OfficialDatabase.DiscoverInstallation()!);
-        var engine=new Stm32CubeMxEngine(db);
+        var engine=new Stm32NativeEngine(db);
         var p=Stm32OfficialProjectStore.ImportIoc(fixture,db);
         var baseline=await engine.ValidateAsync(p);
         if(!baseline.Succeeded)throw new Exception(string.Join("; ",baseline.Errors));

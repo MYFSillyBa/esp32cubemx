@@ -10,7 +10,7 @@ public static class Stm32OfficialSystemModes
     private static readonly Regex DevicePeripheral = new(@"^(?:TIM|LPTIM|HRTIM|USART|UART|LPUART|SPI|I2C|I3C|ADC|DAC|CAN|FDCAN|USB_OTG_FS|USB_OTG_HS|USB|CRS)[0-9]*$",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
     public static IReadOnlyList<Stm32OfficialModeGroup> Groups(Stm32OfficialDevice device, Stm32OfficialIpProfile profile) =>
         (profile.ModeGroups??[]).Select(group=>group with { Options=group.Options.Where(option=>
-            Stm32CubeMxEngine.CanAddressModeName(option.Name)&&
+            Stm32ActionRules.CanAddressModeName(option.Name)&&
             !(option.RemoveConditions.Count>0&&option.RemoveConditions.All(condition=>Removed(device,condition)==true))&&
             !(group.Name.Equals("TimeBase",StringComparison.OrdinalIgnoreCase)&&
               Regex.IsMatch(option.Name,@"^TIM\d+$",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant)&&

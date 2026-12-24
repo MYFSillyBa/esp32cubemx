@@ -11,7 +11,7 @@ public static partial class Stm32NativeClock
     static string F(decimal n)=>n.ToString("0.####################",CultureInfo.InvariantCulture);
     sealed record FlagRef(string Field,string Value);
     sealed record Schema(IReadOnlyDictionary<string,List<FlagRef>> Flags,IReadOnlyDictionary<string,string> Signals,HashSet<string> DisabledChoices);
-    static readonly ConcurrentDictionary<(string,long,string,long),Lazy<Schema>> Schemas=new();
+    static readonly BoundedCache<(string,long,string,long),Lazy<Schema>> Schemas=new(64);
     static Schema ReadSchema(string profile,string graph)
     {
         var k=(profile,File.GetLastWriteTimeUtc(profile).Ticks,graph,File.GetLastWriteTimeUtc(graph).Ticks);

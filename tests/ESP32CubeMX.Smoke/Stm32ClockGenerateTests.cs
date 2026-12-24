@@ -24,7 +24,7 @@ internal static class Stm32ClockGenerateTests
         var project=Stm32OfficialProjectStore.Clone(original);
         project.FirmwarePath=fw; // Official UI/CLI firmware folder parameter; no edits to original fixture or installation.
         var db=Stm32OfficialDatabase.Open(Stm32OfficialDatabase.DiscoverInstallation()??throw new InvalidOperationException("CubeMX not installed"));
-        var engine=new Stm32CubeMxEngine(db);
+        var engine=new Stm32NativeEngine(db);
         using var cts=new CancellationTokenSource(TimeSpan.FromMinutes(3));
         string last=""; bool download=false;
         void Progress(string line){

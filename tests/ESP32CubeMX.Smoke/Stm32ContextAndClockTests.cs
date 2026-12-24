@@ -33,7 +33,7 @@ internal static class Stm32ContextAndClockTests
         string? install = Stm32OfficialDatabase.DiscoverInstallation();
         if (install is null) { Console.WriteLine("SKIP: STM32CubeMX not installed; cannot audit local project contexts."); return passed; }
         var db = Stm32OfficialDatabase.Open(install);
-        var engine = new Stm32CubeMxEngine(db);
+        var engine = new Stm32NativeEngine(db);
         Stm32DeviceEntry Find(string reference) => db.Entries.First(x => x.ReferenceName == reference);
         var u = Find("STM32U535CBTx");
         var f = Find("STM32F407VGTx");
@@ -46,10 +46,10 @@ internal static class Stm32ContextAndClockTests
               && Stm32OfficialTrustZone.AvailableContexts(nDevice).ToHashSet().SetEquals(["FullSecure","SecureNSecure"]), "N6 exposes its two actual secure project layouts");
         var unset = Stm32OfficialProjectStore.Create(u);
         var blocked = await engine.ValidateAsync(unset);
-        Check(!blocked.Succeeded && blocked.Log.Length == 0 && blocked.Errors.Any(m => m.Contains("未启动")), "missing context stops before Java starts");
+        Check(!blocked.Succeeded && blocked.Errors.Count>0, "missing context is rejected by the independent context validator");
         var invalid = Stm32OfficialProjectStore.Create(n); invalid.TrustZoneMode = Stm32TrustZoneProjectMode.WithoutTrustZone;
         var invalidResult = await engine.ValidateAsync(invalid);
-        Check(!invalidResult.Succeeded && invalidResult.Log.Length == 0, "N6 never treats a disable flag as a valid layout");
+        Check(!invalidResult.Succeeded && invalidResult.Errors.Count>0, "N6 never treats a disable flag as a valid layout");
         string Minimal(string reference, string? context) => "File.Version=6\nMcu.UserName=" + reference + "\n" + (context is null ? "" : "Mcu.ContextProject="+context+"\n");
         foreach (string? context in new[] { null, "unknown", Stm32OfficialTrustZone.EnabledContext })
         {
@@ -57,7 +57,7 @@ internal static class Stm32ContextAndClockTests
             imported.InitialIoc = Minimal(u.ReferenceName, context);
             imported.TrustZoneMode = Stm32TrustZoneProjectMode.WithoutTrustZone;
             var bad = await engine.ValidateAsync(imported);
-            Check(!bad.Succeeded && bad.Log.Length == 0, "unknown/missing/contradictory imported context is preserved without launching CubeMX: " + (context ?? "missing"));
+            Check(!bad.Succeeded && bad.Errors.Count>0, "unknown/missing/contradictory imported context is preserved without changing the original context: " + (context ?? "missing"));
         }
         var legacy = Stm32OfficialProjectStore.Clone(unset);
         legacy.VerifiedIoc = Minimal(u.ReferenceName, Stm32OfficialTrustZone.EnabledContext);

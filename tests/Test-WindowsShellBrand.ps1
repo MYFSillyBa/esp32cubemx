@@ -2,6 +2,10 @@ param([Parameter(Mandatory=$true)][string]$Exe, [switch]$WindowProbe)
 $ErrorActionPreference = 'Stop'
 $Exe=(Resolve-Path -LiteralPath $Exe).Path
 if([IO.Path]::GetFileName($Exe) -ne 'ESP32CubeMX.exe'){throw 'Expected the application EXE'}
+$preview=(Get-Item $Exe).VersionInfo.ProductName -eq 'SECubemx Native Preview'
+$product=if($preview){'SECubemx Native Preview'}else{'SECubemx'}
+$legacyName=if($preview){'SECubemx Native Preview Legacy'}else{'ESP32CubeMX'}
+$appId=if($preview){'MYFSillyBa.SECubemx.NativePreview'}else{'MYFSillyBa.SECubemx'}
 $root=Join-Path ([IO.Path]::GetTempPath()) ('SECubemx-shell-'+[guid]::NewGuid().ToString('N'))
 $desktop=Join-Path $root 'Desktop Directory'; $programs=Join-Path $root 'Start Menu'
 $null=New-Item -ItemType Directory -Path $desktop,$programs
@@ -26,10 +30,10 @@ function CheckLink($path){
     Assert (Test-Path -LiteralPath $icon -PathType Leaf) 'icon path resolves'
     Assert ((Get-FileHash -LiteralPath $icon).Hash -eq (Get-FileHash -LiteralPath (Join-Path (Split-Path $Exe) 'SECubemx-shell.ico')).Hash) 'actual icon bytes equal SE source'
     $f=$shell.NameSpace((Split-Path $path));$item=$f.ParseName((Split-Path -Leaf $path))
-    Assert ($item.ExtendedProperty('System.AppUserModel.ID') -ceq 'MYFSillyBa.SECubemx') 'persisted shortcut AppUserModelID'
+    Assert ($item.ExtendedProperty('System.AppUserModel.ID') -ceq $appId) 'persisted shortcut AppUserModelID'
 }
-$legacy=Join-Path $desktop 'ESP32CubeMX.lnk';$modern=Join-Path $desktop 'SECubemx.lnk'
-$om=Join-Path $programs 'ESP32CubeMX\ESP32CubeMX.lnk';$mm=Join-Path $programs 'SECubemx\SECubemx.lnk'
+$legacy=Join-Path $desktop ($legacyName+'.lnk');$modern=Join-Path $desktop ($product+'.lnk')
+$om=Join-Path (Join-Path $programs $legacyName) ($legacyName+'.lnk');$mm=Join-Path (Join-Path $programs $product) ($product+'.lnk')
 Link $legacy $Exe; Link $om $Exe; Run 'install-desktop'; CheckLink $modern; CheckLink $mm
 Assert (!(Test-Path $legacy) -and !(Test-Path $om)) 'owned legacy names migrated'
 $l=$w.CreateShortcut($modern);$l.HotKey='CTRL+ALT+S';$l.Save();Run 'install-desktop'; CheckLink $modern
@@ -45,7 +49,9 @@ Assert (!(Test-Path $mm)) 'uninstall removed only owned menu link'
 $desktop=Join-Path $root 'Fresh empty no desktop';$null=New-Item -ItemType Directory -Path $desktop
 Run 'install-no-desktop'; CheckLink $mm
 Assert (@(Get-ChildItem -LiteralPath $desktop -File).Count -eq 0) 'fresh opt-out creates no desktop shortcut'
-Run 'install-desktop';$modern=Join-Path $desktop 'SECubemx.lnk';CheckLink $modern
+if($preview){$stable=Join-Path $desktop 'SECubemx.lnk';Link $stable $foreign;$stableHash=(Get-FileHash $stable).Hash}
+Run 'install-desktop';$modern=Join-Path $desktop ($product+'.lnk');CheckLink $modern
+if($preview){Assert ((Get-FileHash $stable).Hash -eq $stableHash) "stable identity link unchanged by preview"}
 if($WindowProbe){
     Add-Type -TypeDefinition @"
 using System;
@@ -86,11 +92,11 @@ Marshal.ThrowExceptionForHR(SHGetPropertyStoreForWindow(hwnd,ref g,out s));try{v
     $p=Start-Process -FilePath $modern -WindowStyle Hidden -PassThru
     if(!$p){throw 'ShellExecute did not supply the launched process'}
     try{
-        for($i=0;$i -lt 100;$i++){Start-Sleep -Milliseconds 125;$p.Refresh();if($p.HasExited){throw 'Test process exited prematurely'};if($p.MainWindowTitle -ceq 'SECubemx' -and $p.MainWindowHandle -ne [IntPtr]::Zero){break}}
-        Assert ($p.Path -ieq $Exe -and $p.MainWindowTitle -ceq 'SECubemx') 'real shortcut launches correct isolated main window'
-        Assert ([SEProbe]::Property($p.MainWindowHandle,5) -ceq 'MYFSillyBa.SECubemx') 'native HWND and shortcut identity match'
+        for($i=0;$i -lt 100;$i++){Start-Sleep -Milliseconds 125;$p.Refresh();if($p.HasExited){throw 'Test process exited prematurely'};if($p.MainWindowTitle -ceq $product -and $p.MainWindowHandle -ne [IntPtr]::Zero){break}}
+        Assert ($p.Path -ieq $Exe -and $p.MainWindowTitle -ceq $product) 'real shortcut launches correct isolated main window'
+        Assert ([SEProbe]::Property($p.MainWindowHandle,5) -ceq $appId) 'native HWND and shortcut identity match'
         Assert (([SEProbe]::Property($p.MainWindowHandle,3)) -match '\.ico,0$') 'native HWND relaunch icon path defined'
-        Assert ([SEProbe]::Property($p.MainWindowHandle,4) -ceq 'SECubemx') 'native taskbar relaunch title'
+        Assert ([SEProbe]::Property($p.MainWindowHandle,4) -ceq $product) 'native taskbar relaunch title'
         Assert ([SEProbe]::Property($p.MainWindowHandle,2) -ceq ('"{0}"' -f $Exe)) 'native taskbar relaunch command'
         foreach($size in 0,1){$v=[IntPtr]::Zero;$ok=[SEProbe]::SendMessageTimeoutW($p.MainWindowHandle,0x7f,[IntPtr]$size,[IntPtr]::Zero,2,1000,[ref]$v);Assert ($ok -ne [IntPtr]::Zero -and $v -ne [IntPtr]::Zero) "WM_GETICON size=$size nonempty"; CheckMark $v "native HWND size=$size"}
     }finally{ if(!$p.HasExited -and $p.Path -ieq $Exe){$null=$p.CloseMainWindow();$null=$p.WaitForExit(5000)} }

@@ -11,15 +11,15 @@ internal static class Stm32PeripheralModeTests
         int checks=0;
         void Check(bool ok,string message)
         { if(!ok)throw new InvalidOperationException("FAIL: "+message);Console.WriteLine("PASS: "+message);++checks; }
-        Check(Stm32CubeMxEngine.RenderAction(new(Stm32OfficialActionKind.Mode,"TIM2","PWM Generation1 CH1"))==
+        Check(Stm32ActionRules.RenderAction(new(Stm32OfficialActionKind.Mode,"TIM2","PWM Generation1 CH1"))==
             "set mode TIM2 \"PWM Generation1 CH1\"" &&
-            Stm32CubeMxEngine.RenderAction(new(Stm32OfficialActionKind.ModeReset,"USART1","Asynchronous"))=="reset mode USART1 Asynchronous" &&
-            !Stm32CubeMxEngine.CanAddressModeName("Asynchronous\nexit")&&!Stm32CubeMxEngine.CanAddressModeName("A\"B"),
+            Stm32ActionRules.RenderAction(new(Stm32OfficialActionKind.ModeReset,"USART1","Asynchronous"))=="reset mode USART1 Asynchronous" &&
+            !Stm32ActionRules.CanAddressModeName("Asynchronous\nexit")&&!Stm32ActionRules.CanAddressModeName("A\"B"),
             "official mode/target syntax quotes spaces safely and rejects control characters/quotes");
         bool Parse(string[] lines,string instance,out IReadOnlyList<string> modes)
         {
             var args=new object?[]{lines,instance,new[]{"Asynchronous","Internal","PWM Generation1 CH1"},null};
-            bool ok=(bool)typeof(Stm32CubeMxEngine).GetMethod("TryActiveModeResponse",StaticInternal)!.Invoke(null,args)!;
+            bool ok=(bool)typeof(Stm32ActionRules).GetMethod("TryActiveModeResponse",StaticInternal)!.Invoke(null,args)!;
             modes=(IReadOnlyList<string>)args[3]!;return ok;
         }
         Check(Parse(["get mode active USART1","Mode: active | USART1 | Asynchronous | Mode:Asynchronous","OK"],"USART1",out var active)
@@ -70,7 +70,7 @@ internal static class Stm32PeripheralModeTests
             "a retained shared-group name cannot hide overwriting its previously chosen concrete signal");
         if(!official)return checks;
         var root=Stm32OfficialDatabase.DiscoverInstallation()??throw new InvalidOperationException("STM32CubeMX is required.");
-        var db=Stm32OfficialDatabase.Open(root);var engine=new Stm32CubeMxEngine(db);
+        var db=Stm32OfficialDatabase.Open(root);var engine=new Stm32NativeEngine(db);
         var sample=Stm32OfficialProjectStore.Create(db.Entries.Single(e=>e.Id=="STM32F407VGTx"));
         sample.Actions.AddRange([new(Stm32OfficialActionKind.Pin,"PA9","GPIO_Output"),new(Stm32OfficialActionKind.GpioParameter,"PA9","GPIO_Label","KEEP"),
             new(Stm32OfficialActionKind.Pin,"PA10","GPIO_Input")]);Stm32OfficialPinEditing.SetLocked(sample,"PA9",true);
@@ -116,7 +116,7 @@ internal static class Stm32PeripheralModeTests
     public static async Task<int> RunPwmAsync(string output)
     {
         var db=Stm32OfficialDatabase.Open(Stm32OfficialDatabase.DiscoverInstallation()??throw new InvalidOperationException("STM32CubeMX installation required."));
-        var engine=new Stm32CubeMxEngine(db);
+        var engine=new Stm32NativeEngine(db);
         int checks=0;
         void Check(bool ok,string message)
         {if(!ok)throw new InvalidOperationException("FAIL: "+message);Console.WriteLine("PASS: "+message);++checks;}
@@ -153,7 +153,7 @@ internal static class Stm32PeripheralModeTests
     public static async Task<int> CheckDisabledReloadAsync(string output,string saved)
     {
         var db=Stm32OfficialDatabase.Open(Stm32OfficialDatabase.DiscoverInstallation()??throw new InvalidOperationException("STM32CubeMX installation required."));
-        var engine=new Stm32CubeMxEngine(db);
+        var engine=new Stm32NativeEngine(db);
         var p=Stm32OfficialProjectStore.Load(saved);
         if(p.Actions.Count!=0)throw new InvalidOperationException("Saved fixture must be an accepted mode transaction.");
         var disabled=await engine.QueryAsync(p,"activeModes","USART1");

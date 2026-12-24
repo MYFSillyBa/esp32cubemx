@@ -434,7 +434,9 @@ public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
         if(existing.Any(p=>allowedOld.Contains(w.ModeOf(p.Key))&&(mode is null||!Eq.Equals(w.ModeOf(p.Key),mode))))
         {
             bool dma=w.V.Any(k=>k.Key.StartsWith("Dma.",StringComparison.OrdinalIgnoreCase)&&(k.Key.Contains(instance+"_",StringComparison.OrdinalIgnoreCase)||k.Value.StartsWith(instance+"_",StringComparison.OrdinalIgnoreCase)));
-            bool irq=w.V.Any(k=>k.Key.StartsWith("NVIC."+instance,StringComparison.OrdinalIgnoreCase)&&k.Value.StartsWith("true:",StringComparison.OrdinalIgnoreCase));
+            // A SYS debug-mode selection does not own the independent SysTick IRQ.
+            // Only ordinary peripheral instance IRQs are a dependency of disabling that instance.
+            bool irq=ip.Name is not ("SYS" or "RCC" or "DEBUG")&&w.V.Any(k=>k.Key.StartsWith("NVIC."+instance+"_",StringComparison.OrdinalIgnoreCase)&&k.Value.StartsWith("true:",StringComparison.OrdinalIgnoreCase));
             if(dma||irq)throw Reject("请先关闭该外设已经启用的 DMA/NVIC 请求，以免留下孤立配置。");
         }
         foreach(var prior in existing.Where(p=>allowedOld.Contains(w.ModeOf(p.Key))).ToArray())

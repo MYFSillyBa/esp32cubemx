@@ -60,6 +60,11 @@ internal static class Stm32NativeTransactionTests
         legacy.VerifiedIoc=imported.Project!.VerifiedIoc;legacy.Actions.Add(new(Stm32OfficialActionKind.Mode,"UNKNOWN","prior external action"));legacy.VerifiedFingerprint=Stm32OfficialProjectStore.Fingerprint(legacy);
         var migrated=engine.Confirm(legacy);Check(migrated.Succeeded&&migrated.Project!.Actions.Count==0&&Stm32OfficialPinEditing.Assignments(migrated.Project).GetValueOrDefault("PA9")=="GPIO_Output","historical current snapshot preserved without replaying prior actions");
         var unknown=await engine.ChangePeripheralModeAsync(imported.Project!,"NVIC",null);Check(!unknown.Succeeded,"unknown pinless system disable rejected");
+        var dbg=New("STM32F103C8Tx");
+        var debug=await engine.ChangePeripheralGroupAsync(dbg,"SYS","Debug","Serial_Wire");
+        Check(debug.Succeeded,"F103 SYS Debug SWD enabled without removing independent SysTick IRQ:"+string.Join(";",debug.Errors));
+        PinIs(debug.Project!,"PA13","SYS_JTMS-SWDIO");PinIs(debug.Project!,"PA14","SYS_JTCK-SWCLK");
+        Check(Stm32OfficialPinEditing.Assignments(debug.Project!).ContainsKey("VP_SYS_VS_Systick"),"SysTick timebase survives F103 debug edit");
         var h=New("STM32H723VGTx");h=Pin(h,"PA0","GPIO_Input","KEEP");Stm32OfficialPinEditing.SetLocked(h,"PA0",true);
         var sw=Stopwatch.StartNew();var batch=await engine.ChangePeripheralModesAsync(h,[new("FDCAN1","FDCAN_Activate"),new("FDCAN2","FDCAN_Activate")]);Check(batch.Succeeded,"H723 two FDCAN "+sw.Elapsed.TotalMilliseconds.ToString("F2")+"ms "+string.Join(";",batch.Errors));
         PinIs(batch.Project!,"PA11","FDCAN1_RX");PinIs(batch.Project!,"PA12","FDCAN1_TX");PinIs(batch.Project!,"PB12","FDCAN2_RX");PinIs(batch.Project!,"PB13","FDCAN2_TX");

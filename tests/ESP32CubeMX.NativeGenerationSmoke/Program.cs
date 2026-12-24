@@ -95,11 +95,11 @@ Stm32OfficialProjectStore.AdoptUnqueriedSnapshot(bad,badIoc,Stm32OfficialProject
 rr=await Stm32NativeProjectGenerator.GenerateAsync(db,bad,Path.Combine(output,bad.Name));
 Check(!rr.Succeeded&&!Directory.Exists(Path.Combine(output,bad.Name)),"unsupported active peripheral refused");
 
-// Exercise every registered device/linker profile, including the F1 PLL with HSE.
+// Exercise F1/F4/H7 linker profiles. Modern G0/G4/L4 have a separate real engine+SDK smoke.
 string f1Pll="RCC.SYSCLKSource=RCC_SYSCLKSOURCE_PLLCLK\nRCC.PLLSource=RCC_PLLSOURCE_HSE\nRCC.HSEState=RCC_HSE_ON\nRCC.HSE_VALUE=8000000\nRCC.PLLMUL=RCC_PLL_MUL9\nRCC.HSEPredivValue=RCC_HSE_PREDIV_DIV1\nRCC.AHBCLKDivider=RCC_SYSCLK_DIV1\nRCC.APB1CLKDivider=RCC_HCLK_DIV2\nRCC.APB2CLKDivider=RCC_HCLK_DIV1\nRCC.SYSCLKFreq_VALUE=72000000\nRCC.AHBFreq_Value=72000000\nRCC.APB1Freq_Value=36000000\nRCC.APB2Freq_Value=72000000\nRCC.FLatency=FLASH_LATENCY_2";
 string h7Default="RCC.SYSCLKSource=RCC_SYSCLKSOURCE_HSI\nRCC.HSIDiv=RCC_HSI_DIV1\nRCC.HSIState=RCC_HSI_DIV1\nRCC.SYSCLKFreq_VALUE=64000000\nRCC.HCLKFreq_Value=64000000\nRCC.APB1Freq_Value=64000000\nRCC.APB2Freq_Value=64000000";
 var already=new HashSet<string>(["STM32F103C8Tx","STM32F407VGTx","STM32H723VGTx","STM32H743ZITx"]);
-foreach(string target in Stm32NativeProjectGenerator.SupportedReferenceNames.Where(t=>!already.Contains(t)))
+foreach(string target in Stm32NativeProjectGenerator.SupportedReferenceNames.Where(t=>!already.Contains(t) && (t.StartsWith("STM32F1")||t.StartsWith("STM32F4")||t.StartsWith("STM32H7"))))
 {
     var variant=Project(target,target+"Native",target.StartsWith("STM32F1")?f1Pll:target.StartsWith("STM32F4")?f4Clock:h7Default,copy:"copy as reference");
     await Emit(variant);

@@ -15,6 +15,13 @@ public static partial class Stm32NativeProjectGenerator
     {
         if(project.Toolchain!="CMake")
             throw Bad($"Modern {spec.Family} native generation is currently validated for CMake/GCC only.");
+        if(project.Actions.Any(a=>a.Kind is Stm32OfficialActionKind.DmaAdd or Stm32OfficialActionKind.DmaDelete
+            or Stm32OfficialActionKind.DmaFlow or Stm32OfficialActionKind.DmaParameter
+            or Stm32OfficialActionKind.NvicEnable or Stm32OfficialActionKind.NvicDisable
+            or Stm32OfficialActionKind.NvicPriorityGroup or Stm32OfficialActionKind.NvicPriority
+            or Stm32OfficialActionKind.NvicSubpriority or Stm32OfficialActionKind.NvicHandler
+            or Stm32OfficialActionKind.NvicFreeRtos))
+            throw Bad($"Modern {spec.Family} native generation cannot emit customized DMA or NVIC actions.");
         var permitted=new HashSet<string>(["RCC","PWR","SYS","DEBUG","GPIO","NVIC","USART1"],Eq);
         foreach(var mode in project.ConfirmedPeripheralModes??new(Eq))
             if((mode.Value?.Length??0)>0&&(!permitted.Contains(mode.Key)||

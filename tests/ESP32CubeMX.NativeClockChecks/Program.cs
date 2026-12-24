@@ -2,6 +2,7 @@ using ESP32CubeMX.Core;
 using System.Diagnostics;
 using System.Globalization;
 var db=Stm32OfficialDatabase.Open(Stm32OfficialDatabase.DiscoverInstallation()??throw new Exception("Missing static device XML"));
+if(args.Length==2&&args[0]=="--coverage")return ClockCoverage.Run(db,args[1]);
 int checks=0;void Check(bool ok,string label){if(!ok)throw new InvalidDataException(label);checks++;}
 static string? Raw(string i,string f)=>Stm32ClockReadback.Raw(Stm32ClockReadback.Fields(i),f);
 Stm32OfficialDevice Device(string r)=>db.LoadDevice(db.Entries.First(e=>e.ReferenceName==r));
@@ -19,6 +20,12 @@ foreach(var (part,targets,active) in new (string,decimal[],string)[]{("STM32H723
     }
     try{Stm32NativeClock.ApplyTarget(db,d,ioc,n.Id,active,999999999999);throw new Exception("impossible target accepted");}catch(InvalidDataException){checks++;}
     Check(Raw(ioc,active)==first.ToString(CultureInfo.InvariantCulture),"impossible target leaves immutable input");
+}
+foreach(var (name,hsi) in new[]{("STM32H723VGTx","64000000"),("STM32H743VITx","64000000"),("STM32G474RETx","16000000"),("STM32F407VGTx","16000000"),("STM32F103C8Tx","8000000")}){
+    var f=Stm32NativeClock.ApplyDefaults(db,Device(name),$"Mcu.UserName={name}\\n");
+    var values=Stm32ClockReadback.Fields(f);
+    Check(values.GetValueOrDefault("RCC.HSI_VALUE.Ext")==hsi,"fresh displayed HSI must match the model: "+name);
+    Check(values.ContainsKey("RCC.HSE_VALUE.Ext")&&values.ContainsKey("RCC.SYSCLKSource.Ext"),"fresh physical source and mux selectors present: "+name);
 }
 var lists=args.Where(a=>!a.StartsWith("--")).SelectMany(a=>Directory.Exists(a)?Directory.GetFiles(a,"*.ioc"):new[]{a}).ToArray();
 int read=0,agree=0,unknown=0,diff=0;foreach(var path in lists){

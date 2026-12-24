@@ -10,7 +10,7 @@ public static partial class Stm32NativeClock
     static decimal? Num(string? s)=>decimal.TryParse(s,NumberStyles.Float,CultureInfo.InvariantCulture,out var n)?n:null;
     static string F(decimal n)=>n.ToString("0.####################",CultureInfo.InvariantCulture);
     sealed record FlagRef(string Field,string Value);
-    sealed record Schema(IReadOnlyDictionary<string,List<FlagRef>> Flags,IReadOnlyDictionary<string,string> Signals);
+    sealed record Schema(IReadOnlyDictionary<string,List<FlagRef>> Flags,IReadOnlyDictionary<string,string> Signals,HashSet<string> DisabledChoices);
     static readonly ConcurrentDictionary<(string,long,string,long),Lazy<Schema>> Schemas=new();
     static Schema ReadSchema(string profile,string graph)
     {
@@ -32,7 +32,11 @@ public static partial class Stm32NativeClock
                 var id=(string?)s.Attribute("id");var field=(string?)s.Attribute("refParameter");
                 if(!string.IsNullOrEmpty(id)&&!string.IsNullOrEmpty(field))signals[id]=field;
             }
-            return new Schema(flags,signals);
+            var disabled=new HashSet<string>(CI);
+            foreach(var rp in p.Descendants().Where(x=>x.Name.LocalName=="RefParameter"))
+                foreach(var pv in rp.Elements().Where(x=>x.Name.LocalName=="PossibleValue"&&CI.Equals((string?)x.Attribute("Action"),"Disable")))
+                    disabled.Add((string?)rp.Attribute("Name")+"|"+(string?)rp.Attribute("DefaultValue")+"|"+(string?)pv.Attribute("Value")+"|"+((string?)pv.Attribute("Condition")??pv.Elements().FirstOrDefault(x=>x.Name.LocalName=="Condition")?.Attribute("Expression")?.Value??""));
+            return new Schema(flags,signals,disabled);
         })).Value;
     }
 

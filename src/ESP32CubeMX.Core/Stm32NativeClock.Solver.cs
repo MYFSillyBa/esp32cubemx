@@ -9,10 +9,17 @@ public static partial class Stm32NativeClock
         if(n!=null&&(Stm32ClockReadback.HasUnverifiedCompositeWrite(n,m.Key(n))||Stm32ClockReadback.IsTargetLocked(m.Graph,n,m.Original,m.Parameters,true,out _)))
             throw new InvalidDataException("时钟资源有锁、复合字段或未确认的安全上下文，不能自动调整。");
     }
+    static bool ChoiceEnabled(Model m,Stm32OfficialParameter p,Stm32OfficialChoice c)
+    {
+        bool disabled=m.Schema.DisabledChoices.Contains(p.Name+"|"+p.DefaultValue+"|"+c.Value+"|"+c.Condition);
+        if(string.IsNullOrWhiteSpace(c.Condition))return !disabled;
+        var met=Expression(c.Condition,m.Value,m.Flag);
+        return disabled?met==false:met==true; // unknown enable/disable conditions are never proposed as edits.
+    }
     static decimal[] Factors(Model m,string k)
     {
         var p=m.Rule(k);if(p==null)return [];
-        if(p.Choices.Count>0)return p.Choices.Select(c=>Num(c.Label)).Where(n=>n>0).Select(n=>n!.Value).Distinct().Order().ToArray();
+        if(p.Choices.Count>0)return p.Choices.Where(c=>ChoiceEnabled(m,p,c)).Select(c=>Num(c.Label)).Where(n=>n>0).Select(n=>n!.Value).Distinct().Order().ToArray();
         var lo=Num(p.Minimum);var hi=Num(p.Maximum);
         if(lo==null||hi==null||lo<0||hi-lo>1024||lo!=decimal.Truncate(lo.Value)||hi!=decimal.Truncate(hi.Value))return [];
         return Enumerable.Range((int)lo,(int)(hi-lo+1)).Select(x=>(decimal)x).Where(v=>v>0).ToArray();
@@ -20,7 +27,7 @@ public static partial class Stm32NativeClock
     static string? Encode(Model m,string k,decimal value)
     {
         var p=m.Rule(k);if(p==null)return null;
-        if(p.Choices.Count>0)return p.Choices.FirstOrDefault(c=>Num(c.Label)==value)?.Value;
+        if(p.Choices.Count>0)return p.Choices.FirstOrDefault(c=>Num(c.Label)==value&&ChoiceEnabled(m,p,c))?.Value;
         if(p.Type.Contains("int",StringComparison.OrdinalIgnoreCase)&&value!=decimal.Truncate(value))return null;
         if(Num(p.Minimum) is {} lo&&value<lo||Num(p.Maximum) is {} hi&&value>hi)return null;
         return F(value);
@@ -49,7 +56,7 @@ public static partial class Stm32NativeClock
             if(!active.Add(n.Id))return;
             if(n.Kind.Equals("output",StringComparison.OrdinalIgnoreCase)||n.Kind.Equals("activeOutput",StringComparison.OrdinalIgnoreCase))foreach(var key in m.Keys(n))activeFields.Add(key);
             foreach(var i in m.Inputs(n)){
-                if(CI.Equals(n.Kind,"multiplexor")&&!CI.Equals(i.RefValue,m.Value(m.Key(n))))continue;
+                if((CI.Equals(n.Kind,"multiplexor")||CI.Equals(n.Kind,"xbar"))&&!CI.Equals(i.RefValue,m.Value(m.Key(n))))continue;
                 if(m.Schema.Signals.TryGetValue(i.Signal,out var signalField))activeFields.Add(signalField);
                 Visit(m.Nodes[i.From]);}}
         foreach(var n in m.Nodes.Values.Where(n=>CI.Equals(n.Kind,"activeOutput")||CI.Equals(n.Kind,"output"))){
@@ -59,6 +66,27 @@ public static partial class Stm32NativeClock
             // arithmetic frequency. Only consumers select whether that path is constrained.
             if(flags.Length==0&&!CI.Equals(n.Kind,"activeOutput")&&n.Outputs.Count>0)continue;
             Visit(n);}
+        // Trace the actually selected path for the system/bus and explicitly active
+        // consumers, not every idle readout in the drawing. Reject an imported graph
+        // that selected an external source which is still disabled.
+        if(m.Edits.Count!=0){
+            var checkedIds=new HashSet<string>(CI);
+            string? VerifySource(Stm32OfficialClockNode n){
+                if(!checkedIds.Add(n.Id))return null;
+                var k=m.Key(n);
+                if(!EnabledSource(m,k))return k+"：所需外部振荡源未启用，原配置未改。";
+                foreach(var i in m.Inputs(n)){
+                    if((CI.Equals(n.Kind,"multiplexor")||CI.Equals(n.Kind,"xbar"))&&!CI.Equals(i.RefValue,m.Value(k)))continue;
+                    if(VerifySource(m.Nodes[i.From]) is {} error)return error;
+                }return null;
+            }
+            foreach(var n in m.Nodes.Values.Where(n=>CI.Equals(n.Kind,"output")||CI.Equals(n.Kind,"activeOutput"))){
+                var key=m.Key(n);bool main=CI.Equals(key,"SYSCLKFreq_VALUE")||CI.Equals(key,"HCLKFreq_Value");
+                if(!main&&!n.Enable.Split(',',StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries).Any(f=>m.Flag(f)==true))continue;
+                if(m.Eval(n.Id)==null)return key+"：启用的时钟路径不能独立求值，原配置未改。";
+                if(VerifySource(n) is {} failure)return failure;
+            }
+        }
         foreach(var (k,v) in m.Computed)
         {
             if(!activeFields.Contains(k))continue;
@@ -98,6 +126,9 @@ public static partial class Stm32NativeClock
         Guard(m,ioc,output);m.Recompute();
         if(m.Rule(field) is {} profile&&(Num(profile.Maximum) is {} max&&max>0&&hz>max||Num(profile.Minimum) is {} min&&min>0&&hz<min))throw new InvalidDataException("目标超过本芯片此节点的时钟范围。");
         if(m.Computed.TryGetValue(field,out var old)&&Equal(hz,old))return ioc;
+        if(hz>520000000&&(CI.Equals(field,"D1CPREFreq_Value")||CI.Equals(field,"CpuClockFreq_Value"))
+            &&m.Parameters.Any(p=>p.Name.Equals("CpuClockFreq_Value",StringComparison.OrdinalIgnoreCase)&&p.Label.Contains("CPU_FREQ_BOOST",StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidDataException("此型号超过 520 MHz 需要确认 Flash 的 CPU_FREQ_BOOST 选项字；本地工程无法验证硬件状态，原配置未改。");
         var tryBudget=18000;string detail="";string? solved=null;
         bool Finish(){var pre=new Dictionary<string,string>(m.Edits,CI);if(!ValidatePlan(m,field,hz,out var why)){if(why.Length>0)detail=why;Restore(m,pre);return false;}
             solved=m.Write(ioc);return true;}
@@ -109,10 +140,10 @@ public static partial class Stm32NativeClock
             var ins=m.Inputs(n);var pre=new Dictionary<string,string>(m.Edits,CI);
             if(kind is "output" or "activeoutput")return ins.Length==1&&Walk(ins[0].From,want,branch,depth+1);
             if(kind=="multiplexor"){
-                var current=m.Value(k);var opts=m.Rule(k)?.Choices;
+                var current=m.Value(k);var rule=m.Rule(k);var opts=rule?.Choices;
                 foreach(var i in ins.OrderByDescending(i=>CI.Equals(i.RefValue,current)).ThenByDescending(i=>m.Nodes[i.From].Kind.Contains("source",StringComparison.OrdinalIgnoreCase))){
                     if(tryBudget<0)break;
-                    if(!CI.Equals(i.RefValue,current)){if(i.RefValue.Length==0||opts==null||!opts.Any(c=>CI.Equals(c.Value,i.RefValue)))continue;
+                    if(!CI.Equals(i.RefValue,current)){if(i.RefValue.Length==0||opts==null||!opts.Any(c=>CI.Equals(c.Value,i.RefValue)&&ChoiceEnabled(m,rule!,c)))continue;
                         if(!EnabledSource(m,m.Key(m.Nodes[i.From])))continue;Set(m,k,i.RefValue);}
                     if(Walk(i.From,want,branch,depth+1))return true;Restore(m,pre);
                 }return false;}
@@ -161,7 +192,7 @@ public static partial class Stm32NativeClock
         var matches=m.Nodes.Values.Where(n=>CI.Equals(n.Id,a.Target)||m.Keys(n).Contains(k,CI)).ToArray();
         if(!m.Defs.ContainsKey(k)||matches.Any(n=>Stm32ClockReadback.IsEditLocked(n,m.Original,m.Parameters,true,out _)||Stm32ClockReadback.HasUnverifiedCompositeWrite(n,k)))throw new InvalidDataException("未识别或锁定的 RCC 参数。");
         var p=m.Rule(k);
-        if(p==null||!Stm32ClockReadback.IsDeclaredValue([p],k,raw))throw new InvalidDataException("RCC 值不符合当前型号的可选项或取值范围："+k);
+        if(p==null||!Stm32ClockReadback.IsDeclaredValue([p],k,raw)||(p.Choices.Count>0&&!p.Choices.Any(c=>CI.Equals(c.Value,raw)&&ChoiceEnabled(m,p,c))))throw new InvalidDataException("RCC 值不符合当前型号的可选项或取值范围："+k);
         if(matches.Any(n=>CI.Equals(n.Kind,"fixedsource")))throw new InvalidDataException("固定内部时钟源不可修改。");
         if(matches.Any(n=>CI.Equals(n.Kind,"multiplexor")&&m.Inputs(n).Any(i=>CI.Equals(i.RefValue,raw)&&!EnabledSource(m,m.Key(m.Nodes[i.From])))))throw new InvalidDataException("所选外部时钟源尚未启用。");
         Set(m,k,raw);m.Recompute();if(Constraint(m,out _) is {} err)throw new InvalidDataException(err);

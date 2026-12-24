@@ -55,6 +55,9 @@ public static partial class Stm32NativeClock
         }
         public bool? Flag(string k)
         {
+            if(CI.Equals(k,"S_LPBAM_CONF"))return false; // this model only handles a single normal run configuration.
+            if(CI.Equals(k,"S_SECURE"))return Stm32OfficialTrustZone.ReadChoice(string.Join('\n',Original.Select(p=>p.Key+"="+p.Value))) switch{
+                Stm32TrustZoneProjectMode.WithTrustZone=>true,Stm32TrustZoneProjectMode.WithoutTrustZone=>false,_=>null};
             if(k.Equals("true",StringComparison.OrdinalIgnoreCase)||k=="1")return true;
             if(k.Equals("false",StringComparison.OrdinalIgnoreCase)||k=="0")return false;
             if(Schema.Flags.TryGetValue(k,out var ff)){
@@ -75,7 +78,14 @@ public static partial class Stm32NativeClock
             if(Explicit(k) is {} r)return r;
             if(!Defs.ContainsKey(k))return null;
             if(!resolving.Add("v:"+k))return null;
-            try{return Rule(k)?.DefaultValue;}finally{resolving.Remove("v:"+k);}
+            try{
+                var raw=Rule(k)?.DefaultValue;
+                if(!string.IsNullOrEmpty(raw)&&raw[0] is '+' or '='){
+                    var reference=raw[1..].Trim();
+                    return Defs.ContainsKey(reference)?Value(reference):null;
+                }
+                return raw;
+            }finally{resolving.Remove("v:"+k);}
         }
         public Stm32OfficialParameter? Rule(string k)
         {
@@ -114,15 +124,27 @@ public static partial class Stm32NativeClock
                 switch(kind)
                 {
                     case "fixedsource": case "variedsource": v=Num(Value(key));break;
+                    case "distinctvalssource":{
+                        var rule=Rule(key);var raw=Value(key);
+                        // The enum label uses RCC display units, while the graph runs in Hz.
+                        if(rule!=null&&raw!=null){
+                            decimal scale=rule.Unit.Trim().ToUpperInvariant() switch{"HZ"=>1,"KHZ"=>1000,"MHZ"=>1000000,_=>0};
+                            var vals=rule.Choices.Where(c=>CI.Equals(c.Value,raw)).Select(c=>Num(c.Label)).Distinct().ToArray();
+                            if(scale>0&&vals.Length==1&&vals[0]>0)v=vals[0]*scale;
+                            else if(scale>0&&Num(raw) is >0 and {} numeric){
+                                var exactly=rule.Choices.Where(c=>Num(c.Label)*scale==numeric).Select(c=>c.Value).Distinct(CI).ToArray();
+                                if(exactly.Length==1)v=numeric;
+                            }
+                        }break;}
                     case "output":case "activeoutput":v=One();break;
-                    case "multiplexor":
+                    case "xbar": case "multiplexor":
                         var selector=Value(key);
                         var select=inputs.Where(i=>selector!=null&&CI.Equals(i.RefValue,selector)).Select(i=>i.From).Distinct(CI).ToArray();
                         if(select.Length==1)v=Eval(select[0]);else if(inputs.Length==1&&inputs[0].RefValue.Length==0)v=One();break;
                     case "devisor":if(Mult(n) is >0 and {} d)v=One()/d;break;
                     case "multiplicator":v=One()*Mult(n);break;
                     case "fractional":{var raw=Num(Value(key));var parts=n.Parameter.Split('/');var denominator=parts.Length==2?Num(parts[1]):null;
-                        if(denominator==null&&key.Contains("FRACN",StringComparison.OrdinalIgnoreCase)&&Defs.GetValueOrDefault(key)?.Any(p=>Num(p.Maximum)==8191)==true)denominator=8192;
+                        if(denominator==null&&(key.Contains("FRACN",StringComparison.OrdinalIgnoreCase)||key.EndsWith("FRACV",StringComparison.OrdinalIgnoreCase))&&Defs.GetValueOrDefault(key)?.Any(p=>Num(p.Maximum)==8191)==true)denominator=8192;
                         if(denominator>0)v=raw/denominator;break;}
                     case "multiplicatorfrac":{
                         var src=inputs.Where(i=>!CI.Equals(Nodes[i.From].Kind,"fractional")).ToArray();var frac=inputs.Where(i=>CI.Equals(Nodes[i.From].Kind,"fractional")).ToArray();
@@ -146,7 +168,7 @@ public static partial class Stm32NativeClock
             }
             // Re-evaluate voltage, flash wait states and input ranges using the computed Hz, in declaration order.
             rules.Clear();
-            foreach(var k in new[]{"PWR_Regulator_Voltage_Scale","FLatency","PLL1_VCI_Range","PLL2_VCI_Range","PLL3_VCI_Range"})
+            foreach(var k in new[]{"PWR_Regulator_Voltage_Scale","FLatency","PLL1_VCI_Range","PLL2_VCI_Range","PLL3_VCI_Range","PLL1_VCO_SEL","PLL2_VCO_SEL","PLL3_VCO_SEL"})
             {
                 if(!Defs.TryGetValue(k,out var ds))continue;
                 var d=ds.FirstOrDefault(d=>d.Conditions.Count>0&&d.Conditions.All(c=>Expression(c,Value,Flag)==true));
@@ -164,6 +186,14 @@ public static partial class Stm32NativeClock
             foreach(var (k,v) in SystemFields)fields[k]=v;
             foreach(var (k,v) in Computed)fields[k]=F(decimal.Round(v,9));
             var remove=Derived.Where(k=>!Computed.ContainsKey(k)).ToHashSet(CI); // unknown never displayed/persisted as a fresh frequency.
+            // Do not destroy historical values when this model cannot yet verify an entire
+            // previously saved tree (e.g. a complex multi-domain crossbar). A clock edit
+            // is transactional: the affected project's original text survives unchanged.
+            var unresolved=remove.Where(k=>Original.ContainsKey("RCC."+k)||Original.ContainsKey("RCC."+k+".Ext")).ToArray();
+            if(unresolved.Length>0){
+                if(Edits.Count==0)return ioc;
+                throw new InvalidDataException("导入工程中有暂不能由本地独立核验的历史频率，原配置完整保留："+string.Join("、",unresolved.Take(5)));
+            }
             var data=new Dictionary<string,string>(CI);
             foreach(var line in ioc.Replace("\r","").Split('\n')){
                 int i=line.IndexOf('=');if(i<=0||!line.StartsWith("RCC.",StringComparison.OrdinalIgnoreCase))continue;
@@ -181,10 +211,33 @@ public static partial class Stm32NativeClock
                     if(fields.TryGetValue(k,out var v)){if(!ext&&emitted.Add(k))lines.Add("RCC."+k+"="+v);continue;}}
                 if(line.Length!=0)lines.Add(line);}
             foreach(var (k,v) in fields)if(emitted.Add(k))lines.Add("RCC."+k+"="+v);
+            // Explicitly materialize unambiguous numeric controls and selectors only on
+            // fresh projects. .Ext carries a display/default value, not peripheral enablement.
+            // Do not rewrite an imported IOC or promote defaults into RCC.IPParameters.
+            if(!Original.Keys.Any(k=>k.StartsWith("RCC.",StringComparison.OrdinalIgnoreCase))){
+                var added=new HashSet<string>(CI);
+                foreach(var n in Nodes.Values){
+                    var k=Key(n); var raw=Value(k);var rule=Rule(k);
+                    if(k.Length==0||raw==null||rule==null||Derived.Contains(k)||fields.ContainsKey(k)
+                        ||n.Kind is "output" or "activeOutput" ||Stm32ClockReadback.HasUnverifiedCompositeWrite(n,k)
+                        ||Stm32ClockReadback.IsEditLocked(n,Original,Parameters,true,out _)||Eval(n.Id)==null)continue;
+                    if((rule.Choices.Count!=0&&!rule.Choices.Any(c=>CI.Equals(c.Value,raw)&&string.IsNullOrWhiteSpace(c.Condition)))
+                        ||(rule.Choices.Count==0&&Num(raw)==null))continue;
+                    if(Defs[k].Any(d=>d.DefaultValue.StartsWith('='))||!added.Add(k))continue;
+                    lines.Add("RCC."+k+".Ext="+raw);
+                    if(StoreKey(k)!=k&&added.Add(StoreKey(k)))lines.Add("RCC."+StoreKey(k)+".Ext="+raw);
+                }
+            }
             var rendered=string.Join('\n',lines)+"\n";
             if(Stm32ClockReadback.VerifyLockedFields(Graph,Original,Stm32ClockReadback.Fields(rendered),Parameters) is {} error)throw new InvalidDataException(error);
             return rendered;
         }
+    }
+    /// <summary>Data-only diagnostic values for the active graph; null means not proven by the native evaluator.</summary>
+    public static IReadOnlyDictionary<string,decimal?> InspectNodes(Stm32OfficialDatabase db,Stm32OfficialDevice device,string ioc)
+    {
+        var m=new Model(db,device,ioc);m.Recompute();
+        return m.Nodes.Keys.ToDictionary(k=>k,k=>m.Eval(k),CI);
     }
     public static string ApplyDefaults(Stm32OfficialDatabase db,Stm32OfficialDevice device,string ioc)
     {

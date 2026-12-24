@@ -9,9 +9,11 @@ public static partial class Stm32NativeClock
         if(n!=null&&(Stm32ClockReadback.HasUnverifiedCompositeWrite(n,m.Key(n))||Stm32ClockReadback.IsTargetLocked(m.Graph,n,m.Original,m.Parameters,true,out _)))
             throw new InvalidDataException("时钟资源有锁、复合字段或未确认的安全上下文，不能自动调整。");
     }
+    static bool BlockedChoice(Model m,Stm32OfficialParameter p,Stm32OfficialChoice c)=>
+        m.Schema.DisabledChoices.Contains(p.Name+"|"+p.DefaultValue+"|"+c.Value+"|"+c.Condition);
     static bool ChoiceEnabled(Model m,Stm32OfficialParameter p,Stm32OfficialChoice c)
     {
-        bool disabled=m.Schema.DisabledChoices.Contains(p.Name+"|"+p.DefaultValue+"|"+c.Value+"|"+c.Condition);
+        bool disabled=BlockedChoice(m,p,c);
         if(string.IsNullOrWhiteSpace(c.Condition))return !disabled;
         var met=Expression(c.Condition,m.Value,m.Flag);
         return disabled?met==false:met==true; // unknown enable/disable conditions are never proposed as edits.
@@ -45,6 +47,13 @@ public static partial class Stm32NativeClock
     static string? Constraint(Model m,out Stm32OfficialClockNode? repair)
     {
         repair=null;
+        if(m.PhysicalFamilyName is {} actualFamily&&m.Value("FamilyName") is {} configuredFamily&&!CI.Equals(actualFamily,configuredFamily))
+            return "保存的 RCC 产品等级与所选实际芯片不一致；不能使用错误频率上限。";
+        if(CI.Equals(m.Value("PWREXT_OverDrive"),"PWREXT_OverDrive_ACTIVATED")&&Num(m.Value("VDD_VALUE")) is not (>=2.1m))
+            return "当前配置需要 OverDrive，但供电电压未确认达到 2.1 V。";
+        if(m.Edits.Count>0&&m.Defs.TryGetValue("FLatency",out var flashRules)&&flashRules.Any(r=>r.Conditions.Count>0)
+            &&!m.SystemFields.ContainsKey("FLatency"))
+            return "无法由当前电压、时钟和芯片条件确定 Flash 等待周期。";
         // The H72x/H73x database requires a physical CPU_FREQ_BOOST option byte above 520 MHz.
         // Do not infer its programmed state from a desktop project, and never program it.
         if((m.Device.Entry.ReferenceName.StartsWith("STM32H72",StringComparison.OrdinalIgnoreCase)||
@@ -93,8 +102,11 @@ public static partial class Stm32NativeClock
             var p=m.Rule(k);if(p==null)continue;
             if((Num(p.Maximum) is {} max&&max>0&&v>max)||(Num(p.Minimum) is {} min&&min>0&&v<min))
             {
-                repair=m.Nodes.Values.FirstOrDefault(n=>CI.Equals(m.Key(n),k)&&
-                    (k.StartsWith("APB",StringComparison.OrdinalIgnoreCase)||k.Equals("HCLKFreq_Value",StringComparison.OrdinalIgnoreCase)));
+                if(Num(p.Maximum) is {} upper&&upper>0&&v>upper)
+                    repair=m.Nodes.Values.FirstOrDefault(n=>CI.Equals(m.Key(n),k)&&
+                        (k.StartsWith("APB",StringComparison.OrdinalIgnoreCase)||k.StartsWith("HCLK",StringComparison.OrdinalIgnoreCase)
+                        ||k.StartsWith("FCLK",StringComparison.OrdinalIgnoreCase)||k.StartsWith("AHB",StringComparison.OrdinalIgnoreCase))
+                        &&m.Inputs(n).Select(i=>i.From).Distinct(CI).Count()==1&&CI.Equals(m.Nodes[m.Inputs(n)[0].From].Kind,"devisor"));
                 return $"{k}: {F(v)} Hz 不在允许范围 {p.Minimum}–{p.Maximum} Hz 内。";
             }
         }
@@ -128,14 +140,76 @@ public static partial class Stm32NativeClock
         var m=new Model(db,d,ioc);
         if(!m.Nodes.TryGetValue(nodeId,out var output)||!CI.Equals(output.Kind,"activeOutput")||!m.Keys(output).Contains(field,CI))throw new InvalidDataException("此节点不是可求解的活动频率输出。");
         Guard(m,ioc,output);m.Recompute();
-        if(m.Rule(field) is {} profile&&(Num(profile.Maximum) is {} max&&max>0&&hz>max||Num(profile.Minimum) is {} min&&min>0&&hz<min))throw new InvalidDataException("目标超过本芯片此节点的时钟范围。");
+        // Initial operating voltage may constrain this output below its achievable
+        // product limit. Search up to the widest declared range, then independently
+        // validate the resulting voltage, revision, source and bus constraints.
+        var maxima=(m.Defs.GetValueOrDefault(field)??[]).Select(p=>Num(p.Maximum)).Where(x=>x>0).ToArray();
+        if(maxima.Length>0&&hz>maxima.Max())throw new InvalidDataException("目标超过本芯片此节点的时钟范围。");
         if(m.Computed.TryGetValue(field,out var old)&&Equal(hz,old))return ioc;
         if(hz>520000000&&(CI.Equals(field,"D1CPREFreq_Value")||CI.Equals(field,"CpuClockFreq_Value"))
             &&m.Parameters.Any(p=>p.Name.Equals("CpuClockFreq_Value",StringComparison.OrdinalIgnoreCase)&&p.Label.Contains("CPU_FREQ_BOOST",StringComparison.OrdinalIgnoreCase)))
             throw new InvalidDataException("此型号超过 520 MHz 需要确认 Flash 的 CPU_FREQ_BOOST 选项字；本地工程无法验证硬件状态，原配置未改。");
-        var tryBudget=18000;string detail="";string? solved=null;
-        bool Finish(){var pre=new Dictionary<string,string>(m.Edits,CI);if(!ValidatePlan(m,field,hz,out var why)){if(why.Length>0)detail=why;Restore(m,pre);return false;}
-            solved=m.Write(ioc);return true;}
+        var tryBudget=18000;string detail="";string firstExactFailure="";string? solved=null;
+        var originalProtection=m.Nodes.Values.Where(n=>!CI.Equals(n.Id,nodeId)&&m.HasActiveConsumer(n)&&(n.Kind is "output" or "activeOutput"))
+            .Where(n=>!m.ClockPathContains(output,n.Id)&&!m.ClockPathContains(n,output.Id)&&!m.Inputs(output).Any(i=>m.ClockPathContains(n,i.From)))
+            .Select(n=>(Node:n,Hz:m.Eval(n.Id))).Where(x=>x.Hz.HasValue).ToArray();
+        bool simpleOnly=true;
+        bool KeepIndependent()
+        {
+            foreach(var keep in originalProtection){
+                if(m.Eval(keep.Node.Id) is {} now&&Equal(now,keep.Hz!.Value))continue;
+                var pre=new Dictionary<string,string>(m.Edits,CI);
+                var seen=new HashSet<string>(CI);var current=keep.Node;
+                bool repaired=false;
+                // Retune only an existing divider within this already-selected independent
+                // consumer path. Never switch its source, alter a locked/compound field,
+                // or change the requested clock. USB PLLQ at CPU168 is a common case.
+                while(seen.Add(current.Id)){
+                    var ins=m.Inputs(current);
+                    if(CI.Equals(current.Kind,"multiplexor"))
+                        ins=ins.Where(i=>CI.Equals(i.RefValue,m.Value(m.Key(current)))).ToArray();
+                    var origins=ins.Select(i=>i.From).Distinct(CI).ToArray();
+                    if(origins.Length!=1)break;
+                    var upstream=m.Nodes[origins[0]];
+                    if(CI.Equals(current.Kind,"devisor")&&m.Eval(upstream.Id) is >0 and {} source
+                        &&m.Eval(keep.Node.Id) is >0 and {} consumer&&m.Eval(current.Id) is >0 and {} dividerOut
+                        &&!Stm32ClockReadback.IsEditLocked(current,m.Original,m.Parameters,true,out _)
+                        &&!Stm32ClockReadback.HasUnverifiedCompositeWrite(current,m.Key(current))){
+                        var key=m.Key(current);
+                        var requestedOut=dividerOut*keep.Hz!.Value/consumer;
+                        if(requestedOut>0&&Encode(m,key,source/requestedOut) is {} raw){
+                            Set(m,key,raw);m.Recompute();
+                            if(m.Computed.TryGetValue(field,out var target)&&Equal(target,hz)&&m.Eval(keep.Node.Id) is {} exact&&Equal(exact,keep.Hz.Value)){
+                                repaired=true;break;
+                            }
+                            Restore(m,pre);m.Recompute();
+                        }
+                    }
+                    // Once past a multipler, the independent path shares a generating
+                    // oscillator. Do not adjust its upstream source for preservation.
+                    if(current.Kind is "multiplicator" or "multiplicatorfrac" or "fractional")break;
+                    current=upstream;
+                }
+                if(!repaired){detail=keep.Node.Id+" 的独立已启用时钟无法保持；原配置未改。";if(firstExactFailure.Length==0)firstExactFailure=detail;return false;}
+            }
+            return originalProtection.All(keep=>m.Eval(keep.Node.Id) is {} actual&&Equal(actual,keep.Hz!.Value));
+        }
+        bool Finish(){
+            var pre=new Dictionary<string,string>(m.Edits,CI);
+            if(originalProtection.Length>0){
+                m.Recompute();
+                if(!m.Computed.TryGetValue(field,out var target)||!Equal(target,hz)){Restore(m,pre);return false;}
+                if(!KeepIndependent()){Restore(m,pre);return false;}
+            }
+            if(!ValidatePlan(m,field,hz,out var why)){
+                if(why.Length>0){detail=why;if(firstExactFailure.Length==0&&!why.StartsWith("未得到精确"))firstExactFailure=why;}
+                Restore(m,pre);return false;
+            }
+            if(!originalProtection.All(keep=>m.Eval(keep.Node.Id) is {} actual&&Equal(actual,keep.Hz!.Value))){
+                detail="关联总线修复与已启用独立时钟冲突，原配置未改。";if(firstExactFailure.Length==0)firstExactFailure=detail;Restore(m,pre);return false;
+            }
+            solved=m.Write(ioc);return true;
+        }
         bool Walk(string id,decimal want,HashSet<string> path,int depth)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -145,6 +219,16 @@ public static partial class Stm32NativeClock
             var ins=m.Inputs(n);var pre=new Dictionary<string,string>(m.Edits,CI);
             if(Stm32ClockReadback.HasUnverifiedCompositeWrite(n,k))return false;
             if(kind is "output" or "activeoutput")return ins.Length==1&&Walk(ins[0].From,want,branch,depth+1);
+            if(kind=="distinctvalssource"){
+                var rule=m.Rule(k);
+                if(rule==null||Stm32ClockReadback.IsEditLocked(n,m.Original,m.Parameters,true,out _))return false;
+                decimal scale=rule.Unit.Trim().ToUpperInvariant() switch{"HZ"=>1m,"KHZ"=>1000m,"MHZ"=>1000000m,_=>0m};
+                if(scale==0)return false;
+                foreach(var choice in rule.Choices.Where(c=>ChoiceEnabled(m,rule,c)&&Num(c.Label)*scale==want)){
+                    Set(m,k,choice.Value);if(Finish())return true;Restore(m,pre);
+                }
+                return false;
+            }
             if(kind=="multiplexor"){
                 var current=m.Value(k);var rule=m.Rule(k);var opts=rule?.Choices;
                 foreach(var i in ins.OrderByDescending(i=>CI.Equals(i.RefValue,current)).ThenByDescending(i=>m.Nodes[i.From].Kind.Contains("source",StringComparison.OrdinalIgnoreCase))){
@@ -154,14 +238,27 @@ public static partial class Stm32NativeClock
                     if(Walk(i.From,want,branch,depth+1))return true;Restore(m,pre);
                 }return false;}
             if(kind is not ("devisor" or "multiplicator" or "multiplicatorfrac"))return false;
+            if(simpleOnly&&(kind is "multiplicator" or "multiplicatorfrac"))return false;
             if(k.Length==0||ins.Length==0)return false;
             // Conditional timer multiplier is a consequence of the APB divider, not a writable register.
-            var fractional=ins.Where(i=>CI.Equals(m.Nodes[i.From].Kind,"fractional")).ToArray();
-            var parents=ins.Except(fractional).ToArray();if(parents.Length!=1||fractional.Length>1)return false;
+            var fractional=ins.Where(i=>CI.Equals(m.Nodes[i.From].Kind,"fractional")).DistinctBy(i=>i.From,CI).ToArray();
+            var parents=ins.Where(i=>!CI.Equals(m.Nodes[i.From].Kind,"fractional")).DistinctBy(i=>i.From,CI).ToArray();
+            if(parents.Length!=1||fractional.Length>1)return false;
             if(kind=="multiplicatorfrac"&&fractional.Length!=1)return false;
             decimal? fract=fractional.Length==0?0:m.Eval(fractional[0].From);if(fract==null)return false;
             string parent=parents[0].From;decimal? source=m.Eval(parent),currentFactor=m.Mult(n);if(currentFactor==null)return false;
             var opts2=Factors(m,k);
+            if(kind is "multiplicator" or "multiplicatorfrac"){
+                // A PLL VCO can never exceed the widest documented active VCO range,
+                // regardless of which of its legal voltage/input variants is selected.
+                // This eliminates e.g. a 1040MHz intermediate when solving H723 520MHz.
+                var ranges=(n.OutputConnections??[]).Select(o=>m.Schema.Signals.GetValueOrDefault(o.Signal))
+                    .Where(f=>f!=null&&f.Contains("VCO",StringComparison.OrdinalIgnoreCase)&&f.Contains("Output",StringComparison.OrdinalIgnoreCase))
+                    .SelectMany(f=>m.Defs.GetValueOrDefault(f!)??[]).ToArray();
+                var limits=ranges.Select(d=>Num(d.Maximum)).Where(v=>v>0).ToArray();
+                var mins=ranges.Select(d=>Num(d.Minimum)).Where(v=>v>0).ToArray();
+                if(limits.Length>0&&want>limits.Max()||mins.Length>0&&want<mins.Min())return false;
+            }
             var isTimer=kind=="multiplicator"&&k.Contains("tim",StringComparison.OrdinalIgnoreCase);
             if(!isTimer&&source>0){
                 var ideal=kind=="devisor"?source.Value/want:want/source.Value-fract.Value;
@@ -171,6 +268,26 @@ public static partial class Stm32NativeClock
                        var whole=decimal.Floor(want/source.Value);var part=(want/source.Value-whole)*8192m;
                        if(whole>0&&Encode(m,k,whole) is {} w&&part==decimal.Truncate(part)&&Encode(m,fk,part) is {} f){
                            Set(m,k,w);Set(m,fk,f);if(Finish())return true;Restore(m,pre);}}}
+            }
+            // Closed form for a PLL multiplier fed by a writable input divider. Try
+            // each declared M and solve N directly; this is exhaustive for that pair
+            // with the current upstream source and fraction, and avoids N×M nesting.
+            if(!isTimer&&(kind is "multiplicator" or "multiplicatorfrac")&&CI.Equals(m.Nodes[parent].Kind,"devisor")){
+                var divider=m.Nodes[parent];var dk=m.Key(divider);
+                var upstream=m.Inputs(divider).Select(i=>i.From).Distinct(CI).ToArray();
+                if(upstream.Length==1&&m.Eval(upstream[0]) is >0 and {} baseHz
+                    &&!Stm32ClockReadback.IsEditLocked(divider,m.Original,m.Parameters,true,out _)
+                    &&!Stm32ClockReadback.HasUnverifiedCompositeWrite(divider,dk)){
+                    var present=m.Mult(divider);var divisors=Factors(m,dk);
+                    foreach(var dv in new[]{present??0}.Concat(divisors).Where(x=>x>0).Distinct()){
+                        cancellationToken.ThrowIfCancellationRequested();
+                        if(Encode(m,dk,dv) is not {} de)continue;
+                        decimal ideal=want*dv/baseHz-fract.Value;
+                        if(ideal<=0||Encode(m,k,ideal) is not {} nu)continue;
+                        Set(m,dk,de);Set(m,k,nu);
+                        if(Finish())return true;Restore(m,pre);
+                    }
+                }
             }
             // Keep current divider first, then try legal smaller alternatives. At PLL N we
             // ordinarily solve its numerator directly, but may also adjust its input divider.
@@ -182,7 +299,12 @@ public static partial class Stm32NativeClock
                 if(Walk(parent,needed,branch,depth+1))return true;Restore(m,pre);
             }return false;
         }
-        if(!Walk(nodeId,hz,new(CI),0)||solved==null){
+        bool found=Walk(nodeId,hz,new(CI),0);
+        if(!found){
+            simpleOnly=false;tryBudget=18000;Restore(m,new(CI));found=Walk(nodeId,hz,new(CI),0);
+        }
+        if(!found||solved==null){
+            if(firstExactFailure.Length>0)detail=firstExactFailure;
             if(tryBudget<0)throw new InvalidDataException("已尝试大量合法组合但搜索尚未穷尽；暂未证明目标不可达，原配置未改。"+detail);
             throw new InvalidDataException("在该芯片已支持的时钟源、分频和 PLL 限制内找不到精确解；原配置未改。"+detail);
         }
@@ -198,6 +320,7 @@ public static partial class Stm32NativeClock
         string k=a.Name,raw=a.Kind==Stm32OfficialActionKind.Clock&&a.Extra.Length>0?a.Extra:a.Value;
         if(CI.Equals(a.Target,"hclk")&&Num(raw) is {} target){var output=m.Nodes.Values.FirstOrDefault(n=>CI.Equals(n.Kind,"activeOutput")&&m.Keys(n).Contains("HCLKFreq_Value",CI))??throw new InvalidDataException("此型号没有 HCLK 目标节点。");return ApplyTarget(db,d,ioc,output.Id,"HCLKFreq_Value",target);}
         if(m.Derived.Contains(k))throw new InvalidDataException("计算结果不能作为寄存器直接写入。");
+        if(CI.Equals(k,"FamilyName")&&m.PhysicalFamilyName is {} family&&!CI.Equals(raw,family))throw new InvalidDataException("不能改写器件的物理产品等级。");
         var matches=m.Nodes.Values.Where(n=>CI.Equals(n.Id,a.Target)||m.Keys(n).Contains(k,CI)).ToArray();
         if(!m.Defs.ContainsKey(k)||matches.Any(n=>Stm32ClockReadback.IsEditLocked(n,m.Original,m.Parameters,true,out _)||Stm32ClockReadback.HasUnverifiedCompositeWrite(n,k)))throw new InvalidDataException("未识别或锁定的 RCC 参数。");
         var p=m.Rule(k);

@@ -2,6 +2,14 @@
 
 This is a data-only default-state coverage check, not hardware validation or a claim that every optional peripheral or inverse target is supported. No vendor executable is started. The installed MCU XML catalog contains 2781 part entries partitioned into 65 clock templates; the table uses one representative from each. Counts are graph nodes and output nodes, not distinct RCC parameter names.
 
+## Inverse target and electrical-constraint regression
+
+An additional \`--targets target-report.json\` sweep exercises 76 requested frequencies on 20 representative devices (and reports the missing generic MP2 main-target entry without guessing a writable domain). 70 requests succeeded with exact native recomputation; six refused for the documented scope: F103 72MHz without an enabled external source; H723 550MHz requiring the confirmed physical CPU_FREQ_BOOST option byte; WBA23 100MHz beyond the actual product limit; and three N6 protected-domain requests. No protected hardware fields are written.
+
+The separate assertions cover F103 64MHz Flash wait states, F446 180MHz overdrive and low-supply rejection, H743 revision-Y refusal of 480MHz, G474 170MHz BOOST, H723 520MHz VOS0 and 260MHz HCLK, U575 explicit non-TrustZone 160MHz, WBA23 64/32MHz bus divider from same-version official schema, and F407 168MHz with an existing active USB clock held at exactly 48MHz by the legal independent PLLQ divider. The actual desktop Enter-path and persistence regression still passes. This is software constraint verification against documented data, not physical on-board validation.
+
+WBA2 prefix evidence: ST STM32CubeWBA NUCLEO-WBA25CE1 UART_Printf example IOC with DB.6.0.170 and the same RCC profile, plus official WBAX HAL RCC divider declarations. Existing explicit old-format divider selections are retained. New secure and wide composite fields are not opened by this change.
+
 ## Full catalog and historical evidence
 
 Latest all-entry default sweep: 2,781 entries; 272,988 graph nodes, 272,592 calculated; 108,632 output nodes, 108,412 calculated; 220 output nodes proved inapplicable by actual device IP lists (184 L0 USB/RNG and 36 F0 USB); zero applicable output nodes unresolved. All device models loaded, zero evaluator exceptions (12.15 s on the Windows development workstation). The final WB SAI selector default is verified from ST RM0434 Rev 16 section 6.4.29 (CCIPR reset and SAI1SEL) and official WB HAL naming; only the missing legacy default is translated. A calculated display frequency alone is not proof an optional peripheral is enabled or that an arbitrary frequency assignment is electrically legal.

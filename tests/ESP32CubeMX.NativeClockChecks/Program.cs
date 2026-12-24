@@ -5,6 +5,7 @@ var db=Stm32OfficialDatabase.Open(Stm32OfficialDatabase.DiscoverInstallation()??
 if(args.Length==2&&args[0]=="--coverage")return ClockCoverage.Run(db,args[1]);
 if(args.Length==3&&args[0]=="--witness")return WitnessCorpus.Run(db,args[1],args[2]);
 if(args.Length==2&&args[0]=="--catalog")return ClockCatalog.Run(db,args[1]);
+if(args.Length==2&&args[0]=="--targets")return TargetSweep.Run(db,args[1]);
 int checks=0;void Check(bool ok,string label){if(!ok)throw new InvalidDataException(label);checks++;}
 static string? Raw(string i,string f)=>Stm32ClockReadback.Raw(Stm32ClockReadback.Fields(i),f);
 Stm32OfficialDevice Device(string r)=>db.LoadDevice(db.Entries.First(e=>e.ReferenceName==r));
@@ -57,6 +58,42 @@ foreach(var (part,node,frequency) in new (string,string,decimal)[]{
     Check(Raw(ioc,"SAI1CLockSelection")=="RCC_SAI1CLKSOURCE_PLLSAI1","WB SAI1 reset selector per RM0434");
     var clocks=Stm32NativeClock.InspectNodes(db,wb,ioc);
     Check(clocks["SAI1output"]==clocks["PLLSAI1P"]&&clocks["SAI1output"]>0,"WB SAI1 uses PLLSAI1P (not arbitrary display value)");
+}
+{
+    string Fresh(string name,string tail="")=>Stm32NativeClock.ApplyDefaults(db,Device(name),"Mcu.UserName="+name+"\n"+tail);
+    string Solve(string part,string initial,string id,string key,decimal mhz)=>Stm32NativeClock.ApplyTarget(db,Device(part),initial,id,key,mhz*1000000m);
+    string f103=Fresh("STM32F103C8Tx");
+    var f64=Solve("STM32F103C8Tx",f103,"AHBOutput","HCLKFreq_Value",64);
+    Check(Raw(f64,"FLatency")=="FLASH_LATENCY_2"&&Raw(f64,"APB1Freq_Value")=="32000000","F103 high target flash and bus limit");
+    var f4=Fresh("STM32F407VGTx","Mcu.IP0=RCC\nMcu.IP1=USB_OTG_FS\nMcu.IPNb=2\nRCC.PLLSource=RCC_PLLSOURCE_HSI\nRCC.PLLM=16\nRCC.PLLN=192\nRCC.PLLQ=4\nRCC.IPParameters=PLLSource,PLLM,PLLN,PLLQ\n");
+    Check(Raw(f4,"48MHZClocksFreq_Value")=="48000000","F407 active USB baseline 48MHz");
+    var high=Solve("STM32F407VGTx",f4,"AHBOutput","HCLKFreq_Value",168);
+    Check(Raw(high,"HCLKFreq_Value")=="168000000"&&Raw(high,"48MHZClocksFreq_Value")=="48000000","F407 CPU168 with independent USB still48");
+    Check(Raw(high,"PLLQ")=="7"&&Raw(high,"FLatency")=="FLASH_LATENCY_5"&&Raw(high,"FamilyName")=="M","F407 real PLLQ, physical class, flash latency");
+    var f446=Fresh("STM32F446RCTx");
+    var over=Solve("STM32F446RCTx",f446,"AHBOutput","HCLKFreq_Value",180);
+    Check(Raw(over,"PWREXT_OverDrive")=="PWREXT_OverDrive_ACTIVATED","F446180 requires overdrive");
+    var low=Fresh("STM32F446RCTx","RCC.VDD_VALUE=1.8\nRCC.IPParameters=VDD_VALUE\n");
+    try{Solve("STM32F446RCTx",low,"AHBOutput","HCLKFreq_Value",180);throw new Exception("low supply overdrive accepted");}
+    catch(InvalidDataException){checks++;}
+    var h723=Fresh("STM32H723VGTx");var h520=Solve("STM32H723VGTx",h723,"D1CPREOutput","D1CPREFreq_Value",520);
+    Check(Raw(h520,"HCLKFreq_Value")=="260000000"&&Raw(h520,"FLatency")=="FLASH_LATENCY_3"&&Raw(h520,"PWR_Regulator_Voltage_Scale")=="PWR_REGULATOR_VOLTAGE_SCALE0","H723520 needs VOS0, 260MHz HCLK, flash3");
+    try{Solve("STM32H723VGTx",h723,"D1CPREOutput","D1CPREFreq_Value",550);throw new Exception("unconfirmed option byte accepted");}
+    catch(InvalidDataException ex){Check(ex.Message.Contains("CPU_FREQ_BOOST"),"550MHz prerequisite explained");}
+    var h743y=Fresh("STM32H743VITx","RCC.ProductRev=revY\nRCC.IPParameters=ProductRev\n");
+    try{Solve("STM32H743VITx",h743y,"D1CPREOutput","D1CPREFreq_Value",480);throw new Exception("revY overclock accepted");}
+    catch(InvalidDataException){checks++;}
+    var g4=Fresh("STM32G474RETx");var g170=Solve("STM32G474RETx",g4,"AHBOutput","HCLKFreq_Value",170);
+    Check(Raw(g170,"PWR_Regulator_Voltage_Scale")=="PWR_REGULATOR_VOLTAGE_SCALE1_BOOST"&&Raw(g170,"FLatency")=="FLASH_LATENCY_4","G474 170MHz VOS BOOST/latency");
+    var u5=Fresh("STM32U575ZITx","Mcu.ContextProject=TrustZoneDisabled\n");
+    var u160=Solve("STM32U575ZITx",u5,"AHBOutput","HCLKFreq_Value",160);
+    Check(Raw(u160,"PWR_Regulator_Voltage_Scale")=="PWR_REGULATOR_VOLTAGE_SCALE1"&&Raw(u160,"FLatency")=="FLASH_LATENCY_4","U5 non-secure exact 160MHz scale1/flash4");
+    var wba=Fresh("STM32WBA23CEUx","Mcu.ContextProject=TrustZoneDisabled\nMxDb.Version=DB.6.0.170\n");
+    var w64=Solve("STM32WBA23CEUx",wba,"AHBOutput","HCLKFreq_Value",64);
+    Check(Raw(w64,"HCLK5Freq_Value")=="32000000"&&Raw(w64,"AHB5CLKDivider")=="RCC_SYSCLK_PLL1_DIV2","WBA2 same-schema official dual bus divider");
+    var secure=Fresh("STM32U575ZITx","Mcu.ContextProject=TrustZoneEnabled\n");
+    try{Solve("STM32U575ZITx",secure,"AHBOutput","HCLKFreq_Value",160);throw new Exception("secure clock edit accepted");}
+    catch(InvalidDataException){checks++;}
 }
 var lists=args.Where(a=>!a.StartsWith("--")).SelectMany(a=>Directory.Exists(a)?Directory.GetFiles(a,"*.ioc"):new[]{a}).ToArray();
 int read=0,agree=0,unknown=0,diff=0;foreach(var path in lists){

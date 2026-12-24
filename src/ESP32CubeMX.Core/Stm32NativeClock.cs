@@ -11,7 +11,8 @@ public static partial class Stm32NativeClock
         public readonly Dictionary<string,Stm32OfficialClockNode> Nodes;
         public readonly IReadOnlyList<Stm32OfficialParameter> Parameters;
         public readonly Dictionary<string,Stm32OfficialParameter[]> Defs;
-        public readonly Schema Schema; readonly bool? secureContext;
+        public readonly Schema Schema; readonly bool? secureContext; readonly bool? ahb5Prefix;
+        public readonly string RccProfileVersion; public readonly HashSet<string> ActiveIps,SupportedIps;
         public readonly Dictionary<string,string> Original;
         public readonly HashSet<string> Listed;
         public readonly Dictionary<string,string> Edits=new(CI), SystemFields=new(CI);
@@ -23,11 +24,33 @@ public static partial class Stm32NativeClock
         readonly Dictionary<string,Stm32OfficialClockInput[]> inputsByNode=new(CI);
         readonly Dictionary<string,bool?> deviceFlags=new(CI);
         public string Template=>Device.ClockTree;
+        public string? PhysicalFamilyName=>RccProfileVersion=="STM32F417-rcc_v1_0"?
+            Template=="STM32F4_F405-F407-F415-F417"&&Num(Device.Properties.GetValueOrDefault("Frequency"))==168?"M":
+            Template=="STM32F4_F401"&&(Num(Device.Properties.GetValueOrDefault("Frequency"))==84||Device.Entry.ReferenceName.StartsWith("STM32F401",StringComparison.OrdinalIgnoreCase))?"TM":null:null;
         public bool Complex24Bit=>Template is "STM32MP2" or "STM32MP21" or "STM32N6";
         public Model(Stm32OfficialDatabase db,Stm32OfficialDevice d,string ioc)
         {
             Device=d;Original=new(Stm32IocDocument.Parse(ioc),CI); Listed=(Original.GetValueOrDefault("RCC.IPParameters")??"").Split(',',StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries).ToHashSet(CI);
             var p=d.Peripherals.FirstOrDefault(x=>CI.Equals(x.Instance,"RCC"))??throw new InvalidOperationException("当前芯片没有可寻址 RCC。");
+            RccProfileVersion=p.Version;
+            SupportedIps=d.Peripherals.Select(x=>x.Instance).ToHashSet(CI);
+            if(d.ClockTree=="STM32WBA2"&&p.Version=="STM32WBA2_rcc_v1_0"){
+                var previous=Original.GetValueOrDefault("RCC.AHB5CLKDivider")??Original.GetValueOrDefault("RCC.AHB5CLKDivider.Ext");
+                if(previous!=null){
+                    if(previous.StartsWith("RCC_SYSCLK_PLL1_DIV",StringComparison.OrdinalIgnoreCase)||previous.StartsWith("RCC_SYSCLK_HSEHSI_DIV",StringComparison.OrdinalIgnoreCase))ahb5Prefix=true;
+                    else if(previous.StartsWith("DIV",StringComparison.OrdinalIgnoreCase)&&Num(previous[3..])!=null)ahb5Prefix=false;
+                }
+                else if(Original.GetValueOrDefault("MxDb.Version") is null or "DB.6.0.170"){
+                    // ST CubeWBA NUCLEO-WBA25 UART_Printf IOC uses the prefixed
+                    // register names with the exact same DB.6.0.170 as this device profile.
+                    // A saved old-format selector above is deliberately never reinterpreted.
+                    var versionFile=Path.Combine(db.InstallationPath,"db","package.xml");
+                    try{var doc=System.Xml.Linq.XDocument.Load(versionFile);if(doc.Root?.Attribute("Release")?.Value=="DB.6.0.170"||doc.Descendants().Any(x=>x.Attribute("Release")?.Value=="DB.6.0.170"))ahb5Prefix=true;}
+                    catch(IOException){}catch(System.Xml.XmlException){}
+                }
+            }
+            ActiveIps=Original.Where(x=>x.Key.StartsWith("Mcu.IP",StringComparison.OrdinalIgnoreCase)&&x.Key.AsSpan(6).Length>0&&x.Key.AsSpan(6).IndexOfAnyExceptInRange('0','9')<0)
+                .Select(x=>x.Value).ToHashSet(CI);
             var ip=db.LoadProfile(p);Parameters=ip.Parameters;
             Defs=Parameters.GroupBy(x=>x.Name,CI).ToDictionary(g=>g.Key,g=>g.ToArray(),CI);
             var flags=new Dictionary<string,bool>(CI){{"S_LPBAM_CONF",false}};
@@ -65,6 +88,7 @@ public static partial class Stm32NativeClock
         {
             if(CI.Equals(k,"S_LPBAM_CONF"))return false; // this model only handles a single normal run configuration.
             if(CI.Equals(k,"S_SECURE"))return secureContext;
+            if(CI.Equals(k,"S_AHB5_CLK_DIVIDER_WITH_PREFIX"))return ahb5Prefix;
             if(k.Equals("true",StringComparison.OrdinalIgnoreCase)||k=="1")return true;
             if(k.Equals("false",StringComparison.OrdinalIgnoreCase)||k=="0")return false;
             if(Schema.Flags.TryGetValue(k,out var ff)){
@@ -82,7 +106,34 @@ public static partial class Stm32NativeClock
                     ||new[]{"QFP","QFN","BGA","CSP","SOIC","SSOP","TSSOP","MSOP","DFN"}.Any(s=>k.Contains(s,StringComparison.OrdinalIgnoreCase)))
                     ?Stm32OfficialDatabase.ResolveClockConditionToken(k,Device,null):null;
             if(staticFlag.HasValue)return staticFlag;
-            var raw=Value(k);return raw?.ToLowerInvariant() switch{"true" or "1" or "enable"=>true,"false" or "0" or "disable"=>false,_=>null};
+            var raw=Value(k);var truth=raw?.ToLowerInvariant() switch{"true" or "1" or "enable"=>true,"false" or "0" or "disable"=>false,_=>(bool?)null};
+            if(Original.ContainsKey("Mcu.IPNb")&&!Listed.Contains(k)&&!Edits.ContainsKey(k)&&!Original.ContainsKey("RCC."+k)
+                &&k.EndsWith("Enable",StringComparison.OrdinalIgnoreCase)){
+                var conditional=Rule(k);
+                if(conditional!=null&&conditional.Conditions.Count>0&&CI.Equals(conditional.DefaultValue,"true"))return true;
+            }
+            string? ipFlag=k.EndsWith("Used_ForRCC",StringComparison.OrdinalIgnoreCase)?k[..^"Used_ForRCC".Length]:
+                k.EndsWith("Enable",StringComparison.OrdinalIgnoreCase)?k[..^"Enable".Length]:null;
+            // Some .Ext enable defaults are stale after a peripheral activation. A
+            // real enabled exact instance and profile's corresponding flag wins over
+            // unlisted placeholders, not over an explicit listed false value.
+            if(ipFlag!=null&&ActualIp(ipFlag)&&Original.ContainsKey("Mcu.IPNb")){
+                if(ActiveIps.Contains(ipFlag)&&!(Listed.Contains(k)&&truth==false))return true;
+                if(!ActiveIps.Contains(ipFlag)&&truth==null)return false;
+            }
+            return truth;
+        }
+        bool ActualIp(string name)=>SupportedIps.Contains(name);
+        public bool HasActiveConsumer(Stm32OfficialClockNode node)=>node.Enable.Split(',',StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries).Any(f=>Flag(f)==true);
+        public bool ClockPathContains(Stm32OfficialClockNode root,string wanted)
+        {
+            var seen=new HashSet<string>(CI);
+            bool Visit(Stm32OfficialClockNode n){
+                if(CI.Equals(n.Id,wanted))return true;if(!seen.Add(n.Id))return false;
+                var ins=Inputs(n);
+                var current=Value(Key(n));return ins.Where(i=>!CI.Equals(n.Kind,"multiplexor")&&!CI.Equals(n.Kind,"xbar")||CI.Equals(i.RefValue,current))
+                    .Any(i=>Visit(Nodes[i.From]));
+            }return Visit(root);
         }
         public string? Value(string k)
         {
@@ -120,6 +171,8 @@ public static partial class Stm32NativeClock
         {
             if(raw==null)return null;
             var p=Rule(k);if(p==null)return raw;
+            if(k=="FamilyName"&&PhysicalFamilyName is {} product&&p.Choices.Any(c=>CI.Equals(c.Value,product)))
+                return product; // exact RCC profile + actual product-line rated frequency.
             // The invalid/empty defaults below were observed and matched against the
             // saved per-template official initialization witnesses described in our test
             // matrix. Exact template+field+declared old literal+declared target choice.
@@ -307,14 +360,28 @@ public static partial class Stm32NativeClock
             }
             // Re-evaluate voltage, flash wait states and input ranges using the computed Hz, in declaration order.
             rules.Clear();
-            foreach(var k in new[]{"PWR_Regulator_Voltage_Scale","FLatency","PLL1_VCI_Range","PLL2_VCI_Range","PLL3_VCI_Range","PLL1_VCO_SEL","PLL2_VCO_SEL","PLL3_VCO_SEL"})
+            if(PhysicalFamilyName is {} family&&Explicit("FamilyName")==null)SystemFields["FamilyName"]=family;
+            foreach(var k in new[]{"PWR_Regulator_Voltage_Scale","PWREXT_OverDrive","PWR_Regulator_Voltage_Scale","FLatency","PLL1_VCI_Range","PLL2_VCI_Range","PLL3_VCI_Range","PLL1_VCO_SEL","PLL2_VCO_SEL","PLL3_VCO_SEL"})
             {
                 if(!Defs.TryGetValue(k,out var ds))continue;
-                var d=ds.FirstOrDefault(d=>d.Conditions.Count>0&&d.Conditions.All(c=>Expression(c,Value,Flag)==true));
+                var d=ds.FirstOrDefault(d=>d.Conditions.Count>0&&d.Conditions.All(c=>Expression(c,Value,Flag)==true))
+                    ??ds.FirstOrDefault(d=>d.Conditions.Count==0);
                 if(d==null)continue;
                 var existing=Explicit(k);
-                if(k=="PWR_Regulator_Voltage_Scale"&&existing!=null&&d.Choices.Any(c=>c.Value==existing&&string.IsNullOrEmpty(c.Condition)))SystemFields[k]=existing;
-                else SystemFields[k]=d.DefaultValue;
+                if(k=="PWR_Regulator_Voltage_Scale"){
+                    // A Disable(!scaleN) row means the existing lower scale should
+                    // not be proposed at the new frequency; its old choice may still
+                    // be selected until this transaction. Only retain a non-disabled
+                    // permitted scale; otherwise take the rule's valid default or a
+                    // positively declared alternative.
+                    bool Permitted(Stm32OfficialChoice c)=>!BlockedChoice(this,d,c)&&ChoiceEnabled(this,d,c);
+                    var scale=d.Choices.FirstOrDefault(c=>CI.Equals(c.Value,existing)&&Permitted(c))
+                        ??d.Choices.FirstOrDefault(c=>CI.Equals(c.Value,d.DefaultValue)&&ChoiceEnabled(this,d,c))
+                        ??d.Choices.FirstOrDefault(Permitted);
+                    if(scale!=null)SystemFields[k]=scale.Value;
+                }
+                else if(d.DefaultValue.Length!=0&&!d.DefaultValue.StartsWith('+')&&!d.DefaultValue.StartsWith('=')
+                    &&(d.Choices.Count==0||d.Choices.Any(c=>CI.Equals(c.Value,d.DefaultValue)&&ChoiceEnabled(this,d,c))))SystemFields[k]=d.DefaultValue;
                 rules.Clear();
             }
         }

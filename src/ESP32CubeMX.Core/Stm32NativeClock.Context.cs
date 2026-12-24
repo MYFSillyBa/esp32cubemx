@@ -38,7 +38,7 @@ public static partial class Stm32NativeClock
             }
             var disabled=new HashSet<string>(CI);
             foreach(var rp in p.Descendants().Where(x=>x.Name.LocalName=="RefParameter"))
-                foreach(var pv in rp.Elements().Where(x=>x.Name.LocalName=="PossibleValue"&&CI.Equals((string?)x.Attribute("Action"),"Disable")))
+                foreach(var pv in rp.Elements().Where(x=>x.Name.LocalName=="PossibleValue"&&(CI.Equals((string?)x.Attribute("Action"),"Disable")||CI.Equals((string?)x.Attribute("Action"),"Remove"))))
                     disabled.Add((string?)rp.Attribute("Name")+"|"+(string?)rp.Attribute("DefaultValue")+"|"+(string?)pv.Attribute("Value")+"|"+((string?)pv.Attribute("Condition")??pv.Elements().FirstOrDefault(x=>x.Name.LocalName=="Condition")?.Attribute("Expression")?.Value??""));
             return new Schema(flags,signals,disabled);
         })).Value;

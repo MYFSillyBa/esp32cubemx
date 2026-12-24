@@ -1,0 +1,434 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
+
+namespace ESP32CubeMX.Core;
+
+/// <summary>Independent editor transaction engine. The installation supplies static catalog files only.
+/// No subprocess, vendor UI, Java, network, or unofficial API is called.</summary>
+public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
+{
+    private static readonly StringComparer Eq=StringComparer.OrdinalIgnoreCase;
+    private static readonly ConcurrentDictionary<string,XDocument> Xml=new(StringComparer.OrdinalIgnoreCase);
+    private const string LocalLog="SECubemx native C# structural/implemented-rule validation; not an official CubeMX validation or hardware verification.";
+    private static InvalidDataException Reject(string reason)=>new(reason);
+    private static Stm32OfficialRun Failure(string s)=>new(false,"",LocalLog,[s]);
+    private static Stm32PeripheralModeChange Failed(string s)=>new(false,null,LocalLog,[s]);
+    private static string Attr(XElement e,string a)=>(string?)e.Attribute(a)??"";
+    private static bool Kind(XElement e,string name)=>e.Name.LocalName==name;
+    private static string Escape(string s,bool key=false)
+    {
+        var b=new StringBuilder(s.Length);
+        for(int n=0;n<s.Length;n++)
+        {
+            char c=s[n];
+            if(c is '\\' or '=' or ':' || (key && c is ' ' or '#' or '!') || (!key&&n==0&&c==' '))b.Append('\\').Append(c);
+            else if(c=='\n')b.Append("\\n");else if(c=='\r')b.Append("\\r");else if(c=='\t')b.Append("\\t");else if(c=='\f')b.Append("\\f");else b.Append(c);
+        }
+        return b.ToString();
+    }
+    public static string Serialize(IReadOnlyDictionary<string,string> values)=>"# SECubemx native editor: static STM32 device data, implemented rules only\n"+
+        string.Join('\n',values.OrderBy(v=>v.Key,StringComparer.Ordinal).Select(v=>Escape(v.Key,true)+"="+Escape(v.Value)))+"\n";
+    private static Dictionary<string,string> Map(string ioc)=>new(Stm32IocDocument.Parse(ioc),StringComparer.Ordinal);
+    private static Dictionary<string,string> Pins(string ioc)=>new(Stm32IocDocument.ActivePins(ioc),Eq);
+    private static readonly Regex IpKey=new(@"^Mcu\.IP\d+$",RegexOptions.CultureInvariant|RegexOptions.Compiled);
+    private static readonly Regex PinKey=new(@"^Mcu\.Pin\d+(?:\..+)?$",RegexOptions.CultureInvariant|RegexOptions.Compiled);
+    private static void Index(Dictionary<string,string> v,Dictionary<string,string> pins,HashSet<string> ips)
+    {
+        foreach(string k in v.Keys.Where(k=>IpKey.IsMatch(k)||PinKey.IsMatch(k)).ToArray())v.Remove(k);
+        int i=0;foreach(string p in pins.Keys.Order(StringComparer.Ordinal)){v["Mcu.Pin"+i++]=p;v[p+".Signal"]=pins[p];}
+        v["Mcu.PinsNb"]=i.ToString(CultureInfo.InvariantCulture);i=0;
+        foreach(string ip in ips.Order(StringComparer.Ordinal))v["Mcu.IP"+i++]=ip;
+        v["Mcu.IPNb"]=i.ToString(CultureInfo.InvariantCulture);
+    }
+    private Stm32OfficialDevice Device(Stm32OfficialProject p)
+    {
+        var d=db.LoadDevice(p.DeviceId);
+        if(!Eq.Equals(d.Entry.ReferenceName,p.ReferenceName)||d.Properties.ContainsKey("ImportError"))throw Reject("无法匹配本机数据库中的精确芯片。");
+        return d;
+    }
+    private string Seed(Stm32OfficialProject p,Stm32OfficialDevice d)
+    {
+        var supplied=Stm32OfficialTrustZone.PrepareInput(p,d,out string? error);
+        if(supplied is null)throw Reject(error??"需要选择明确的工程上下文。");
+        var e=d.Entry;
+        var v=Map(supplied);
+        v.TryAdd("File.Version","6");v.TryAdd("Mcu.Name",e.DescriptorName);v.TryAdd("Mcu.UserName",e.ReferenceName);
+        v.TryAdd("Mcu.CPN",e.Rpn);v.TryAdd("Mcu.Package",e.Package);v.TryAdd("Mcu.Family",e.Family);
+        if(!Stm32IocDocument.MatchesReference(v,e.ReferenceName))throw Reject("原工程型号和设备不匹配。");
+        if(v.TryGetValue("Mcu.Package",out var package)&&!Eq.Equals(package,e.Package))throw Reject("原工程封装和设备不匹配。");
+        // Imported projects preserve original fields/indexed pins. New projects seed only actual core/system IP declarations.
+        if(!v.ContainsKey("Mcu.PinsNb"))
+        {
+            var pins=new Dictionary<string,string>(Eq);
+            var ips=d.Peripherals.Where(ip=>ip.Instance is "RCC" or "SYS" or "NVIC" or "MEMORYMAP"||ip.Instance.StartsWith("CORTEX_",StringComparison.Ordinal)).Select(ip=>ip.Instance).ToHashSet(Eq);
+            var tick=d.Pins.Where(x=>x.IsVirtual&&x.Name=="VP_SYS_VS_Systick"&&x.Signals.Any(s=>s.Name=="SYS_VS_Systick")).ToArray();
+            if(tick.Length==1&&ips.Contains("SYS"))
+            { pins[tick[0].Name]="SYS_VS_Systick";v[tick[0].Name+".Mode"]="SysTick"; }
+            // Only exact, independently observed default virtual nodes are seeded, and they must
+            // actually exist in this device descriptor. Preserve all imported defaults as provided.
+            void Virtual(string name,string signal,string mode)
+            {
+                if(d.Pins.Count(p=>p.IsVirtual&&p.Name==name&&p.Signals.Any(s=>s.Name==signal))==1)
+                { pins[name]=signal;v[name+".Mode"]=mode; }
+            }
+            if(e.ReferenceName is "STM32H723VGTx" or "STM32H743VITx" or "STM32H743ZITx")
+                Virtual("VP_MEMORYMAP_VS_MEMORYMAP","MEMORYMAP_VS_MEMORYMAP","CurAppReg");
+            if(e.ReferenceName=="STM32F103C8Tx")Virtual("VP_SYS_VS_ND","SYS_VS_ND","No_Debug");
+            if(e.ReferenceName=="STM32G474RETx")Virtual("VP_SYS_VS_DBSignals","SYS_VS_DBSignals","DisableDeadBatterySignals");
+            Index(v,pins,ips);
+        }
+        return Serialize(v);
+    }
+    private sealed class Working
+    {
+        internal readonly Stm32OfficialProject P;
+        internal readonly Stm32OfficialDevice D;
+        internal Dictionary<string,string> V;
+        internal readonly Dictionary<string,string> Pins;
+        internal readonly HashSet<string> Ips;
+        internal readonly Dictionary<string,Stm32PeripheralAutoPin> Auto;
+        internal Working(Stm32OfficialProject p,Stm32OfficialDevice d,string ioc)
+        {
+            P=p;D=d;V=Map(ioc);Pins=Stm32NativeEngine.Pins(ioc);
+            int.TryParse(V.GetValueOrDefault("Mcu.IPNb"),out int count);
+            Ips=Enumerable.Range(0,Math.Clamp(count,0,4096)).Select(i=>V.GetValueOrDefault("Mcu.IP"+i)).Where(x=>!string.IsNullOrWhiteSpace(x)).Select(x=>x!).ToHashSet(Eq);
+            Auto=Stm32OfficialPeripheralEditing.ExistingAutoPins(p,ioc);
+        }
+        internal bool Locked(string pin)=>Stm32OfficialPinEditing.Locked(P,pin)||Eq.Equals(V.GetValueOrDefault(pin+".Locked"),"true");
+        internal bool UserOwned(string pin)=>Locked(pin)||!string.IsNullOrEmpty(V.GetValueOrDefault(pin+".GPIO_Label"));
+        internal string Text(){Index(V,Pins,Ips);return Serialize(V);}
+        internal bool OwnsPin(string pin,string instance)=>Pins.TryGetValue(pin,out var signal)&&(signal.StartsWith(instance+"_",StringComparison.OrdinalIgnoreCase)||pin.StartsWith("VP_"+instance+"_",StringComparison.OrdinalIgnoreCase));
+        internal void ClearPin(string pin)
+        {
+            Pins.Remove(pin);Auto.Remove(pin);foreach(string k in V.Keys.Where(k=>k.StartsWith(pin+".",StringComparison.Ordinal)).ToArray())V.Remove(k);
+        }
+        internal Stm32OfficialPin Pad(string pin)
+        {
+            var hits=D.Pins.Where(x=>Eq.Equals(x.Name,pin)).ToArray();
+            if(hits.Length!=1)throw Reject("设备没有可唯一定位的引脚："+pin);
+            return hits[0];
+        }
+        internal bool PositionFree(Stm32OfficialPin pin)=>pin.IsVirtual||!D.Pins.Any(p=>!p.IsVirtual&&!Eq.Equals(p.Name,pin.Name)&&Eq.Equals(p.Position,pin.Position)&&Pins.ContainsKey(p.Name));
+        internal void CheckEditableContext()
+        {
+            // Security/context-specific dependencies are not yet a complete native rule model.
+            if(Stm32OfficialTrustZone.AvailableContexts(D).Count>0||Stm32LpbamClockSnapshot.Read(Text(),D.Entry.ReferenceName).IsMultiConfiguration)
+                throw Reject("此工程具有多上下文/TrustZone/LPBAM 约束，原生规则尚不完整；当前保留只读，不修改安全配置。");
+        }
+        internal void CheckStructure()
+        {
+            if(!Stm32IocDocument.MatchesReference(V,D.Entry.ReferenceName))throw Reject("芯片身份不匹配。");
+            var physical=new HashSet<string>(Eq);var signals=new HashSet<string>(Eq);
+            foreach(var (name,signal) in Pins)
+            {
+                var known=D.Pins.Where(p=>Eq.Equals(p.Name,name)).ToArray();
+                // Preserve valid imported virtual/shared records we do not yet understand; never invent new ones.
+                if(known.Length!=1)
+                {
+                    if(name.StartsWith("VP_",StringComparison.Ordinal)||name.StartsWith("SH.",StringComparison.Ordinal))continue;
+                    throw Reject("原工程引脚不在精确封装中："+name);
+                }
+                var pad=known[0];if(pad.IsVirtual)continue;
+                if(!physical.Add(pad.Position))throw Reject("两个引脚定义占用同一个封装位置："+pad.Position);
+                if(signal.StartsWith("GPXTI",StringComparison.Ordinal)||signal.StartsWith("S_",StringComparison.Ordinal))
+                {
+                    bool any=V.Keys.Any(k=>k.StartsWith("SH."+signal+".",StringComparison.Ordinal));
+                    if(!any)throw Reject("共享信号缺少明确 IOC 记录："+signal);
+                    continue;
+                }
+                if(!Stm32OfficialPinEditing.Choices(pad).Any(c=>Eq.Equals(c.Value,signal)))throw Reject("该型号引脚没有此功能："+name+" / "+signal);
+                if(!signal.StartsWith("GPIO_",StringComparison.Ordinal)&&!signal.StartsWith("LPGPIO_",StringComparison.Ordinal)&&signal!="EVENTOUT"&&!signals.Add(signal))throw Reject("信号被重复分配："+signal);
+            }
+        }
+    }
+    private Working Prepare(Stm32OfficialProject p)
+    {
+        var d=Device(p);var seed=Seed(p,d);
+        return new Working(Stm32OfficialProjectStore.Clone(p),d,seed);
+    }
+    private static void Set(Working w,string key,string value)
+    {w.V.Remove(key+".Ext");w.V[key]=value;}
+    private static void AddIpParameter(Working w,string instance,string name)
+    {
+        var key=instance+".IPParameters";var list=(w.V.GetValueOrDefault(key)??"").Split(',',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries).ToHashSet(Eq);
+        list.Add(name);w.V[key]=string.Join(',',list.Order(StringComparer.Ordinal));
+    }
+    private void Apply(Working w,Stm32OfficialAction a)
+    {
+        w.CheckEditableContext();
+        switch(a.Kind)
+        {
+            case Stm32OfficialActionKind.Pin:
+            {
+                var pad=w.Pad(a.Target);
+                if(!pad.IsIo||pad.IsVirtual||!w.PositionFree(pad))throw Reject("引脚不属于唯一可配置物理 I/O："+a.Target);
+                var current=w.Pins.GetValueOrDefault(pad.Name)??"";
+                if(w.Locked(pad.Name)&&!Eq.Equals(current,a.Name))throw Reject("引脚已锁定："+pad.Name);
+                if(Eq.Equals(current,a.Name))return;
+                if(current.StartsWith("S_",StringComparison.Ordinal)||current.StartsWith("GPXTI",StringComparison.Ordinal)||w.V.ContainsKey(pad.Name+".Mode"))throw Reject("该引脚关联已启用模式或共享功能；请先在对应外设配置中关闭/重新分配模式。");
+                if(a.Name.Length==0){w.ClearPin(pad.Name);return;}
+                if(!string.IsNullOrEmpty(pad.Variant))throw Reject("该引脚需尚未实现的系统复用条件："+pad.Variant);
+                var pick=Stm32OfficialPinEditing.Choices(pad).FirstOrDefault(c=>Eq.Equals(c.Value,a.Name));
+                if(pick is null)throw Reject("引脚/信号不在设备 XML 中："+pad.Name+" / "+a.Name);
+                if(pick.Value.StartsWith("GPIO_EXTI",StringComparison.Ordinal))throw Reject("此 EXTI 共享 IRQ 映射尚未在原生规则中实现。");
+                if(Stm32OfficialPinEditing.OwnerOf(w.Pins,pad.Name,pick) is string other)throw Reject("信号已分配："+other);
+                w.ClearPin(pad.Name);w.Pins[pad.Name]=pick.Value;
+                if(pick.Family=="GPIO")w.Ips.Add("GPIO");else if(w.D.Peripherals.FirstOrDefault(p=>pick.Value.StartsWith(p.Instance+"_",StringComparison.OrdinalIgnoreCase)) is {} ip)w.Ips.Add(ip.Instance);
+                return;
+            }
+            case Stm32OfficialActionKind.GpioParameter:
+            {
+                var pin=w.Pad(a.Target);
+                if(!w.Pins.TryGetValue(pin.Name,out var signal))throw Reject("不能设置未分配引脚的参数。");
+                if(a.Name=="GPIO_Label")
+                { if(!Stm32OfficialPinEditing.ValidLabel(a.Value))throw Reject("标签必须为合法 C 标识符。"); }
+                else
+                {
+                    var gpio=w.D.Peripherals.FirstOrDefault(p=>p.Name is "GPIO" or "GPIO_EXT" or "LPGPIO")??throw Reject("设备没有 GPIO 模式元数据。");
+                    var pick=Stm32OfficialPinEditing.Choices(pin,signal).First(c=>Eq.Equals(c.Value,signal));
+                    var field=Stm32PinGpioFields.For(db.LoadProfile(gpio),pick).FirstOrDefault(f=>Eq.Equals(f.Parameter.Name,a.Name));
+                    if(field is null||!field.Choices.Any(c=>Eq.Equals(c.Value,a.Value)&&string.IsNullOrEmpty(c.Condition)))throw Reject("此 GPIO 参数/条件值尚未实现原生确认："+a.Name);
+                }
+                Set(w,pin.Name+"."+a.Name,a.Value);
+                var key=pin.Name+".GPIOParameters";
+                var fields=(w.V.GetValueOrDefault(key)??"").Split(',',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries).ToHashSet(Eq);
+                fields.Add(a.Name);w.V[key]=string.Join(',',fields.Order(StringComparer.Ordinal));w.Auto.Remove(pin.Name);return;
+            }
+            case Stm32OfficialActionKind.Mode:
+                ChangeMode(w,a.Target,null,a.Name);return;
+            case Stm32OfficialActionKind.ModeReset:
+                ChangeMode(w,a.Target,null,null,a.Name);return;
+            case Stm32OfficialActionKind.IpParameter:
+            {
+                var ip=w.D.Peripherals.FirstOrDefault(p=>Eq.Equals(p.Instance,a.Target))??throw Reject("外设不存在。");
+                if(Eq.Equals(ip.Instance,"RCC"))throw Reject("RCC 参数必须使用原生时钟树事务。");
+                if(!w.Pins.Any(p=>w.OwnsPin(p.Key,ip.Instance))&&!w.Ips.Contains(ip.Instance))throw Reject("请先启用对应外设模式。");
+                var profile=db.LoadProfile(ip);
+                var modeNames=w.Pins.Where(p=>w.OwnsPin(p.Key,ip.Instance)).Select(p=>w.V.GetValueOrDefault(p.Key+".Mode")??"").Where(x=>x.Length>0).ToHashSet(Eq);
+                var param=profile.Parameters.FirstOrDefault(p=>Eq.Equals(p.Name,a.Name))??throw Reject("外设无此参数。");
+                // Delay coupled parameters until the relevant constraints are implemented.
+                if(!param.Visible||param.Conditions.Count>0||(!modeNames.Any()&&!Eq.Equals(ip.Instance,"SYS")))throw Reject("该参数包含未实现的模式/条件依赖。");
+                if(param.Choices.Count>0)
+                {
+                    if(!param.Choices.Any(c=>c.Value==a.Value&&string.IsNullOrWhiteSpace(c.Condition)))throw Reject("参数值不是可确认的无条件选项。");
+                }
+                else if(!decimal.TryParse(a.Value,NumberStyles.Number,CultureInfo.InvariantCulture,out decimal n)||
+                    !decimal.TryParse(param.Minimum,NumberStyles.Number,CultureInfo.InvariantCulture,out decimal min)||
+                    !decimal.TryParse(param.Maximum,NumberStyles.Number,CultureInfo.InvariantCulture,out decimal max)||n<min||n>max)
+                    throw Reject("参数还没有完整的原生数值范围或超出声明范围。");
+                // Constrained/ref-mode-dependent parameter implementations are intentionally conservative.
+                bool declared=profile.Modes.Where(m=>modeNames.Contains(m.Name)).Any(m=>m.Parameters.Contains(param.Name,Eq));
+                if(!declared)throw Reject("未确认该参数属于当前有效模式。");
+                Set(w,ip.Instance+"."+param.Name,a.Value);AddIpParameter(w,ip.Instance,param.Name);return;
+            }
+            default: throw Reject("原生引擎暂未支持此事务："+a.Kind+"，没有修改工程。");
+        }
+    }
+    private static readonly Dictionary<string,HashSet<string>> KnownModes=new(Eq)
+    {
+        ["USART"]=new(Eq){"Asynchronous"},["UART"]=new(Eq){"Asynchronous"},["LPUART"]=new(Eq){"Asynchronous"},
+        ["SPI"]=new(Eq){"Full_Duplex_Master"},["I2C"]=new(Eq){"I2C"},["FDCAN"]=new(Eq){"FDCAN_Activate"},
+        ["DEBUG"]=new(Eq){"Serial_Wire"},["SYS"]=new(Eq){"Serial_Wire","SysTick"},
+        ["RCC"]=new(Eq){"HSE-External-Clock-Source","HSE-External-Oscillator","LSE-External-Clock-Source","LSE-External-Oscillator"}
+    };
+    private sealed record Rule(string Group,string Mode,string[] Signals,bool[] Virtual);
+    private Rule Inspect(Working w,Stm32OfficialIp ip,string mode,string? group)
+    {
+        if(!KnownModes.TryGetValue(ip.Name,out var whitelist)||!whitelist.Contains(mode))throw Reject("该外设模式的原生约束尚未完整实现："+ip.Instance+" / "+mode);
+        var profile=db.LoadProfile(ip);
+        if(!File.Exists(profile.SourceFile)||!Stm32OfficialPeripheralEditing.Modes(db,ip).Contains(mode,Eq))throw Reject("设备 XML 无此工作模式："+mode);
+        var x=Xml.GetOrAdd(profile.SourceFile,f=>XDocument.Load(f,LoadOptions.None));
+        var choices=x.Descendants().Where(e=>Kind(e,"Mode")&&Eq.Equals(Attr(e,"Name"),mode)&&!e.Descendants().Any(d=>Kind(d,"Mode"))).ToArray();
+        if(choices.Length!=1)throw Reject("此模式存在多个条件变体，暂不能独立确认。");
+        var leaf=choices[0];
+        if(leaf.AncestorsAndSelf().Any(e=>Attr(e,"RemoveCondition").Length>0||Attr(e,"Condition").Length>0)||leaf.Descendants().Any(e=>Kind(e,"Condition")||Kind(e,"RemoveCondition")||Attr(e,"Condition").Length>0||Attr(e,"RemoveCondition").Length>0))
+            throw Reject("模式含尚未解析的条件约束："+mode);
+        foreach(var condition in leaf.AncestorsAndSelf().Where(e=>Kind(e,"Mode")||Kind(e,"ModeLogicOperator")||Kind(e,"IP")).SelectMany(e=>e.Elements().Where(c=>Kind(c,"Condition"))))
+        {
+            var expression=Attr(condition,"Expression");
+            if(ip.Name=="SPI"&&expression=="!I2S$IpNumber_Used")
+            {
+                string suffix=new string(ip.Instance.Reverse().TakeWhile(char.IsDigit).Reverse().ToArray());
+                if(suffix.Length==0||w.Ips.Contains("I2S"+suffix)||w.Pins.Values.Any(v=>v.StartsWith("I2S"+suffix+"_",StringComparison.OrdinalIgnoreCase)))
+                    throw Reject("同编号 I2S 已占用或无法确认：SPI/I2S 互斥。");
+            }
+            else throw Reject("尚未实现的外设父模式条件："+expression);
+        }
+        // USB_OR_CAN semaphore is referenced by other IPs; do not start a CAN mode alongside
+        // imported USB/CAN combination whose cross-IP constraints cannot yet be proven.
+        if(ip.Name=="FDCAN"&&w.Ips.Any(i=>i.StartsWith("USB",StringComparison.OrdinalIgnoreCase)))throw Reject("USB/CAN 联合配置的原生约束尚未完整实现。");
+        var ops=leaf.Elements().Where(e=>Kind(e,"SignalLogicalOp")).ToArray();
+        if(ops.Length!=1||Attr(ops[0],"Name")!="AND"||ops[0].Elements().Any(e=>!Kind(e,"Signal")||e.HasElements))
+            throw Reject("模式信号逻辑不是当前原生实现的必选 AND 集。");
+        var groupName=leaf.Ancestors().FirstOrDefault(e=>Kind(e,"Mode")) is {} outer?Attr(outer,"Name"):mode;
+        var raw=ops[0].Elements().Select(e=>Attr(e,"Name")).ToArray();
+        if(raw.Length==0||raw.Any(t=>string.IsNullOrWhiteSpace(t)))throw Reject("模式没有确证的必需信号。");
+        var virtuals=new List<bool>();var full=new List<string>();
+        foreach(string local in raw)
+        {
+            var refs=x.Descendants().Where(e=>Kind(e,"RefSignal")&&Eq.Equals(Attr(e,"Name"),local)).ToArray();
+            if(refs.Length!=1||refs[0].Attributes().Any(a=>a.Name.LocalName is "ShareableGroupName" or "ExclusiveGroupName" or "Condition")||refs[0].Descendants().Any(e=>Kind(e,"Condition")))
+                throw Reject("信号具有未实现的共享/条件约束："+local);
+            virtuals.Add(Eq.Equals(Attr(refs[0],"Virtual"),"true"));full.Add(ip.Instance+"_"+local);
+        }
+        return new(group??groupName,mode,full.ToArray(),virtuals.ToArray());
+    }
+    private void ChangeMode(Working w,string instance,string? group,string? mode,string? resetOnly=null)
+    {
+        var ip=w.D.Peripherals.FirstOrDefault(i=>Eq.Equals(i.Instance,instance))??throw Reject("设备无此外设："+instance);instance=ip.Instance;
+        var existing=w.Pins.Where(x=>w.OwnsPin(x.Key,instance)&&w.V.ContainsKey(x.Key+".Mode")).ToArray();
+        var allowedOld=new HashSet<string>(Eq);
+        if(group is not null)
+        {
+            var g=Stm32OfficialSystemModes.Groups(w.D,db.LoadProfile(ip)).FirstOrDefault(x=>Eq.Equals(x.Name,group))??throw Reject("设备没有该模式组。");
+            if(string.IsNullOrEmpty(mode)&&!g.AllowDisable&&resetOnly is null)throw Reject("此系统组必须保留一个选择。");
+            if(mode is not null&&!g.Options.Any(o=>Eq.Equals(o.Name,mode)))throw Reject("模式不属于所选系统组。");
+            allowedOld.UnionWith(g.Options.Select(x=>x.Name));
+        }
+        else
+        {
+            if(KnownModes.TryGetValue(ip.Name,out var set))allowedOld.UnionWith(set);
+            if(group is null&&Eq.Equals(ip.Instance,"RCC")&&mode is not null)
+            {
+                string clock=mode.StartsWith("HSE",StringComparison.Ordinal)?"HSE":mode.StartsWith("LSE",StringComparison.Ordinal)?"LSE":"";
+                if(clock.Length==0)throw Reject("RCC 模式尚未实现。");
+                allowedOld.RemoveWhere(x=>!x.StartsWith(clock,StringComparison.Ordinal));
+            }
+        }
+        if(resetOnly is not null){if(!allowedOld.Contains(resetOnly))throw Reject("此模式重置尚未实现。");allowedOld.IntersectWith([resetOnly]);}
+        Rule? rule=mode is null?null:Inspect(w,ip,mode,group);
+        if(rule is null&&existing.Length>0&&!existing.Any(p=>allowedOld.Contains(w.V.GetValueOrDefault(p.Key+".Mode")??"")))
+            throw Reject("当前模式来自尚未支持的配置，不能安全移除。");
+        if(group is null&&instance!="RCC"&&existing.Any(p=>!allowedOld.Contains(w.V.GetValueOrDefault(p.Key+".Mode")??"")))
+            throw Reject("该外设还有未知原生模式，不能安全改变。");
+        foreach(var prior in existing.Where(p=>allowedOld.Contains(w.V.GetValueOrDefault(p.Key+".Mode")??"")).ToArray())
+        {
+            if(mode is not null&&Eq.Equals(w.V.GetValueOrDefault(prior.Key+".Mode"),mode))continue;
+            if(w.UserOwned(prior.Key)||!w.Auto.TryGetValue(prior.Key,out var owned)||!Eq.Equals(owned.Instance,instance))
+                throw Reject("原有用户配置或锁定引脚不能自动移除："+prior.Key);
+            w.ClearPin(prior.Key);
+        }
+        if(rule is null)
+        {
+            if(!w.Pins.Any(p=>w.OwnsPin(p.Key,instance))&&!(instance is "SYS" or "RCC" or "NVIC"))w.Ips.Remove(instance);
+            return;
+        }
+        // Ordered DFS over actual chip data, preserving assigned/manual/locked positions and all other modes.
+        var assignments=new List<(string Pin,string Signal)>();
+        bool Route(int n)
+        {
+            if(n==rule.Signals.Length)return true;
+            string signal=rule.Signals[n];
+            var existingSignal=w.Pins.FirstOrDefault(p=>Eq.Equals(p.Value,signal));
+            if(existingSignal.Key is not null)
+            {
+                var oldMode=w.V.GetValueOrDefault(existingSignal.Key+".Mode");
+                if(oldMode?.Length>0&&!Eq.Equals(oldMode,mode))return false;
+                assignments.Add((existingSignal.Key,signal));if(Route(n+1))return true;assignments.RemoveAt(assignments.Count-1);return false;
+            }
+            var candidates=w.D.Pins.Where(p=>p.IsVirtual==rule.Virtual[n]&&(p.IsVirtual||p.IsIo)&&p.Variant.Length==0&&!w.Pins.ContainsKey(p.Name)&&!w.Locked(p.Name)&&w.PositionFree(p)&&p.Signals.Any(s=>Eq.Equals(s.Name,signal)))
+                .OrderBy(p=>PinPriority(w.D.Entry.ReferenceName,instance,signal,p.Name)).ThenBy(p=>p.Name,StringComparer.Ordinal);
+            foreach(var pin in candidates)
+            {
+                bool duplicate=assignments.Any(a=>Eq.Equals(a.Pin,pin.Name)||(!pin.IsVirtual&&Eq.Equals(w.Pad(a.Pin).Position,pin.Position)));
+                if(duplicate)continue;
+                assignments.Add((pin.Name,signal));if(Route(n+1))return true;assignments.RemoveAt(assignments.Count-1);
+            }
+            return false;
+        }
+        if(!Route(0))throw Reject("没有满足实际封装、已用引脚和锁定约束的完整路由；原工程不变。");
+        foreach(var (pin,signal) in assignments)
+        {
+            if(!w.Pins.ContainsKey(pin)){w.Pins[pin]=signal;w.Auto[pin]=new(instance,pin,signal);}
+            Set(w,pin+".Mode",mode!);
+        }
+        w.Ips.Add(instance);
+    }
+    private static int PinPriority(string reference,string instance,string signal,string pin)
+    {
+        // These specific tested defaults are routing priorities, not global rules. Other variants use deterministic legal search.
+        string preferred="";
+        if(reference is "STM32F407VGTx" or "STM32F407ZGTx" or "STM32F103C8Tx")
+            preferred=signal switch{"USART1_TX"=>"PA9","USART1_RX"=>"PA10","USART2_TX"=>"PA2","USART2_RX"=>"PA3","SPI1_SCK"=>"PA5","SPI1_MISO"=>"PA6","SPI1_MOSI"=>"PA7","I2C1_SCL"=>"PB6","I2C1_SDA"=>"PB7",_=>""};
+        else if(reference=="STM32H743ZITx")
+            preferred=signal switch{"USART1_TX"=>"PB6","USART1_RX"=>"PB7","USART2_TX"=>"PD5","USART2_RX"=>"PD6","I2C1_SCL"=>"PB8","I2C1_SDA"=>"PB9",_=>""};
+        else if(reference=="STM32G474RETx")
+            preferred=signal switch{"USART1_TX"=>"PC4","USART1_RX"=>"PC5","SPI1_SCK"=>"PA5","SPI1_MISO"=>"PA6","SPI1_MOSI"=>"PA7","I2C1_SCL"=>"PA13","I2C1_SDA"=>"PA14",_=>""};
+        else if(reference=="STM32H723VGTx")
+            preferred=signal switch{"FDCAN1_RX"=>"PA11","FDCAN1_TX"=>"PA12","FDCAN2_RX"=>"PB12","FDCAN2_TX"=>"PB13",_=>""};
+        return preferred.Length>0&&(Eq.Equals(pin,preferred)||pin.StartsWith(preferred+" ",StringComparison.Ordinal)||pin.StartsWith(preferred+"-",StringComparison.Ordinal))?0:1;
+    }
+
+    private static Stm32OfficialProject Adopt(Working w,string ioc)
+    {
+        var p=w.P; p.InitialIoc=ioc;p.Actions.Clear();p.VerifiedIoc=ioc;p.ValidationSource="Native";
+        p.VerifiedFingerprint=Stm32OfficialProjectStore.Fingerprint(p);
+        p.AutomaticPeripheralPins=w.Auto.Values.Where(a=>w.Pins.TryGetValue(a.Pin,out var actual)&&Eq.Equals(actual,a.Signal)).OrderBy(a=>a.Pin,StringComparer.Ordinal).ToList();
+        p.ConfirmedPeripheralModes=w.D.Peripherals
+            .Select(ip=>new {ip.Instance,Modes=w.Pins.Where(x=>w.OwnsPin(x.Key,ip.Instance)).Select(x=>w.V.GetValueOrDefault(x.Key+".Mode")).OfType<string>().Where(x=>x.Length>0).Distinct(Eq).ToArray()})
+            .Where(x=>x.Modes.Length>0).ToDictionary(x=>x.Instance,x=>x.Modes,Eq);
+        return p;
+    }
+    private string RefreshClock(Working w)=>w.Text(); // wired to Stm32NativeClock.ApplyDefaults after the solver integration
+    public Stm32PeripheralModeChange Confirm(Stm32OfficialProject project,IEnumerable<Stm32OfficialAction>? extra=null,CancellationToken token=default)
+    {
+        try
+        {
+            token.ThrowIfCancellationRequested(); var w=Prepare(project);
+            foreach(var a in (project.Actions??[]).Concat(extra??[])){token.ThrowIfCancellationRequested();Apply(w,a);}
+            w.CheckStructure();var ioc=RefreshClock(w);token.ThrowIfCancellationRequested();
+            return new(true,Adopt(w,ioc),LocalLog,[]);
+        }
+        catch(Exception e) when(e is InvalidDataException or ArgumentException or IOException or InvalidOperationException){return Failed(e.Message);}
+    }
+    public Task<Stm32OfficialRun> ValidateAsync(Stm32OfficialProject p,Action<string>? progress=null,CancellationToken cancellationToken=default)
+    {
+        var r=Confirm(p,null,cancellationToken);return Task.FromResult(r.Succeeded?new Stm32OfficialRun(true,r.Project!.VerifiedIoc,r.Log,[]):Failure(string.Join("\n",r.Errors)));
+    }
+    private Stm32PeripheralModeChange Transaction(Stm32OfficialProject p,IReadOnlyList<(string Instance,string? Group,string? Mode,string? Reset)> edits,CancellationToken ct)
+    {
+        var start=Confirm(p,null,ct);if(!start.Succeeded)return start;
+        try
+        {
+            var w=Prepare(start.Project!);w.CheckEditableContext();
+            var before=w.Text();var auto=Stm32OfficialPeripheralEditing.ExistingAutoPins(w.P,before);
+            foreach(var (ip,group,mode,reset) in edits){ct.ThrowIfCancellationRequested();ChangeMode(w,ip,group,mode,reset);}
+            w.CheckStructure();string after=w.Text();var targetNames=edits.Select(x=>x.Instance).ToHashSet(Eq);
+            var transition=edits.Count>1?Stm32OfficialPeripheralEditing.CheckBatchTransition(w.P,w.D,targetNames,before,after,auto):
+                Stm32OfficialPeripheralEditing.CheckTransition(w.P,w.D,edits[0].Instance,before,after,auto);
+            if(transition.Count>0)return Failed(string.Join("\n",transition));
+            var ioc=RefreshClock(w);ct.ThrowIfCancellationRequested();
+            return new(true,Adopt(w,ioc),LocalLog,[]);
+        }
+        catch(Exception e)when(e is InvalidDataException or IOException or ArgumentException or InvalidOperationException){return Failed(e.Message);}
+    }
+    public Task<Stm32PeripheralModeChange> ChangePeripheralModeAsync(Stm32OfficialProject p,string instance,string? mode,Action<string>? progress=null,CancellationToken cancellationToken=default)
+        =>Task.FromResult(Transaction(p,[(instance,null,mode,null)],cancellationToken));
+    public Task<Stm32PeripheralModeChange> ChangePeripheralGroupAsync(Stm32OfficialProject p,string instance,string group,string? mode,Action<string>? progress=null,CancellationToken cancellationToken=default)
+        =>Task.FromResult(Transaction(p,[(instance,group,mode,null)],cancellationToken));
+    public Task<Stm32PeripheralModeChange> ResetPeripheralGroupOptionAsync(Stm32OfficialProject p,string instance,string group,string option,Action<string>? progress=null,CancellationToken cancellationToken=default)
+        =>Task.FromResult(Transaction(p,[(instance,group,null,option)],cancellationToken));
+    public Task<Stm32PeripheralModeChange> ChangePeripheralModesAsync(Stm32OfficialProject p,IReadOnlyList<Stm32PeripheralModeRequest> requests,Action<string>? progress=null,CancellationToken cancellationToken=default)
+        =>Task.FromResult(requests.Count is <1 or >32||requests.Select(r=>r.Instance).Distinct(Eq).Count()!=requests.Count?Failed("批量必须选择 1–32 个不同外设。"):Transaction(p,requests.Select(r=>(r.Instance,(string?)null,(string?)r.Mode,(string?)null)).ToArray(),cancellationToken));
+    public Task<Stm32OfficialRun> QueryAsync(Stm32OfficialProject p,string kind,string target,Action<string>? progress=null,CancellationToken cancellationToken=default)
+    {
+        var r=Confirm(p,null,cancellationToken);if(!r.Succeeded)return Task.FromResult(Failure(string.Join("\n",r.Errors)));
+        var device=Device(p);var ip=device.Peripherals.FirstOrDefault(x=>Eq.Equals(x.Instance,target));
+        if(ip is null)return Task.FromResult(Failure("当前芯片没有此外设。"));
+        var profile=db.LoadProfile(ip);string[] lines;
+        switch(kind)
+        {
+            case "modes":lines=Stm32OfficialPeripheralEditing.Modes(db,ip).ToArray();break;
+            case "activeModes":lines=Stm32OfficialPeripheralEditing.ActiveModes(r.Project!,target).ToArray();break;
+            case "profile":case "parameters":lines=profile.Parameters.Select(v=>v.Name+" : "+v.Type+" / "+v.DefaultValue).ToArray();break;
+            default:return Task.FromResult(Failure("此查询尚未实现原生语义。"));
+        }
+        return Task.FromResult(new Stm32OfficialRun(true,r.Project!.VerifiedIoc,LocalLog+"\n"+string.Join('\n',lines),[],QueryLines:lines));
+    }
+    public Task<Stm32OfficialRun> GenerateAsync(Stm32OfficialProject p,string output,Action<string>? progress=null,CancellationToken cancellationToken=default)
+        =>Task.FromResult(Failure("原生工程生成器尚未集成；不会启动 STM32CubeMX。"));
+}

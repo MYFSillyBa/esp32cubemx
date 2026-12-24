@@ -437,112 +437,11 @@ public sealed partial class Stm32CubeMxEngine
 
     private sealed record ProcessResult(int ExitCode, string Log, IReadOnlyList<string> Errors, IReadOnlyList<string> Lines);
 
-    private async Task<ProcessResult> RunCubeMxAsync(string script, string scratch, TimeSpan timeout, Action<string>? progress, CancellationToken cancellationToken)
+    // Retain API compatibility for historical callers, but never launch the vendor JVM.
+    private Task<ProcessResult> RunCubeMxAsync(string script, string scratch, TimeSpan timeout, Action<string>? progress, CancellationToken cancellationToken)
     {
-        var scriptPath = Path.Combine(scratch, "script.txt");
-        File.WriteAllText(scriptPath, script, new UTF8Encoding(false));
-
-        var java = FindJava();
-        if (java is null)
-            return new ProcessResult(-1, "", ["STM32CubeMX JRE (jre/bin/java) was not found in the installation."], []);
-
-        var exe = Path.Combine(_db.InstallationPath, "STM32CubeMX.exe");
-        if (!File.Exists(exe))
-            return new ProcessResult(-1, "", ["STM32CubeMX.exe was not found in the installation."], []);
-
-        await Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            // CubeMX shares some application state even when multiple copies use different
-            // scratch directories and isolated desktops. Serialize our own Windows app
-            // instances, not just windows within one process (the in-process Gate above).
-            using var lease = OperatingSystem.IsWindows()
-                ? await AcquireBackendLeaseAsync(Path.Combine(Path.GetTempPath(), "ESP32CubeMX-CubeMX-backend-v1.lock"), timeout, progress, cancellationToken).ConfigureAwait(false)
-                : null;
-            var info = new ProcessStartInfo(java)
-            {
-                WorkingDirectory = _db.InstallationPath,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                StandardOutputEncoding = Encoding.UTF8,
-                StandardErrorEncoding = Encoding.UTF8
-            };
-            // CubeMX 6.17 opens a modal "Memory Protection Unit for Cortex-M7"
-            // dialog for STM32F7/H7 devices.  In unattended scripting that dialog
-            // blocks the run forever.  MX_SKIP_POPUP is the official CubeMX
-            // system-property switch that skips this prompt.
-            info.ArgumentList.Add("-DMX_SKIP_POPUP=true");
-            info.ArgumentList.Add("-jar");
-            info.ArgumentList.Add(exe);
-            info.ArgumentList.Add("-q");
-            info.ArgumentList.Add(scriptPath);
-
-            using var owned = QuietCubeMx.Start(info);
-            var process = owned.Child;
-
-            var log = new StringBuilder();
-            var lines = new List<string>();
-            var errors = new List<string>();
-            var gate = new object();
-
-            void Append(string line)
-            {
-                lock (gate)
-                {
-                    if (log.Length < MaxLogChars) log.AppendLine(line);
-                    if (lines.Count < MaxQueryLines) lines.Add(line);
-                    if (KoRegex.IsMatch(line)) errors.Add(line.Trim());
-                    else if (PluginErrorRegex.IsMatch(line)) errors.Add(line.Trim());
-                    else if (ExceptionRegex.IsMatch(line)) errors.Add(line.Trim());
-                }
-                try { progress?.Invoke(line); } catch { /* progress must not break the run */ }
-            }
-
-            var stdout = ReadAsync(owned.Output, Append);
-            var stderr = ReadAsync(owned.Error, Append);
-
-            using var timeoutCts = new CancellationTokenSource(timeout);
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
-            int waitingForPrompt = 0;
-            using var monitorStop = CancellationTokenSource.CreateLinkedTokenSource(linked.Token);
-            var promptMonitor = owned.WatchForPromptAsync(message =>
-            {
-                if (Interlocked.Exchange(ref waitingForPrompt, 1) != 0) return;
-                lock (gate) errors.Add(message);
-                try { progress?.Invoke(message); } catch { }
-                linked.Cancel();
-            }, monitorStop.Token);
-            using var registration = linked.Token.Register(() =>
-            {
-                try { if (!process.HasExited) process.Kill(true); } catch { /* best effort */ }
-            });
-
-            try
-            {
-                await process.WaitForExitAsync(linked.Token).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                if (Volatile.Read(ref waitingForPrompt) == 0)
-                    lock (gate) errors.Add(cancellationToken.IsCancellationRequested ? "STM32CubeMX run was cancelled." : "STM32CubeMX run timed out; no external confirmation was performed.");
-            }
-
-            finally { monitorStop.Cancel(); }
-            await promptMonitor.ConfigureAwait(false);
-            try { await Task.WhenAll(stdout, stderr).WaitAsync(TimeSpan.FromSeconds(8)).ConfigureAwait(false); }
-            catch (TimeoutException) { lock (gate) errors.Add("STM32CubeMX 后台输出未正常结束，结果不予采用。"); }
-            lock (gate) return new ProcessResult(process.HasExited ? process.ExitCode : -1, log.ToString(), errors.ToArray(), lines.ToArray());
-        }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or UnauthorizedAccessException or InvalidOperationException)
-        {
-            return new ProcessResult(-1, "", ["无法完成 STM32CubeMX 后台操作（不会切换到可见窗口）：" + ex.Message], []);
-        }
-        finally
-        {
-            Gate.Release();
-        }
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(new ProcessResult(-1,"",["Legacy external engine execution is disabled. Use the independent native C# editor."],[]));
     }
 
     // Exclusive handles are released by Windows if an instance exits unexpectedly. Leave

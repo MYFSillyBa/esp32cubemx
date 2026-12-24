@@ -10,6 +10,7 @@ void Check(bool value,string label){if(!value)throw new Exception("FAIL: "+label
 bool Errors(ProjectConfig p)=>ConfigValidator.Validate(p).Any(d=>d.Severity=="错误");
 var output=Path.GetFullPath(args.FirstOrDefault()??Path.Combine(Path.GetTempPath(),"ESP32CubeMX-tests-"+Guid.NewGuid().ToString("N")));
 Directory.CreateDirectory(output);
+if(args.Contains("--native-transaction")) { Console.WriteLine($"{await Stm32NativeTransactionTests.Run()} native transaction checks passed."); return; }
 if(args.Contains("--backend-queue-hold")) { await Stm32BackendQueueTests.HoldAsync(output); return; }
 if(args.Contains("--system-group-remaining")) { Console.WriteLine($"{await Stm32SystemGroupTests.RunRemainingAsync(output)} independent system groups remaining checks passed.");return; }
 if(args.Contains("--system-group-only")) { Console.WriteLine($"{Stm32SystemGroupTests.Run()} system group logic checks passed."); return; }

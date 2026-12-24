@@ -83,6 +83,8 @@ public sealed class Stm32OfficialProject
     public List<Stm32PeripheralAutoPin> AutomaticPeripheralPins { get; set; } = [];
     public Dictionary<string,string[]> ConfirmedPeripheralModes { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public string VerifiedFingerprint { get; set; } = "";
+    // Native denotes explicitly supported local structural/rule validation, not CubeMX certification.
+    public string ValidationSource { get; set; } = "";
 }
 
 public static class Stm32OfficialProjectStore

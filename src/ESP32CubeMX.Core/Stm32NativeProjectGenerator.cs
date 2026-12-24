@@ -77,7 +77,9 @@ public static partial class Stm32NativeProjectGenerator
             var model = ReadModel(spec, device, ioc, project.VerifiedIoc);
             var coreIp = new HashSet<string>(["RCC","PWR","SYS","NVIC","DEBUG","GPIO"],Eq);
             foreach (var mode in project.ConfirmedPeripheralModes ?? new(Eq))
-                if ((mode.Value?.Length??0)>0 && !coreIp.Contains(mode.Key) && !model.Uarts.Any(u=>Eq.Equals(u.Instance,mode.Key)))
+                if ((mode.Value?.Length??0)>0 && !coreIp.Contains(mode.Key) && !model.Uarts.Any(u=>Eq.Equals(u.Instance,mode.Key))
+                    && !(spec.Family=="H7"&&mode.Key=="MEMORYMAP"&&mode.Value!.SequenceEqual(new[]{"CurAppReg"},StringComparer.Ordinal)
+                        && Read(ioc,"VP_MEMORYMAP_VS_MEMORYMAP.Mode")=="CurAppReg"))
                     throw Bad($"Confirmed mode on '{mode.Key}' is not implemented by native generation.");
             var sourceFiles = new List<string>();
             void Source(string path,string data){Text(path,data);sourceFiles.Add(path);}

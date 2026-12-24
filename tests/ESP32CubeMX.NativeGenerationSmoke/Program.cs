@@ -146,4 +146,46 @@ bool legacyRefused=false;
 try{Stm32ProjectGenerator.Generate(legacy,legacyPath);}catch(InvalidDataException){legacyRefused=true;}
 Check(legacyRefused&&legacyBefore.SequenceEqual(File.ReadAllBytes(legacyMain)),"legacy protected outside-marker file");
 
+
+// Actual native editor pipeline (not a hand-constructed IOC): default H7
+// virtual MEMORYMAP/CORTEX seed and historical HSI-divider XML alias.
+var engine=new Stm32NativeEngine(db);
+foreach(var target in new[]{"STM32F407VGTx","STM32H723VGTx"})
+{
+    var ep=Stm32OfficialProjectStore.Create(db.Entries.First(x=>x.ReferenceName==target));
+    ep.Name="Live"+target;ep.LibraryCopyMode="copy as reference";
+    var confirmed=engine.Confirm(ep);
+    Check(confirmed.Succeeded&&confirmed.Project is not null,target+" fresh native Confirm");
+    var gpio=engine.Confirm(confirmed.Project!,[new Stm32OfficialAction(Stm32OfficialActionKind.Pin,"PB0","GPIO_Output")]);
+    Check(gpio.Succeeded&&gpio.Project is not null,target+" native GPIO");
+    var uart=await engine.ChangePeripheralModeAsync(gpio.Project!,"USART1","Asynchronous");
+    Check(uart.Succeeded&&uart.Project is not null,target+" native USART1");
+    ep=uart.Project!;
+    await Emit(ep);
+    if(target=="STM32H723VGTx")
+    {
+        var actual=Stm32IocDocument.Parse(ep.VerifiedIoc);
+        Check(Stm32IocDocument.GetValue(actual,"VP_MEMORYMAP_VS_MEMORYMAP.Mode")=="CurAppReg","H723 default native MemoryMap context");
+        Check(Stm32IocDocument.GetValue(actual,"RCC.HSIDiv") is "RCC_PLLSAIDIVR_1" or "RCC_HSI_DIV1","H723 native HSI divisor");
+        foreach(var test in new[]{("bad-memory","VP_MEMORYMAP_VS_MEMORYMAP.Mode=CurAppReg","VP_MEMORYMAP_VS_MEMORYMAP.Mode=UnknownContext"),
+            ("custom-cortex","Mcu.IP0=CORTEX_M7","Mcu.IP0=CORTEX_M7\nCORTEX_M7.IPParameters=MPU")})
+        {
+            var badProject=Stm32OfficialProjectStore.Clone(ep);
+            string badSnapshot=badProject.VerifiedIoc.Replace(test.Item2,test.Item3,StringComparison.Ordinal);
+            Check(badSnapshot!=badProject.VerifiedIoc,"patched fixture "+test.Item1);
+            Stm32OfficialProjectStore.AdoptUnqueriedSnapshot(badProject,badSnapshot,Stm32OfficialProjectStore.Fingerprint(badProject));
+            string outPath=Path.Combine(output,test.Item1);
+            var rejected=await Stm32NativeProjectGenerator.GenerateAsync(db,badProject,outPath);
+            Check(!rejected.Succeeded&&!Directory.Exists(outPath),"H723 rejected "+test.Item1);
+        }
+        var badClock=Stm32OfficialProjectStore.Clone(ep);
+        var map=new Dictionary<string,string>(Stm32IocDocument.Parse(badClock.VerifiedIoc),StringComparer.Ordinal);
+        map.Remove("RCC.HSIDiv.Ext");map["RCC.HSIDiv"]="RCC_PLLSAIDIVR_3";
+        Stm32OfficialProjectStore.AdoptUnqueriedSnapshot(badClock,Stm32NativeEngine.Serialize(map),Stm32OfficialProjectStore.Fingerprint(badClock));
+        string badClockDir=Path.Combine(output,"BadH7HsiDiv");
+        var response=await Stm32NativeProjectGenerator.GenerateAsync(db,badClock,badClockDir);
+        Check(!response.Succeeded&&!Directory.Exists(badClockDir),"H723 rejected unknown HSI divider");
+    }
+}
+
 Console.WriteLine($"PASS {checks} assertions; output={output}");

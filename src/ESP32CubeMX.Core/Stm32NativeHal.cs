@@ -16,9 +16,25 @@ public static partial class Stm32NativeProjectGenerator
         var pins=new List<PinUse>();
         bool f1=spec.Family=="F1";
         var active=Stm32IocDocument.ActivePins(ioc);
+        bool defaultH7Memory=spec.Family=="H7" &&
+            active.TryGetValue("VP_MEMORYMAP_VS_MEMORYMAP",out string? memorySignal) &&
+            memorySignal=="MEMORYMAP_VS_MEMORYMAP" &&
+            Read(values,"VP_MEMORYMAP_VS_MEMORYMAP.Mode")=="CurAppReg";
+        if(spec.Family=="H7" && (values.Any(p=>
+            (p.Key.StartsWith("MEMORYMAP.",StringComparison.OrdinalIgnoreCase)||
+             p.Key.StartsWith("CORTEX_M7.",StringComparison.OrdinalIgnoreCase))&&!string.IsNullOrWhiteSpace(p.Value)) ||
+            values.Any(p=>p.Key.StartsWith("VP_MEMORYMAP_VS_MEMORYMAP.",StringComparison.OrdinalIgnoreCase) &&
+                p.Key is not ("VP_MEMORYMAP_VS_MEMORYMAP.Mode" or "VP_MEMORYMAP_VS_MEMORYMAP.Signal" or "VP_MEMORYMAP_VS_MEMORYMAP.Locked") &&
+                !string.IsNullOrWhiteSpace(p.Value))))
+            throw Bad("Custom Cortex-M7 or MEMORYMAP/MPU/cache settings are not implemented by the standalone linker profile.");
         foreach(var (pad,signal) in active)
         {
             var sig=signal.Trim();
+            if(pad=="VP_MEMORYMAP_VS_MEMORYMAP"||sig.StartsWith("MEMORYMAP_",StringComparison.Ordinal))
+            {
+                if(defaultH7Memory&&pad=="VP_MEMORYMAP_VS_MEMORYMAP"&&sig=="MEMORYMAP_VS_MEMORYMAP")continue;
+                throw Bad("Unsupported MEMORYMAP context; only the verified default CurAppReg is accepted by the single-core linker profile.");
+            }
             if(sig.StartsWith("SYS_",StringComparison.OrdinalIgnoreCase) || sig.StartsWith("DEBUG_",StringComparison.OrdinalIgnoreCase))
             {
                 if(!(sig.Contains("Systick",StringComparison.OrdinalIgnoreCase)||sig.Contains("SysTick",StringComparison.OrdinalIgnoreCase)
@@ -152,6 +168,7 @@ public static partial class Stm32NativeProjectGenerator
             var match=Regex.Match(k,@"^Mcu\.IP([0-9]+)$",RegexOptions.CultureInvariant);
             if(!match.Success||counted&&int.Parse(match.Groups[1].Value,CultureInfo.InvariantCulture)>=num)continue;
             if(core.Contains(v)||uarts.Any(u=>Eq.Equals(u.Instance,v)))continue;
+            if(spec.Family=="H7"&&(v=="CORTEX_M7"||v=="MEMORYMAP"&&defaultH7Memory))continue;
             throw Bad($"Active peripheral '{v}' needs a native HAL renderer; it was not silently skipped.");
         }
         if(Read(values,"SYS.TimebaseSource") is string ts && !ts.Contains("SysTick",StringComparison.OrdinalIgnoreCase))
@@ -226,7 +243,12 @@ public static partial class Stm32NativeProjectGenerator
         string pllSrc=field("PLLSource","PLLSourceVirtual")??(f1?"RCC_PLLSOURCE_HSI_DIV2":"RCC_PLLSOURCE_HSI");
         if(pll && !(pllSrc=="RCC_PLLSOURCE_HSE"||pllSrc==(f1?"RCC_PLLSOURCE_HSI_DIV2":"RCC_PLLSOURCE_HSI")||
             h7&&pllSrc=="RCC_PLLSOURCE_CSI"))throw Bad($"Unsupported PLL source '{pllSrc}'.");
-        int hsiDiv=h7?divide(field("HSIDiv")??(field("HSIState")?.StartsWith("RCC_HSI_DIV",StringComparison.Ordinal)==true?field("HSIState"):null),1,1,2,4,8):1;
+        var hsiDivValue=field("HSIDiv")??(field("HSIState")?.StartsWith("RCC_HSI_DIV",StringComparison.Ordinal)==true?field("HSIState"):null);
+        // RCC-STM32H7/H723 official HSIDiv XML enumerates these four historical
+        // tokens with literal numeric labels 1/2/4/8; they are not HAL C macros.
+        if(h7 && Regex.IsMatch(hsiDivValue??"", @"^RCC_PLLSAIDIVR_[1248]$", RegexOptions.CultureInvariant))
+            hsiDivValue=hsiDivValue![^1..];
+        int hsiDiv=h7?divide(hsiDivValue,1,1,2,4,8):1;
         // Some extended snapshots describe the enabled oscillator as HSI_ON instead
         // of its separate divider; the H7 divider key is authoritative when present.
         long hsiRate=hsi/hsiDiv;

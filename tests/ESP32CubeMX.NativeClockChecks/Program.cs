@@ -3,6 +3,8 @@ using System.Diagnostics;
 using System.Globalization;
 var db=Stm32OfficialDatabase.Open(Stm32OfficialDatabase.DiscoverInstallation()??throw new Exception("Missing static device XML"));
 if(args.Length==2&&args[0]=="--coverage")return ClockCoverage.Run(db,args[1]);
+if(args.Length==3&&args[0]=="--witness")return WitnessCorpus.Run(db,args[1],args[2]);
+if(args.Length==2&&args[0]=="--catalog")return ClockCatalog.Run(db,args[1]);
 int checks=0;void Check(bool ok,string label){if(!ok)throw new InvalidDataException(label);checks++;}
 static string? Raw(string i,string f)=>Stm32ClockReadback.Raw(Stm32ClockReadback.Fields(i),f);
 Stm32OfficialDevice Device(string r)=>db.LoadDevice(db.Entries.First(e=>e.ReferenceName==r));
@@ -28,10 +30,26 @@ foreach(var (name,hsi) in new[]{("STM32H723VGTx","64000000"),("STM32H743VITx","6
     Check(values.ContainsKey("RCC.HSE_VALUE.Ext")&&values.ContainsKey("RCC.SYSCLKSource.Ext"),"fresh physical source and mux selectors present: "+name);
 }
 {
-    var h=Device("STM32H723VGTx");string original="Mcu.UserName=STM32H723VGTx\nRCC.QSPIFreq_Value=314159\nRCC.IPParameters=QSPIFreq_Value\n";
+    var h=Device("STM32H723VGTx");string original="Mcu.UserName=STM32H723VGTx\nRCC.UnsupportedClockFreq_Value=314159\nRCC.IPParameters=UnsupportedClockFreq_Value\n";
     Check(Stm32NativeClock.ApplyDefaults(db,h,original)==original,"unknown imported output preserved byte-for-byte");
     try{Stm32NativeClock.ApplyDefaults(db,h,original,true);throw new Exception("uncertain historic frequency incorrectly accepted");}
-    catch(InvalidDataException ex){Check(ex.Message.Contains("QSPIFreq_Value"),"strict RCC changes roll back and name unresolved historical output");}
+    catch(InvalidDataException ex){Check(ex.Message.Contains("UnsupportedClockFreq_Value"),"strict RCC changes roll back and name unresolved historical output");}
+}
+// Representative corrections proved by historic initialization witnesses, never
+// by the stored derived output as a graph input.
+foreach(var (part,node,frequency) in new (string,string,decimal)[]{
+    ("STM32F412RETx","I2S1output",96000000),
+    ("STM32F413RGTx","I2S2output",96000000),
+    ("STM32H7A3IGTx","DFSDM2output",64000000),
+    ("STM32H723VETx","QSPIoutput",64000000),
+    ("STM32U031C6Tx","RNGoutput",4000000),
+    ("STM32WBA23CEUx","SAI1output",16000000),
+    ("STM32WBA62CGUx","SAI1output",16000000),
+    ("STM32MP231AAJx","FOUTPOSTDIV4",1600000000),
+    ("STM32N645A0HxQ","FOUTPOSTDIV1",1600000000)
+}){
+    var initial=Stm32NativeClock.InspectNodes(db,Device(part),"Mcu.UserName="+part+"\n");
+    Check(initial.GetValueOrDefault(node)==frequency,"documented correction: "+part+"/"+node);
 }
 var lists=args.Where(a=>!a.StartsWith("--")).SelectMany(a=>Directory.Exists(a)?Directory.GetFiles(a,"*.ioc"):new[]{a}).ToArray();
 int read=0,agree=0,unknown=0,diff=0;foreach(var path in lists){

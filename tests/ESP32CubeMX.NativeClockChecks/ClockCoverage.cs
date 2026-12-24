@@ -16,11 +16,12 @@ internal static class ClockCoverage
             string tree=r.GetAttribute("ClockTree")??"";if(tree.Length==0)continue;
             if(!groups.TryGetValue(tree,out var entries))groups[tree]=entries=[];entries.AddRange(group);
         }
-        var rows=new List<object>();int totalNodes=0,knownNodes=0,totalOut=0,knownOut=0,full=0,reps=0,pop=0;
+        var rows=new List<object>();var audits=new Dictionary<string,IReadOnlyList<Stm32NativeClock.AuditNode>>();int totalNodes=0,knownNodes=0,totalOut=0,knownOut=0,full=0,reps=0,pop=0;
         foreach(var (tree,entries) in groups.OrderBy(g=>g.Key,StringComparer.OrdinalIgnoreCase)){
             var d=db.LoadDevice(entries[0]);var g=db.LoadClock(d,new Dictionary<string,bool>{{"S_LPBAM_CONF",false}});
             int nKnown=0,nAll=0,oKnown=0,oAll=0;string[] missing=[];string[] omittedOutputs=[];string? error=null;
             try{
+                audits[tree]=Stm32NativeClock.Audit(db,d,$"Mcu.UserName={d.Entry.ReferenceName}\n");
                 var read=Stm32NativeClock.InspectNodes(db,d,$"Mcu.UserName={d.Entry.ReferenceName}\n");
                 var byId=g.Nodes.GroupBy(n=>n.Id,StringComparer.OrdinalIgnoreCase).ToDictionary(a=>a.Key,a=>a.First(),StringComparer.OrdinalIgnoreCase);
                 nAll=read.Count;nKnown=read.Count(x=>x.Value.HasValue);
@@ -36,6 +37,7 @@ internal static class ClockCoverage
         }
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(report))!);
         File.WriteAllText(report,JsonSerializer.Serialize(new{catalogEntries=pop,representatives=reps,totalNodes,knownNodes,totalOut,knownOut,completeOutputGraphs=full,rows},new JsonSerializerOptions{WriteIndented=true}));
+        File.WriteAllText(report+".audit",JsonSerializer.Serialize(audits,new JsonSerializerOptions{WriteIndented=true}));
         Console.WriteLine($"Catalog={pop}, graphs={reps}, native default nodes={knownNodes}/{totalNodes}, outputs={knownOut}/{totalOut}, complete output graphs={full}/{reps}.");
         return 0;
     }

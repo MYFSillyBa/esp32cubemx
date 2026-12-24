@@ -287,7 +287,7 @@ public sealed class Stm32OfficialDatabase
     private static bool? AndValue(bool? a, bool? b) =>
         a == false || b == false ? false : a == true && b == true ? true : null;
 
-    private static bool? ResolveClockConditionToken(string token, Stm32OfficialDevice device, IReadOnlyDictionary<string, bool>? contextFlags)
+    internal static bool? ResolveClockConditionToken(string token, Stm32OfficialDevice device, IReadOnlyDictionary<string, bool>? contextFlags)
     {
         if (contextFlags is not null && contextFlags.TryGetValue(token, out var explicitFlag)) return explicitFlag;
         if (token.Equals("true", StringComparison.OrdinalIgnoreCase)) return true;

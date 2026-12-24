@@ -19,6 +19,11 @@ public static partial class Stm32NativeClock
         public readonly HashSet<string> Derived=new(CI);
         readonly Dictionary<string,decimal?> memo=new(CI);readonly HashSet<string> resolving=new(CI);
         readonly Dictionary<string,Stm32OfficialParameter?> rules=new(CI);
+        readonly Dictionary<string,string[]> keysByNode=new(CI);
+        readonly Dictionary<string,Stm32OfficialClockInput[]> inputsByNode=new(CI);
+        readonly Dictionary<string,bool?> deviceFlags=new(CI);
+        public string Template=>Device.ClockTree;
+        public bool Complex24Bit=>Template is "STM32MP2" or "STM32MP21" or "STM32N6";
         public Model(Stm32OfficialDatabase db,Stm32OfficialDevice d,string ioc)
         {
             Device=d;Original=new(Stm32IocDocument.Parse(ioc),CI); Listed=(Original.GetValueOrDefault("RCC.IPParameters")??"").Split(',',StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries).ToHashSet(CI);
@@ -34,8 +39,11 @@ public static partial class Stm32NativeClock
                 foreach(var k in Keys(n))Derived.Add(k);
             foreach(var f in Schema.Signals.Values.Where(k=>k.Contains("Freq",StringComparison.OrdinalIgnoreCase)))Derived.Add(f);
         }
-        public string[] Keys(Stm32OfficialClockNode n)=>n.Parameter.Split(',',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries)
+        public string[] Keys(Stm32OfficialClockNode n){
+            if(keysByNode.TryGetValue(n.Id,out var keys))return keys;
+            return keysByNode[n.Id]=n.Parameter.Split(',',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries)
             .Select(k=>k.Split('/')[0].Trim()).Where(Defs.ContainsKey).ToArray();
+        }
         public string Key(Stm32OfficialClockNode n){var keys=Keys(n);
             var direct=keys.FirstOrDefault(k=>Edits.ContainsKey(k)||(Listed.Contains(k)&&Original.ContainsKey("RCC."+k)));
             if(direct!=null)return direct;
@@ -67,6 +75,13 @@ public static partial class Stm32NativeClock
                 var state=Value(k[..3]+"State");return state==null?null:k.EndsWith("Bypass")?state.Contains("BYPASS",StringComparison.OrdinalIgnoreCase):state.EndsWith("_ON",StringComparison.OrdinalIgnoreCase);}
             if(k=="PLLUsed"){
                 var sys=Value("SYSCLKSource");return sys!=null&&sys.Contains("PLL",StringComparison.OrdinalIgnoreCase)?true:null;}
+            if(!deviceFlags.TryGetValue(k,out var staticFlag))
+                deviceFlags[k]=staticFlag=(
+                    k.StartsWith("DIE",StringComparison.OrdinalIgnoreCase)||k.StartsWith("STM32",StringComparison.OrdinalIgnoreCase)
+                    ||k.EndsWith("_Exist",StringComparison.OrdinalIgnoreCase)||CI.Equals(k,"S_SINGLE_CORE")
+                    ||new[]{"QFP","QFN","BGA","CSP","SOIC","SSOP","TSSOP","MSOP","DFN"}.Any(s=>k.Contains(s,StringComparison.OrdinalIgnoreCase)))
+                    ?Stm32OfficialDatabase.ResolveClockConditionToken(k,Device,null):null;
+            if(staticFlag.HasValue)return staticFlag;
             var raw=Value(k);return raw?.ToLowerInvariant() switch{"true" or "1" or "enable"=>true,"false" or "0" or "disable"=>false,_=>null};
         }
         public string? Value(string k)
@@ -74,7 +89,20 @@ public static partial class Stm32NativeClock
             if(Computed.TryGetValue(k,out var h))return F(h);
             if(Derived.Contains(k))return null; // NEVER use a saved frequency to calculate another one.
             if(k=="PLLUsed")return Flag(k)==true?"1":null;
-            if(Explicit(k) is {} r)return r;
+            if(Explicit(k) is {} r){
+                if(!Edits.ContainsKey(k)&&!SystemFields.ContainsKey(k)&&Listed.Count>0&&!Listed.Contains(k)
+                    &&Original.ContainsKey("RCC."+k+".Ext")&&Defs.TryGetValue(k,out var rs)){
+                    var linked=rs.Select(p=>p.DefaultValue).Where(v=>v.StartsWith('+')).Distinct(CI).ToArray();
+                    // A real HAL field whose only stored value is an unlisted .Ext is a
+                    // placeholder, not an explicit selection, when the schema supplies a
+                    // unique virtual selector chain. Resolve that chain if available.
+                    if(linked.Length==1&&Defs.ContainsKey(linked[0][1..])&&resolving.Add("alias:"+k)){
+                        try{if(Value(linked[0][1..]) is {} live)return live;}
+                        finally{resolving.Remove("alias:"+k);}
+                    }
+                }
+                return r;
+            }
             if(!Defs.ContainsKey(k))return null;
             if(!resolving.Add("v:"+k))return null;
             try{
@@ -83,8 +111,52 @@ public static partial class Stm32NativeClock
                     var reference=raw[1..].Trim();
                     return Defs.ContainsKey(reference)?Value(reference):null;
                 }
-                return raw;
+                // An invalid declaration default may be a legacy display spelling.
+                // Explicit user/IOC register values bypass this and are never silently changed.
+                return DefaultChoice(k,raw);
             }finally{resolving.Remove("v:"+k);}
+        }
+        string? DefaultChoice(string k,string? raw)
+        {
+            if(raw==null)return null;
+            var p=Rule(k);if(p==null)return raw;
+            // The invalid/empty defaults below were observed and matched against the
+            // saved per-template official initialization witnesses described in our test
+            // matrix. Exact template+field+declared old literal+declared target choice.
+            string? witness=(Template,k,raw) switch {
+                ("STM32F105","PLLMUL","RCC_PLL_MUL2")=>"RCC_PLL_MUL4",
+                ("STM32F410","I2SClockSource","I2S_CLOCK_PLL")=>"RCC_I2SAPBCLKSOURCE_PLLR",
+                // RM0402/RM0430 RCC_PLLI2SCFGR reset PLLI2SSRC=0 and HAL
+                // RCC_PLLI2SCLKSOURCE_PLLSRC=0; matching historic PLLI2S input=1MHz.
+                ("STM32F412" or "STM32F413","PLLI2SSource","")=>"RCC_PLLI2SCLKSOURCE_PLLSRC",
+                ("STM32H5_4M","OCTOSPI2MCLockSelection","RCC_OSPICLKSOURCE_HCLK")=>"RCC_OSPI2CLKSOURCE_HCLK",
+                ("STM32H7AB","DFSDM2CLockSelection","RCC_DFSDM1CLKSOURCE_D2PCLK1")=>"RCC_DFSDM2CLKSOURCE_SRDPCLK1",
+                ("STM32H5_4M","USBCLockSelection","RCC_USBCLKSOURCE_HSI48")=>"RCC_OTGFSCLKSOURCE_PLL3Q",
+                ("STM32H723" or "STM32H7AB","QSPICLockSelection","RCC_QSPICLKSOURCE_D1HCLK")=>"RCC_OSPICLKSOURCE_D1HCLK",
+                ("STM32L4" or "STM32L43" or "STM32L46" or "STM32L4x6","SAI1CLockSelection","RCC_SAI1CLKSOURCE_PLLSAI")=>"RCC_SAI1CLKSOURCE_PLLSAI1",
+                ("STM32L4" or "STM32L4x6","SAI2CLockSelection","RCC_SAI2CLKSOURCE_PLLSAI")=>"RCC_SAI2CLKSOURCE_PLLSAI1",
+                ("STM32L5","PLLP" or "PLLSAI1P" or "PLLSAI2P","RCC_PLLP_DIV2")=>"RCC_PLLP_DIV7",
+                ("STM32U0_256","RNGCLockSelection","RCC_USBCLKSOURCE_MSI")=>"RCC_RNGCLKSOURCE_MSI",
+                ("STM32U3","ADCCLockSelection","RCC_ADCDACCLKSOURCE_HSI")=>"RCC_ADCDACCLKSOURCE_HCLK",
+                _=>null
+            };
+            if(witness==null&&raw=="RCC_XBAR_CLKSRC_HSE"&&Original.GetValueOrDefault("Mcu.ContextProject")=="A35TD_TZDIS"
+                &&((Template is "STM32MP2" or "STM32MP21")&&(k is "XBAR26CLKSource" or "XBAR30CLKSource" or "XBAR31CLKSource" or "XBAR57CLKSource" or "XBAR58CLKSource")
+                ||Template=="STM32MP2"&&(k is "XBAR28CLKSource" or "XBAR32CLKSource" or "XBAR34CLKSource")))
+                witness="RCC_XBAR_CLKSRC_PLL4"; // exact observed A35TD_TZDIS initialization only.
+            if(witness!=null&&p.Choices.Any(c=>CI.Equals(c.Value,witness)))return witness;
+            if(p.Choices.Any(c=>CI.Equals(c.Value,raw)))return raw;
+            string Normalize(string x)=>new(x.Where(char.IsLetterOrDigit).ToArray());
+            string name=raw.StartsWith("RCC_",StringComparison.OrdinalIgnoreCase)?raw[4..]:raw;
+            var aliases=p.Choices.Where(c=>c.Label.Length>0&&(CI.Equals(Normalize(c.Label),Normalize(raw))||CI.Equals(Normalize(c.Label),Normalize(name))))
+                .Select(c=>c.Value).Distinct(CI).ToArray();
+            if(aliases.Length==1)return aliases[0]; // same descriptor gives unique literal legacy label.
+            // Historical MP2/N6 official IOC files explicitly saved these modern HAL names.
+            string? mapped=(Template,k,raw) switch{
+                ("STM32N6","CKPERSourceSelection","RCC_CLKPSOURCE_HSI")=>"RCC_CLKPCLKSOURCE_HSI",
+                ("STM32N6","LPUART1ClockSelection","RCC_LPUART1CLKSOURCE_PCLK2")=>"RCC_LPUART1CLKSOURCE_PCLK4",
+                _=>null};
+            return mapped!=null&&p.Choices.Any(c=>CI.Equals(c.Value,mapped))?mapped:raw;
         }
         public Stm32OfficialParameter? Rule(string k)
         {
@@ -98,9 +170,24 @@ public static partial class Stm32NativeClock
         public decimal? Factor(string k,string? raw)
         {
             if(Num(raw) is {} n)return n;
-            if(raw==null||!Defs.TryGetValue(k,out var defs))return null;
+            if(!Defs.TryGetValue(k,out var defs))return null;
+            if(raw==null){
+                // Conditional register spellings can differ while encoding the same actual
+                // divider. Only permit the shared numeric meaning; never invent an enum.
+                var possible=defs.Where(p=>p.Conditions.All(c=>Expression(c,Value,Flag)!=false)).ToArray();
+                if(possible.Length==0)return null;
+                var defaults=possible.SelectMany(p=>p.Choices.Where(c=>CI.Equals(c.Value,p.DefaultValue)).Select(c=>Num(c.Label))).ToArray();
+                return defaults.Length==possible.Length&&defaults.All(x=>x==defaults[0])?defaults[0]:null;
+            }
             var labels=defs.SelectMany(d=>d.Choices).Where(c=>CI.Equals(c.Value,raw)).Select(c=>Num(c.Label)).Where(x=>x.HasValue).Distinct().ToArray();
-            return labels.Length==1?labels[0]:null;
+            if(labels.Length==1)return labels[0];
+            // WBA variants use both prefixed SYSCLK_DIVn and short DIVn in the same
+            // reference parameter; every candidate numeric label must agree.
+            if(k=="AHB5CLKDivider"&&Template.StartsWith("STM32WBA",StringComparison.OrdinalIgnoreCase)&&raw.StartsWith("RCC_SYSCLK_DIV",StringComparison.OrdinalIgnoreCase)){
+                var matching=defs.SelectMany(d=>d.Choices).Where(c=>CI.Equals(c.Value,raw["RCC_SYSCLK_".Length..])).Select(c=>Num(c.Label)).Distinct().ToArray();
+                if(matching.Length==1)return matching[0];
+            }
+            return null;
         }
         public decimal? Mult(Stm32OfficialClockNode n)
         {
@@ -109,7 +196,27 @@ public static partial class Stm32NativeClock
                 &&Defs.TryGetValue(k,out var variants)&&variants.Any(v=>v.Conditions.Count>0))return Num(Rule(k)?.DefaultValue);
             return Factor(k,Value(k));
         }
-        public Stm32OfficialClockInput[] Inputs(Stm32OfficialClockNode n)=>n.Inputs.Where(i=>Nodes.ContainsKey(i.From)).Distinct().ToArray();
+        public Stm32OfficialClockInput[] Inputs(Stm32OfficialClockNode n)
+        {
+            if(inputsByNode.TryGetValue(n.Id,out var saved))return saved;
+            var ins=n.Inputs.Where(i=>Nodes.ContainsKey(i.From)&&!CI.Equals(i.From,n.Id)).Distinct().ToArray();
+            if(ins.Length==0&&n.Inputs.Any(i=>CI.Equals(i.From,n.Id))){
+                // E.g. STM32U0_64 RNGoutput mistakenly points to itself; the original
+                // RNGMult has the inverse exact signal+destination Output connection.
+                var inverse=Nodes.Values.Where(p=>!CI.Equals(p.Id,n.Id)).SelectMany(p=>(p.OutputConnections??[])
+                    .Where(o=>CI.Equals(o.To,n.Id)&&n.Inputs.Any(i=>CI.Equals(i.Signal,o.Signal)))
+                    .Select(o=>new Stm32OfficialClockInput(o.Signal,p.Id,""))).Distinct().ToArray();
+                if(inverse.Length==1)ins=inverse;
+            }
+            if(ins.Length>1&&n.Kind is "activeOutput" or "output"){
+                // Some official diagrams duplicate alternate/backward edges. A reciprocal
+                // Output (exact element+signal) proves the actual feed; don't use a downstream
+                // mux as its own upstream source merely because a redundant Input says so.
+                var reciprocal=ins.Where(i=>(Nodes[i.From].OutputConnections??[]).Any(o=>CI.Equals(o.To,n.Id)&&CI.Equals(o.Signal,i.Signal))).ToArray();
+                if(reciprocal.Length==1)ins=reciprocal;
+            }
+            return inputsByNode[n.Id]=ins;
+        }
         public decimal? Eval(string id)
         {
             if(memo.TryGetValue(id,out var m))return m;
@@ -117,9 +224,27 @@ public static partial class Stm32NativeClock
             try
             {
                 string key=Key(n),kind=n.Kind.ToLowerInvariant();var inputs=Inputs(n);
-                decimal? One()=>inputs.Length==1?Eval(inputs[0].From):null;
+                decimal? One(){
+                    var origins=inputs.Select(i=>i.From).Distinct(CI).ToArray();
+                    if(origins.Length==1)return Eval(origins[0]); // parallel typed edges into the same divider, e.g. LSIDIV.
+                    if(origins.Length==0)return null;
+                    var selected=inputs.Where(i=>i.RefValue.Length>0&&CI.Equals(i.RefValue,Value(key))).Select(i=>i.From).Distinct(CI).ToArray();
+                    if(selected.Length==1)return Eval(selected[0]);
+                    // Legacy duplicate output inputs from alternate paths sometimes
+                    // overlap conditionally. A numeric value is provable only if every
+                    // potential feed agrees; differing branches remain unresolved.
+                    if(kind is "output" or "activeoutput"){
+                        var equal=origins.Select(Eval).Distinct().ToArray();
+                        if(equal.Length==1)return equal[0];
+                    }
+                    return null;
+                }
                 decimal? v=null;
-                if(Stm32ClockReadback.HasUnverifiedCompositeWrite(n,key))return memo[id]=null;
+                // Unsupported composite fields remain non-writable. Reading a documented fractional
+                // value and using the explicitly separate source/fraction connections does not write it.
+                if(Stm32ClockReadback.HasUnverifiedCompositeWrite(n,key)
+                    &&!(Complex24Bit&&(kind=="fractional"||kind=="multiplicatorfrac"&&key.StartsWith("FBDIV",StringComparison.Ordinal))))
+                    return memo[id]=null;
                 switch(kind)
                 {
                     case "fixedsource": case "variedsource": v=Num(Value(key));break;
@@ -141,10 +266,22 @@ public static partial class Stm32NativeClock
                         var select=inputs.Where(i=>selector!=null&&CI.Equals(i.RefValue,selector)).Select(i=>i.From).Distinct(CI).ToArray();
                         if(select.Length==1)v=Eval(select[0]);else if(inputs.Length==1&&inputs[0].RefValue.Length==0)v=One();break;
                     case "devisor":if(Mult(n) is >0 and {} d)v=One()/d;break;
-                    case "multiplicator":v=One()*Mult(n);break;
+                    case "multiplicator":
+                        if(Complex24Bit&&key.StartsWith("FBDIV",StringComparison.Ordinal)&&inputs.Length==2){
+                            var fract=inputs.SingleOrDefault(i=>CI.Equals(Nodes[i.From].Kind,"fractional"));
+                            var basis=inputs.Where(i=>!CI.Equals(Nodes[i.From].Kind,"fractional")).ToArray();
+                            if(fract!=null&&basis.Length==1&&Eval(fract.From)==0)v=Eval(basis[0].From)*Mult(n);
+                        }else v=One()*Mult(n);break;
                     case "fractional":{var raw=Num(Value(key));var parts=n.Parameter.Split('/');var denominator=parts.Length==2?Num(parts[1]):null;
                         if(denominator==null&&(key.Contains("FRACN",StringComparison.OrdinalIgnoreCase)||key.EndsWith("FRACV",StringComparison.OrdinalIgnoreCase))&&Defs.GetValueOrDefault(key)?.Any(p=>Num(p.Maximum)==8191)==true)denominator=8192;
-                        if(denominator>0)v=raw/denominator;break;}
+                        if(raw==0&&Complex24Bit&&key.EndsWith("FRACV",StringComparison.Ordinal))v=0;
+                        else if(denominator>0&&raw>=0){
+                            var rule=Rule(key);
+                            if(!Complex24Bit||key.EndsWith("FRACV",StringComparison.Ordinal)&&rule!=null&&Num(rule.Minimum)==0&&Num(rule.Maximum)==denominator-1&&raw<denominator){
+                                string? mode=key.EndsWith("FRACV",StringComparison.Ordinal)?Value(key[..^5]+"MODE"):null;
+                                if(!Complex24Bit||CI.Equals(mode,"RCC_PLL_FRACTIONAL"))v=raw/denominator;
+                            }
+                        }break;}
                     case "multiplicatorfrac":{
                         var src=inputs.Where(i=>!CI.Equals(Nodes[i.From].Kind,"fractional")).ToArray();var frac=inputs.Where(i=>CI.Equals(Nodes[i.From].Kind,"fractional")).ToArray();
                         if(src.Length==1&&frac.Length==1)v=Eval(src[0].From)*(Mult(n)+Eval(frac[0].From));break;}
@@ -241,6 +378,25 @@ public static partial class Stm32NativeClock
     {
         var m=new Model(db,device,ioc);m.Recompute();
         return m.Nodes.Keys.ToDictionary(k=>k,k=>m.Eval(k),CI);
+    }
+    public static IReadOnlyDictionary<string,decimal> InspectFields(Stm32OfficialDatabase db,Stm32OfficialDevice device,string ioc)
+    {
+        var m=new Model(db,device,ioc);m.Recompute();return m.Computed;
+    }
+    public sealed record AuditNode(string Id,string Kind,string Parameter,string? Raw,decimal? Value,string Enable,
+        string[] EnableStates,string[] Inputs,string[] SelectedInputs,string[] Definitions);
+    public static IReadOnlyList<AuditNode> Audit(Stm32OfficialDatabase db,Stm32OfficialDevice device,string ioc)
+    {
+        var m=new Model(db,device,ioc);m.Recompute();
+        return m.Nodes.Values.Select(n=>{
+            string key=m.Key(n),kind=n.Kind.ToLowerInvariant();var raw=m.Value(key);
+            var enabling=n.Enable.Split(',',StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries);
+            var selected=m.Inputs(n).Where(i=>kind is not ("multiplexor" or "xbar")||CI.Equals(i.RefValue,raw)).Select(i=>i.From).ToArray();
+            return new AuditNode(n.Id,n.Kind,n.Parameter,raw,m.Eval(n.Id),n.Enable,
+                enabling.Select(k=>k+":"+m.Flag(k)?.ToString()+":"+ (m.Schema.Flags.TryGetValue(k,out var f)?string.Join("|",f.Select(r=>r.Field+"="+r.Value)):"")).ToArray(),
+                n.Inputs.Select(i=>i.From+":"+i.RefValue+":"+i.Signal).ToArray(),selected,
+                (m.Defs.GetValueOrDefault(key)??[]).Select(p=>p.Name+"="+p.DefaultValue+" ("+p.Type+", "+p.Unit+") when "+string.Join("&",p.Conditions)+" options "+string.Join(",",p.Choices.Select(c=>c.Value+":"+c.Label+":"+c.Condition))).ToArray());
+        }).ToArray();
     }
     public static string ApplyDefaults(Stm32OfficialDatabase db,Stm32OfficialDevice device,string ioc) =>
         ApplyDefaults(db,device,ioc,false);

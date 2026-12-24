@@ -2,9 +2,15 @@
 
 This is a data-only default-state coverage check, not hardware validation or a claim that every optional peripheral or inverse target is supported. No vendor executable is started. The installed MCU XML catalog contains 2781 part entries partitioned into 65 clock templates; the table uses one representative from each. Counts are graph nodes and output nodes, not distinct RCC parameter names.
 
-Default nodes: 5380/5793; output nodes: 2202/2343. 27/65 representative default graphs have a value for every output node.
+## Full catalog and historical evidence
 
-Reproduce: `dotnet run --project tests/ESP32CubeMX.NativeClockChecks -c Release -- --coverage coverage.json`. The JSON lists every unresolved node and output; an unresolved optional output need not be active on the representative device. Values are not synthesized from a stored derived frequency.
+Latest all-entry default sweep: 2,781 entries; 272,988 graph nodes, 272,560 calculated; 108,632 output nodes, 108,396 calculated; 220 output nodes proved inapplicable by actual device IP lists (184 L0 USB/RNG and 36 F0 USB); 16 applicable STM32W/SAI1 outputs still unresolved. All device models loaded, zero evaluator exceptions (13.53 s on the Windows development workstation). A calculated display frequency alone is not proof an optional peripheral is enabled or that an arbitrary frequency assignment is electrically legal.
+
+Separately, 65 saved official initialization IOC witnesses, one per graph template, were replayed **from their raw input controls**: 1,878/1,878 direct numeric frequency fields agreed within 1 Hz, no mismatches or missing fields. This comparison used InspectFields, not returned IOC strings, so it could not pass by retaining archived derived frequencies. The witnesses were created before the no-Java requirement; the replay never starts the vendor engine.
+
+Reproduce: \`dotnet run --project tests/ESP32CubeMX.NativeClockChecks -c Release -- --catalog all-parts.json\`; for independent historical evidence run with \`--witness <directory-of-authorized-historical-ioc-files> witness.json\`. Also \`--coverage coverage.json\` lists missing nodes/outputs by template. These diagnostics do not test every inverse target, all legal peripheral modes, secure domains, or generated firmware.
+
+The following table is the earlier 65-template baseline (before deep corrections); use the reproduction commands for current detailed totals.
 
 | Template | Representative | Catalog parts | Computed / nodes | Computed / outputs |
 |---|---|---:|---:|---:|

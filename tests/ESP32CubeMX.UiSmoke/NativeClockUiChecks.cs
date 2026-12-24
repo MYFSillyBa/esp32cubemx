@@ -23,7 +23,7 @@ internal static partial class Program
         TextBox Box(string id)=>(TextBox)Find(w,"stm32-clock-"+id)!;
         void Submit(string node,string v){var box=Box(node);Click(w,box);w.KeyPressQwerty(PhysicalKey.A,RawInputModifiers.Control);w.KeyReleaseQwerty(PhysicalKey.A,RawInputModifiers.Control);w.KeyTextInput(v);w.KeyPressQwerty(PhysicalKey.Enter,RawInputModifiers.None);w.KeyReleaseQwerty(PhysicalKey.Enter,RawInputModifiers.None);Pump();}
         try{
-            Check(Box("QSPIoutput").Text=="—"&&Box("QSPIoutput").IsReadOnly,"runtime-unknown native output is explicitly read-only");
+            Check(Box("QSPIoutput").Text=="64"&&Box("QSPIoutput").IsReadOnly,"historically confirmed OSPI default is correctly computed (read-only output)");
             Check(Box("D1CPREOutput").Text=="64"&&!Box("D1CPREOutput").IsReadOnly,"H723 actual middle 550MHz rectangle is editable and initially 64 MHz");
             var sw=Stopwatch.StartNew();Submit("D1CPREOutput","400");
             Wait(()=>Box("D1CPREOutput").Text=="400"&&Box("AHBOutput").Text=="200","E2E 400 MHz intermediate inverse solve incl layout");

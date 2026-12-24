@@ -118,8 +118,12 @@ public static partial class Stm32NativeClock
 
     /// <summary>Match an editable intermediate frequency by changing real source/mux/divider
     /// registers. Only a separately re-evaluated complete native plan can commit.</summary>
-    public static string ApplyTarget(Stm32OfficialDatabase db,Stm32OfficialDevice d,string ioc,string nodeId,string field,decimal hz)
+    public static string ApplyTarget(Stm32OfficialDatabase db,Stm32OfficialDevice d,string ioc,string nodeId,string field,decimal hz) =>
+        ApplyTarget(db,d,ioc,nodeId,field,hz,CancellationToken.None);
+
+    public static string ApplyTarget(Stm32OfficialDatabase db,Stm32OfficialDevice d,string ioc,string nodeId,string field,decimal hz,CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if(hz<=0||hz>1000000000000m)throw new InvalidDataException("目标必须是有效的正频率。");
         var m=new Model(db,d,ioc);
         if(!m.Nodes.TryGetValue(nodeId,out var output)||!CI.Equals(output.Kind,"activeOutput")||!m.Keys(output).Contains(field,CI))throw new InvalidDataException("此节点不是可求解的活动频率输出。");
@@ -134,10 +138,12 @@ public static partial class Stm32NativeClock
             solved=m.Write(ioc);return true;}
         bool Walk(string id,decimal want,HashSet<string> path,int depth)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if(--tryBudget<0||depth>25||want<=0||want>1000000000000m||path.Contains(id)||!m.Nodes.TryGetValue(id,out var n))return false;
             if(m.Eval(id) is {} existing&&Equal(existing,want)&&Finish())return true;
             var branch=new HashSet<string>(path,CI){id};string k=m.Key(n),kind=n.Kind.ToLowerInvariant();
             var ins=m.Inputs(n);var pre=new Dictionary<string,string>(m.Edits,CI);
+            if(Stm32ClockReadback.HasUnverifiedCompositeWrite(n,k))return false;
             if(kind is "output" or "activeoutput")return ins.Length==1&&Walk(ins[0].From,want,branch,depth+1);
             if(kind=="multiplexor"){
                 var current=m.Value(k);var rule=m.Rule(k);var opts=rule?.Choices;
@@ -176,7 +182,10 @@ public static partial class Stm32NativeClock
                 if(Walk(parent,needed,branch,depth+1))return true;Restore(m,pre);
             }return false;
         }
-        if(!Walk(nodeId,hz,new(CI),0)||solved==null)throw new InvalidDataException("在该芯片已支持的时钟源、分频和 PLL 限制内找不到精确解；原配置未改。"+detail);
+        if(!Walk(nodeId,hz,new(CI),0)||solved==null){
+            if(tryBudget<0)throw new InvalidDataException("已尝试大量合法组合但搜索尚未穷尽；暂未证明目标不可达，原配置未改。"+detail);
+            throw new InvalidDataException("在该芯片已支持的时钟源、分频和 PLL 限制内找不到精确解；原配置未改。"+detail);
+        }
         return solved;
     }
     public static string ApplyAction(Stm32OfficialDatabase db,Stm32OfficialDevice d,string ioc,Stm32OfficialAction a)

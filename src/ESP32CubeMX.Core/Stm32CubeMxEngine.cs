@@ -74,7 +74,7 @@ public sealed partial class Stm32CubeMxEngine
     public Task<Stm32OfficialRun> ValidateAsync(Stm32OfficialProject project, Action<string>? progress = null, CancellationToken cancellationToken = default) =>
         ValidateCoreAsync(project,null,progress,cancellationToken);
 
-    private async Task<Stm32OfficialRun> ValidateCoreAsync(Stm32OfficialProject project,string? extraQuery, Action<string>? progress, CancellationToken cancellationToken)
+    private async Task<Stm32OfficialRun> ValidateCoreAsync(Stm32OfficialProject project,string? extraQuery, Action<string>? progress, CancellationToken cancellationToken,bool reloadClock=false,string? preQuery=null)
     {
         ArgumentNullException.ThrowIfNull(project);
         var device = ResolveDevice(project);
@@ -85,7 +85,7 @@ public sealed partial class Stm32CubeMxEngine
             if (initial is null)
                 return Failure(initialError ?? "Initial IOC is missing or does not match the selected device.", "");
 
-            var script = BuildScript(project, device, initial, scratch, null, null, extraQuery);
+            var script = BuildScript(project, device, initial, scratch, null, null, extraQuery,reloadClock,preQuery);
             var result = await RunCubeMxAsync(script, scratch, ValidationTimeout, progress, cancellationToken).ConfigureAwait(false);
             var errors = new List<string>(result.Errors);
             string verifiedLog=result.Log;
@@ -136,7 +136,7 @@ public sealed partial class Stm32CubeMxEngine
             else errors.Add("Official snapshot IOC was not produced.");
 
             var succeeded = result.ExitCode == 0 && errors.Count == 0 && ioc.Length > 0;
-            return new Stm32OfficialRun(succeeded, succeeded ? ioc : "", verifiedLog, errors.Distinct(StringComparer.Ordinal).ToArray(), QueryLines: extraQuery is null ? null : result.Lines);
+            return new Stm32OfficialRun(succeeded, succeeded ? ioc : "", verifiedLog, errors.Distinct(StringComparer.Ordinal).ToArray(), QueryLines: extraQuery is null && preQuery is null ? null : result.Lines);
         }
         finally
         {
@@ -357,7 +357,7 @@ public sealed partial class Stm32CubeMxEngine
     private static string? ResolveInitialIoc(Stm32OfficialProject project, Stm32OfficialDevice device, out string? error) =>
         Stm32OfficialTrustZone.PrepareInput(project, device, out error);
 
-    private static string BuildScript(Stm32OfficialProject project, Stm32OfficialDevice device, string initialIoc, string scratch, string? outputDirectory, string? acceptedIocPath, string? extraQuery)
+    private static string BuildScript(Stm32OfficialProject project, Stm32OfficialDevice device, string initialIoc, string scratch, string? outputDirectory, string? acceptedIocPath, string? extraQuery,bool reloadClock=false,string? preQuery=null)
     {
         var builder = new StringBuilder();
         if (string.IsNullOrWhiteSpace(initialIoc))
@@ -371,19 +371,25 @@ public sealed partial class Stm32CubeMxEngine
 
         if (outputDirectory is null)
         {
+            if(!string.IsNullOrWhiteSpace(preQuery)) builder.Append(preQuery).Append('\n');
             // The selected project context is established before loading; do not reassign it afterward.
             foreach (var action in project.Actions ?? [])
                 if (action.Kind != Stm32OfficialActionKind.ContextProject && !Stm32OfficialPinAliases.DeferredParameter(action,device))
                     builder.Append(Stm32OfficialPinAliases.Command(action,device)).Append('\n');
         }
 
-        // The public RCC parameter setter saves oscillator values but does not refresh the
-        // running clock solver. Reload once after all actions, before asking for the final
-        // state. Otherwise e.g. an 8 MHz F407 HSE can be reported as 25 MHz SYSCLK.
-        if (outputDirectory is null && (project.Actions ?? []).Any(a =>
-                a.Kind == Stm32OfficialActionKind.IpParameter && string.Equals(a.Target, "RCC", StringComparison.OrdinalIgnoreCase)
-                && (a.Name.Equals("HSE_VALUE", StringComparison.OrdinalIgnoreCase) || a.Name.Equals("LSE_VALUE", StringComparison.OrdinalIgnoreCase))))
+        // The public RCC parameter setter can save an input without refreshing the live clock
+        // solver. Reload the official model once in the same JVM after RCC parameter updates.
+        if (outputDirectory is null && (reloadClock || (project.Actions ?? []).Any(a =>
+                a.Kind == Stm32OfficialActionKind.IpParameter && string.Equals(a.Target, "RCC", StringComparison.OrdinalIgnoreCase))))
         {
+            // A normal save canonicalizes the currently loaded IOC; saveext alone can
+            // retain obsolete base keys alongside new .Ext defaults (HSIDiv/RTC mux).
+            // ONLY invoke the public current-document save if this script explicitly
+            // loaded our scratch/initial.ioc, never the user's original file or an
+            // unsaved "load MCU" project. Then verify another official saveext/reload.
+            if(reloadClock&&!string.IsNullOrWhiteSpace(initialIoc))
+                builder.Append("config save\n");
             string oscillatorSnapshot = Quote(Path.Combine(scratch, "oscillator-values.ioc"));
             builder.Append("config saveext ").Append(oscillatorSnapshot).Append('\n');
             builder.Append("config load ").Append(oscillatorSnapshot).Append('\n');
@@ -854,8 +860,7 @@ public sealed partial class Stm32CubeMxEngine
 
             var persisted = Stm32OfficialProjectStore.Clone(project);
             persisted.ReferenceName = device.Entry.ReferenceName;
-            persisted.VerifiedIoc = ioc;
-            persisted.VerifiedFingerprint = Stm32OfficialProjectStore.Fingerprint(persisted);
+            Stm32OfficialProjectStore.AdoptUnqueriedSnapshot(persisted, ioc, Stm32OfficialProjectStore.Fingerprint(persisted));
             var projectName = Stm32OfficialProjectStore.SanitizeName(project.Name);
             Stm32OfficialProjectStore.Save(persisted, Path.Combine(target, projectName + Stm32OfficialProjectStore.Extension));
             File.WriteAllText(Path.Combine(target, projectName + ".ioc"), ioc, new UTF8Encoding(false));

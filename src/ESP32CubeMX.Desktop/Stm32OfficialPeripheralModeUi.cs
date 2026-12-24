@@ -50,24 +50,26 @@ internal sealed partial class Stm32OfficialWindow
     {
         int assigned=AssignedPeripheralPinCount(ip.Instance,PinAssignments);
         string state=modes.Count>0?string.Join(" / ",modes):assigned>0?"有引脚，模式待确认":"未启用";
-        return state + $" · {assigned} 个引脚";
+        return state + $" · {assigned} 个引脚"+(PendingMode(ip.Instance) is {} pending?$"\n待处理：{pending}（未生效）":"");
     }
 
     private ComboBox MakeModePicker(Stm32OfficialIp ip,IReadOnlyList<string> choices,
         IReadOnlyList<string> active,string id)
     {
+        var queued=PendingMode(ip.Instance);
         var combo=PinId(new ComboBox
         {
             ItemsSource=choices, PlaceholderText="选择工作模式",
             HorizontalAlignment=HorizontalAlignment.Stretch,
             IsEnabled=choices.Count>0&&!busy,
-            SelectedItem=active.Count==1?choices.FirstOrDefault(m=>Stm32OfficialPinEditing.Same(m,active[0])):null
+            SelectedItem=queued is not null?choices.FirstOrDefault(m=>Stm32OfficialPinEditing.Same(m,queued)):active.Count==1?choices.FirstOrDefault(m=>Stm32OfficialPinEditing.Same(m,active[0])):null
         },id);
-        ToolTip.SetTip(combo,"选择模式后即由 STM32CubeMX 分配并校验引脚；冲突不会覆盖现有设置。");
+        ToolTip.SetTip(combo,Queueing(ip)?"批量模式：选择只登记待处理，统一应用前不会分配引脚。":"选择模式后即由 STM32CubeMX 分配并校验引脚；冲突不会覆盖现有设置。");
         combo.SelectionChanged+=async (_,_) =>
         {
-            if(combo.SelectedItem is string chosen && !active.Contains(chosen,StringComparer.OrdinalIgnoreCase))
-                await ApplyPeripheralModeAsync(ip,chosen);
+            if(busy||combo.SelectedItem is not string chosen)return;
+            if(Queueing(ip))QueuePeripheralMode(ip,chosen,active);
+            else if(!active.Contains(chosen,StringComparer.OrdinalIgnoreCase))await ApplyPeripheralModeAsync(ip,chosen);
         };
         return combo;
     }
@@ -86,9 +88,10 @@ internal sealed partial class Stm32OfficialWindow
         var choices=Stm32OfficialPeripheralEditing.Modes(database,ip);
         var box=new StackPanel{Spacing=5, Margin=new Thickness(8,2,4,7)};
         box.Children.Add(PinId(Text(ModeSummary(ip,active)), "Stm32ResourceModeState-"+ip.Instance));
+        if(IsSystemIp(ip)){box.Children.Add(Text("在中间的 Mode / Configuration 面板按官方独立模式组配置。"));return box;}
         if(choices.Count>0)
         {
-            box.Children.Add(Text("选择工作模式即开始分配"));
+            box.Children.Add(Text(Queueing(ip)?"选择工作模式加入队列":"选择工作模式即开始分配"));
             box.Children.Add(MakeModePicker(ip,choices,active,"Stm32ResourceMode-"+ip.Instance));
         }
         else box.Children.Add(Text("此实例没有可直接选择的官方模式。"));
@@ -104,9 +107,10 @@ internal sealed partial class Stm32OfficialWindow
                 Margin=new Thickness(0,3,0,3)},"Stm32PeripheralModeNotice"));
     }
 
-    private async Task ApplyPeripheralModeAsync(Stm32OfficialIp ip,string? mode)
+    private async Task ApplyPeripheralModeAsync(Stm32OfficialIp ip,string? mode,string? group=null,string? resetOnlyMode=null)
     {
         if(busy||project is null||device is null||HoldForTrustZoneChoice())return;
+        if(GuardPendingModes("单项配置或禁用外设")){RefreshBatchQueue();return;}
         var source=project;
         var active=ConfirmedModes(ip.Instance);
         if(mode is not null&&active.Contains(mode,StringComparer.OrdinalIgnoreCase))return;
@@ -119,12 +123,28 @@ internal sealed partial class Stm32OfficialWindow
         string verb=mode is null?"禁用":mode;
         string notice="";
         selectedIp=ip.Instance;_inspectorIndex=1;
-        SetBusy(true);
-        SetStatus($"正在通过 STM32CubeMX 配置 {ip.Instance} · {verb}，请等待官方分配和校验…");
+        SetBusy(true,true);
+        var elapsed=System.Diagnostics.Stopwatch.StartNew();
+        string phase="启动原厂引擎";
+        void UpdateProgress()=>statusText.Text=$"{ip.Instance} · {verb} · {phase}（{(int)elapsed.Elapsed.TotalSeconds}秒，可查看/缩放图或取消）";
+        var timer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(1)};
+        timer.Tick+=(_,_)=>UpdateProgress();UpdateProgress();timer.Start();
         try
         {
-            Action<string> progress=line=>Dispatcher.UIThread.Post(()=>SetStatus(Trim(line)));
-            var change=_modeChangeOverride is {} run ? await run(snapshot,ip.Instance,mode,progress,cts.Token)
+            Action<string> progress=line=>Dispatcher.UIThread.Post(()=>
+            {
+                if(line.StartsWith("config load",StringComparison.OrdinalIgnoreCase)||line.StartsWith("load ",StringComparison.OrdinalIgnoreCase))phase="加载工程";
+                else if(line.StartsWith("set mode",StringComparison.OrdinalIgnoreCase)||line.StartsWith("reset mode",StringComparison.OrdinalIgnoreCase))phase="配置模式与引脚";
+                else if(line.StartsWith("get mode active",StringComparison.OrdinalIgnoreCase))phase="核对实际活动模式";
+                else if(line.StartsWith("config saveext",StringComparison.OrdinalIgnoreCase))phase="读取官方配置结果";
+                if(busy)UpdateProgress();
+            });
+            Stm32PeripheralModeChange change;
+            if(group is not null)
+                change=_systemModeChangeOverride is {} mock ? await mock(snapshot,ip.Instance,group,mode,resetOnlyMode,progress,cts.Token):
+                    resetOnlyMode is not null?await engine.ResetPeripheralGroupOptionAsync(snapshot,ip.Instance,group,resetOnlyMode,progress,cts.Token):
+                    await engine.ChangePeripheralGroupAsync(snapshot,ip.Instance,group,mode,progress,cts.Token);
+            else change=_modeChangeOverride is {} run ? await run(snapshot,ip.Instance,mode,progress,cts.Token)
                 : await engine.ChangePeripheralModeAsync(snapshot,ip.Instance,mode,progress,cts.Token);
             lastLog=change.Log;lastErrors=change.Errors;
             cts.Token.ThrowIfCancellationRequested();
@@ -155,7 +175,7 @@ internal sealed partial class Stm32OfficialWindow
         catch(Exception ex){lastErrors=[ex.Message];lastLog=ex.ToString();notice="未更改工程："+ex.Message;}
         finally
         {
-            operation=null;cts.Dispose();SetBusy(false);
+            timer.Stop();operation=null;cts.Dispose();SetBusy(false);
             _modeNoticeProject=project;_modeNoticeInstance=ip.Instance;_modeNotice=notice;
             // Rebuild from the confirmed snapshot after both success and refusal. The existing
             // package camera and the selected pad are retained; the mode picker restores actual state.

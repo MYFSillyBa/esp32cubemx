@@ -32,12 +32,19 @@ internal sealed partial class Stm32OfficialWindow
             return Card(stack);
         }
 
+        if(IsSystemIp(ip))
+        {
+            var system=BuildSystemIpEditor(ip,profile);
+            if(!HasPendingModes)return system;
+            system.IsEnabled=false;
+            return Card(Stack(Text("系统模式不加入批量；请先应用或清空普通外设待处理队列，再即时配置系统。"),system));
+        }
         var modes = Stm32OfficialPeripheralEditing.Modes(database,ip);
         var active = ConfirmedModes(ip.Instance);
         stack.Children.Add(PinId(Text(ModeSummary(ip,active)),"Stm32PeripheralModeState"));
         var modeList=MakeModePicker(ip,modes,active,"Stm32PeripheralMode");
         if(modes.Count!=0)
-            stack.Children.Add(Field("工作模式 · 选择即应用",modeList));
+            stack.Children.Add(Field(Queueing(ip)?"工作模式 · 选择加入队列":"工作模式 · 选择即应用",modeList));
         else stack.Children.Add(Text("此实例没有可手动选择的公开官方模式。"));
         var disable=MakeModeDisable(ip,active,"Stm32PeripheralModeDisable");
         if(disable.IsEnabled)stack.Children.Add(disable);
@@ -51,7 +58,8 @@ internal sealed partial class Stm32OfficialWindow
 
         var tabs = new TabControl
         {
-            Margin = new Thickness(0, 6, 0, 0)
+            Margin = new Thickness(0, 6, 0, 0),
+            IsEnabled=PendingMode(ip.Instance) is null
         };
 
         tabs.Items.Add(new TabItem
@@ -75,6 +83,7 @@ internal sealed partial class Stm32OfficialWindow
             Content = BuildIpGpioTab(ip)
         });
 
+        if(PendingMode(ip.Instance) is not null)stack.Children.Add(Text("工作模式仍待统一校验；应用后才能修改此模式的外设参数。"));
         stack.Children.Add(tabs);
         return Card(stack);
     }

@@ -10,56 +10,67 @@ internal sealed partial class Stm32OfficialWindow
     // divider. Instead replay actual upstream settings on an isolated official model
     // and adopt only solutions whose resulting official frequency matches the target.
     private async Task ResolveClockTargetAsync(Stm32OfficialClockGraph graph,
-        IReadOnlyList<Stm32OfficialParameter> parameters, Stm32OfficialClockNode output, string parameter, double hz)
+        IReadOnlyList<Stm32OfficialParameter> parameters, Stm32OfficialClockNode output, string parameter, double hz,string? focusId)
     {
-        if(project is null || busy || !double.IsFinite(hz) || hz<=0)return;
+        if(project is null || device is null || busy || HoldForTrustZoneChoice() || !double.IsFinite(hz) || hz<=0)return;
+        var source=project;
+        var baseline=Stm32OfficialProjectStore.Clone(source);
+        string before=Stm32OfficialProjectStore.Fingerprint(source);
+        var locks=(source.PinEditLocks??[]).ToArray();
         using var cancel=new CancellationTokenSource(TimeSpan.FromMinutes(3));
-        operation=cancel; SetBusy(true);
-        var baseline=Stm32OfficialProjectStore.Clone(project);
-        string before=Stm32OfficialProjectStore.Fingerprint(baseline);
+        operation=cancel; SetBusy(true,true);
+        PauseClockEditors();
+        string message="";
         try
         {
-            SetStatus("正在用本机 STM32CubeMX 求解 "+output.Id+"；只采纳官方验证过的频率。");
+            ClockStatus("正在用本机 STM32CubeMX 求解 "+output.Id+"；只采纳经原厂验证的频率，保留上一份完整快照。");
             string ioc=baseline.VerifiedIoc;
             if(string.IsNullOrWhiteSpace(ioc)||before!=baseline.VerifiedFingerprint)
             {
                 var initialized=await engine.ValidateAsync(baseline,cancellationToken:cancel.Token);
-                if(!initialized.Succeeded){SetStatus("当前配置尚未通过官方校验，目标频率未应用。");return;}
+                if(!initialized.Succeeded){message="当前配置尚未通过官方校验，目标频率未应用："+string.Join("；",initialized.Errors);return;}
                 ioc=initialized.Ioc;
+                baseline.VerifiedIoc=ioc;baseline.VerifiedFingerprint=Stm32OfficialProjectStore.Fingerprint(baseline);
             }
             var values=new Dictionary<string,string>(Stm32IocDocument.Parse(ioc),StringComparer.OrdinalIgnoreCase);
+            if(Stm32ClockReadback.IsTargetLocked(graph,output,values,parameters,true,out var lockReason)){message=lockReason;return;}
             if(ClockHz(values,parameter,out double current) && SameFrequency(current,hz))
-            {SetStatus("官方配置已经是所需频率。");return;}
+            {message="官方配置已经是所需频率，不产生额外编辑。";return;}
             var candidates=ClockTargetCandidates(graph,parameters,output,parameter,hz,values).ToList();
             for(int i=0;i<candidates.Count;i++)
             {
                 var change=candidates[i];
                 SetStatus($"正在用官方引擎验证 {output.Id}：{change.Target}={change.Value}（{i+1}/{candidates.Count}）…");
-                var trial=Stm32OfficialProjectStore.Clone(baseline); trial.Actions.Add(change);
-                var run=await engine.ValidateAsync(trial,cancellationToken:cancel.Token);
-                if(!run.Succeeded)continue;
-                var result=new Dictionary<string,string>(Stm32IocDocument.Parse(run.Ioc),StringComparer.OrdinalIgnoreCase);
+                var trial=Stm32OfficialProjectStore.Clone(baseline);
+                var run=await RunClockChangeAsync(trial,change,line=>SetStatus(Trim(line)),cancel.Token);
+                if(!run.Succeeded||run.Project is not {} proposed)continue;
+                var result=new Dictionary<string,string>(Stm32IocDocument.Parse(proposed.VerifiedIoc),StringComparer.OrdinalIgnoreCase);
                 if(!ClockHz(result,parameter,out var actual)||!SameFrequency(hz,actual))continue;
-                if(project is null || Stm32OfficialProjectStore.Fingerprint(project)!=before)
-                {SetStatus("工程已变化，未应用先前的求解结果。");return;}
-                undo.Push(Stm32OfficialProjectStore.Clone(project));redo.Clear();
-                project.Actions.Add(change);
-                project.VerifiedIoc=run.Ioc; project.VerifiedFingerprint=Stm32OfficialProjectStore.Fingerprint(project);
-                dirty=true; lastLog=run.Log;lastErrors=run.Errors;
-                SetStatus($"{output.Id} 已由官方引擎验证：{actual:0.###} Hz（{change.Target} = {change.Value}）。");
+                cancel.Token.ThrowIfCancellationRequested();
+                if(!ClockSourceUnchanged(source,before,locks))
+                {message="工程已变化，未应用先前的求解结果。";return;}
+                if(!AdoptClockResult(source,run,out var error))
+                {message="目标频率未应用："+error;return;}
+                message=$"{output.Id} 已由官方引擎验证：{actual:0.###} Hz（{change.Target} = {change.Value}），关联时钟全部重新绑定。";
                 return;
             }
-            SetStatus("未找到可验证的精确频率，原配置未改。请调整本分支的时钟源或分频后再试。");
+            message="未找到可验证的精确频率，原配置未改。请调整本分支的时钟源或分频后再试。";
         }
-        catch(OperationCanceledException){SetStatus("已停止时钟求解，原配置未改。");}
-        catch(Exception ex){SetStatus("官方时钟求解失败，原配置未改："+ex.Message);}
-        finally{operation=null;SetBusy(false);RefreshWorkspace();}
+        catch(OperationCanceledException){message="已停止时钟求解，原配置未改。";}
+        catch(Exception ex){lastErrors=[ex.Message];lastLog=ex.ToString();message="官方时钟求解失败，原配置未改："+ex.Message;}
+        finally
+        {
+            operation=null;SetBusy(false);
+            _clockRestoreFocusId=focusId;_clockNoticeProject=project;_clockNotice=message;
+            RefreshWorkspace();
+            ClockStatus(message);
+        }
     }
+
 
     private static bool SameFrequency(double a,double b)=>Math.Abs(a-b)<=Math.Max(0.01,Math.Abs(b)*1e-9);
     private static string? ClockRaw(IReadOnlyDictionary<string,string> values,string key) =>
-        values.TryGetValue("RCC."+key,out var raw)&&raw.Length>0?raw:
-        values.TryGetValue("RCC."+key+".Ext",out raw)&&raw.Length>0?raw:null;
+        Stm32ClockReadback.Raw(values,key);
     private static bool ClockNumber(string? raw,out double n)=>
         double.TryParse(raw,NumberStyles.Float,CultureInfo.InvariantCulture,out n)&&double.IsFinite(n);
     private static bool ClockHz(IReadOnlyDictionary<string,string> values,string key,out double hz)=>ClockNumber(ClockRaw(values,key),out hz);

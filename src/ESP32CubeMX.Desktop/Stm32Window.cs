@@ -25,7 +25,7 @@ internal sealed class Stm32Window : Window
         if(path is null)project=Stm32ProjectRules.NewProject();
         else { project=Stm32ProjectStore.Load(path);projectFile=path; }
         selectedPin=project.Pins.FirstOrDefault()?.Pin??"PA9";
-        Title="ESP32CubeMX — STM32 配置";Icon=Ui.AppIcon;Width=1500;Height=900;MinWidth=1100;MinHeight=700;
+        Title="SECubemx — STM32 配置";Icon=Ui.AppIcon;Width=1500;Height=900;MinWidth=1100;MinHeight=700;
         Background=Ui.Page;Foreground=Ui.Ink;FontFamily=new("Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI");
         tabs.Items.Add(pinTab);tabs.Items.Add(peripheralTab);tabs.Items.Add(clockTab);tabs.Items.Add(projectTab);
         tabs.Margin=new Thickness(8,6,8,0);
@@ -45,10 +45,10 @@ internal sealed class Stm32Window : Window
     {
         var root=new Grid{RowDefinitions=new("Auto,Auto,*,28")};
         var brand=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=14,Margin=new Thickness(16,10)};
-        var logo=new Border{Width=36,Height=36,CornerRadius=new CornerRadius(9),Background=Ui.BrandYellow,Child=new Image{Source=Ui.AppBitmap,Stretch=Stretch.Uniform},ClipToBounds=true};
+        var logo=new Border{Width=36,Height=36,CornerRadius=new CornerRadius(9),Background=Brushes.Transparent,Child=new Image{Source=Ui.AppBitmap,Stretch=Stretch.Uniform},ClipToBounds=true};
         var mark=new StackPanel{Orientation=Orientation.Horizontal,Spacing=10,VerticalAlignment=VerticalAlignment.Center};
         mark.Children.Add(logo);mark.Children.Add(new StackPanel{Spacing=1,VerticalAlignment=VerticalAlignment.Center,Children={
-            new TextBlock{Text="ESP32CubeMX · STM32 工作台",FontSize=16,FontWeight=FontWeight.SemiBold,Foreground=Ui.Ink},
+            new TextBlock{Text="SECubemx · STM32 工作台",FontSize=16,FontWeight=FontWeight.SemiBold,Foreground=Ui.Ink},
             new TextBlock{Text="STM32F407VG · 引脚复用 / 时钟 / CMake / Keil",FontSize=11.5,Foreground=Ui.Muted}}});
         brand.Children.Add(mark);
         var navigation=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,VerticalAlignment=VerticalAlignment.Center};
@@ -84,8 +84,8 @@ internal sealed class Stm32Window : Window
     }
     private async Task Guard(Func<Task> action){try{await action();}catch(Exception ex){SetStatus(ex.Message);await MessageAsync("STM32 配置",ex.Message);}}
     private void SetStatus(string text)=>Dispatcher.UIThread.Post(()=>status.Text=text);
-    private void MarkChanged(){dirty=true;Title=$"ESP32CubeMX — {project.Name} *";}
-    private void RefreshTitle()=>Title=$"ESP32CubeMX — {project.Name}{(dirty?" *":"")}";
+    private void MarkChanged(){dirty=true;Title=$"SECubemx — {project.Name} *";}
+    private void RefreshTitle()=>Title=$"SECubemx — {project.Name}{(dirty?" *":"")}";
 
     private void RefreshAll()
     {

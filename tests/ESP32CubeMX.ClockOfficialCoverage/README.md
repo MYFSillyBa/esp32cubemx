@@ -1,0 +1,9 @@
+# Official clock-template coverage (optional, real CLI)
+
+The data-only topology audit is the fast per-device baseline. This optional test asks **installed official STM32CubeMX** to open one real descriptor from every active clock XML template, save a temporary IOC and issue mode queries. It neither modifies a user's project nor generates or programs hardware, installs firmware, or changes actual security settings. A new known test context is explicitly seeded when needed; unverifiable contexts are reported and are not forced. Every launched process uses the application's isolated official launcher with a per-batch deadline and cancellation. Do not run other official GUI/CLI tests concurrently.
+
+    dotnet run --project tests/ESP32CubeMX.ClockOfficialCoverage -c Release -- --plan <new-private-temp-dir>
+    dotnet run --project tests/ESP32CubeMX.ClockOfficialCoverage -c Release -- --run <private-temp-dir> batch-01
+    dotnet run --project tests/ESP32CubeMX.ClockOfficialCoverage -c Release -- --report <private-temp-dir>
+
+Without batch names, --run attempts every unattempted batch. A group has at most five ordinary models, complex MP/N6 have individual deadlines. The run reconstructs fixed official commands from installed descriptors and regenerated, byte-checked context seeds; the editable matrix text is only an audit artifact. The report requires matching actual model, context and numeric graph output plus explicit official load/save command echoes and OK replies. It reports RCC/SYS mode query confirmation separately. A snapshot with no matching log is unverified, not a pass. Locally saved IOCs and logs are evidence; never commit or distribute generated files or vendor data. A confirmed readback is not full per-chip visual, editable-field or physical hardware verification. Missing output refs can reflect disabled/conditional paths.

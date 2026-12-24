@@ -67,7 +67,7 @@ internal static class AppIntegration
             {
                 if(startup&&updater.HasCompletedUpdate)
                 {
-                    await w.ConfirmAsync("更新完成", "ESP32CubeMX 已升级至 "+version+"\n\n"+(updater.CompletedUpdateNotes??""));
+                    await w.ConfirmAsync("更新完成", "SECubemx 已升级至 "+version+"\n\n"+(updater.CompletedUpdateNotes??""));
                     updater.AcknowledgeCompletedUpdate();
                 }
                 bool scheduled=startup&&updater.Scheduled is not null;

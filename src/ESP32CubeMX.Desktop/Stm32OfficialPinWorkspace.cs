@@ -24,7 +24,7 @@ internal sealed partial class Stm32OfficialWindow
         if(Starts("FREERTOS","THREADX","AZURE","USB_DEVICE","USB_HOST","USBX","FATFS","FILEX","LWIP","NETX","TOUCHGFX","MBEDTLS","OPENAMP","PDM2PCM","X-CUBE"))
             return (5,"中间件");
         if(Starts("DMA2D","MDIOS"))return (4,"多媒体 / 存储");
-        if(Starts("GPIO","SYS","RCC","PWR","NVIC","DMA","BDMA","MDMA","GPDMA","LPDMA","CORTEX","EXTI","DBG","CACHE","ICACHE","DCACHE","GTZC","SAU","MPU","FLASH","HSEM","BSEC"))
+        if(Starts("GPIO","SYS","RCC","PWR","NVIC","DMA","BDMA","MDMA","GPDMA","LPDMA","CORTEX","EXTI","DBG","DEBUG","CACHE","ICACHE","DCACHE","GTZC","SAU","MPU","FLASH","HSEM","BSEC"))
             return (0,"系统核心 / GPIO");
         if(Starts("ADC","DAC","COMP","OPAMP","VREFBUF","DFSDM","DTS","TSC"))return (1,"模拟");
         if(Starts("TIM","LPTIM","HRTIM","RTC","IWDG","WWDG"))return (2,"定时器");
@@ -62,8 +62,9 @@ internal sealed partial class Stm32OfficialWindow
         var left=new Grid{RowDefinitions=new("Auto,*,Auto"),RowSpacing=9};
         var resourceSearch=PinId(new TextBox{Watermark="搜索外设资源或实例",Text=_resourceQuery},"Stm32ResourceSearch");
         var stats=PinId(Text($"{map.Keys.Count(IsPhysicalIo)} 已分配 / {pins.Count(p=>p.IsIo&&!p.IsVirtual)} 引出 GPIO"),"Stm32ResourceStats");
+        var batchHost=new ContentControl{Content=BuildBatchModePanel()};
         left.Children.Add(Stack(Text("目标设备"),Text(device.Entry.ReferenceName,true),
-            Text($"{device.Entry.Family} · {device.Entry.Package}"),resourceSearch));
+            Text($"{device.Entry.Family} · {device.Entry.Package}"),resourceSearch,batchHost));
         var resources=new StackPanel{Spacing=2}; var resourceScroll=PinId(Scroll(resources),"Stm32ResourceScroll"); Grid.SetRow(resourceScroll,1);left.Children.Add(resourceScroll);
         var statusBox=new Border{Background=Ui.Subtle,Padding=new Thickness(8),Child=stats}; Grid.SetRow(statusBox,2);left.Children.Add(statusBox);
         root.Children.Add(Card(left));
@@ -102,6 +103,7 @@ internal sealed partial class Stm32OfficialWindow
 
         void SelectPhysical(Stm32OfficialPin pin)
         {
+            if(busy)return; // hover and package camera remain available until confirmation
             selectedPin=pin.Name; _selectedPosition=pin.Position; inspector.SelectedIndex=0;
             pinHost.Content=BuildPinEditor(pin);
             if(map.TryGetValue(pin.Name,out var signal))
@@ -118,6 +120,7 @@ internal sealed partial class Stm32OfficialWindow
         }
         void OpenQuickMenu(Stm32OfficialPin pin,Control anchor)
         {
+            if(busy)return;
             selectedPin=pin.Name; _selectedPosition=pin.Position; inspector.SelectedIndex=0;
             pinHost.Content=BuildPinEditor(pin);
             // Keep the pressed visual alive while the context menu is open.
@@ -171,13 +174,20 @@ internal sealed partial class Stm32OfficialWindow
                 bool assigned=AssignedPeripheralPinCount(ip.Instance,map)>0;
                 bool enabled=active.Count>0;
                 bool selected=Stm32OfficialPinEditing.Same(ip.Instance,selectedIp);
+                var pending=PendingMode(ip.Instance);
                 var row=new Grid{ColumnDefinitions=new("*,Auto")};
                 row.Children.Add(new TextBlock{Text=ip.Name==ip.Instance?ip.Instance:$"{ip.Instance} · {ip.Name}",TextTrimming=TextTrimming.CharacterEllipsis});
-                var mark=Text(enabled?"●":assigned?"◐":"○");
-                ToolTip.SetTip(mark,enabled?(IsVerified?"官方已确认 ":"当前 IOC 记录（待校验） ")+string.Join(" / ",active):assigned?"有已分配引脚，模式待确认":"未启用");
+                var mark=Text(pending is not null?"待":enabled?"●":assigned?"◐":"○");
+                var existing=enabled?(IsVerified?"官方已确认 ":"当前 IOC 记录（待校验） ")+string.Join(" / ",active):assigned?"有已分配引脚，模式待确认":"未启用";
+                if(pending is not null)
+                {
+                    PinId(mark,"Stm32ResourcePending-"+ip.Instance);mark.Foreground=Brush.Parse("#8A6416");
+                    ToolTip.SetTip(mark,"待处理："+pending+"（未生效）；现状："+existing);
+                }
+                else ToolTip.SetTip(mark,existing);
                 Grid.SetColumn(mark,1);row.Children.Add(mark);
                 var b=new Button{Content=row,HorizontalAlignment=HorizontalAlignment.Stretch, HorizontalContentAlignment=HorizontalAlignment.Stretch,
-                    Background=selected?Brush.Parse("#DDEEF3"):enabled?Brush.Parse("#E9F5F0"):Brushes.Transparent,
+                    Background=pending is not null?Brush.Parse("#FFF2D5"):selected?Brush.Parse("#DDEEF3"):enabled?Brush.Parse("#E9F5F0"):Brushes.Transparent,
                     BorderThickness=new Thickness(0),Padding=new Thickness(7,3),MinHeight=25};
                 PinId(b,"Stm32Resource-"+ip.Instance);
                 b.Click+=(_,_)=>ShowPeripheral(ip);resources.Children.Add(b);
@@ -214,6 +224,13 @@ internal sealed partial class Stm32OfficialWindow
         if(!string.IsNullOrWhiteSpace(selectedIp))ipHost.Content=BuildIpEditor(selectedIp);
         else ipHost.Content=Text("在左侧选择外设实例及工作模式；官方校验后立即显示分配引脚，或在这里配置参数、DMA 和 NVIC。");
         pinHost.Content=FindSelected() is {} selected?BuildPinEditor(selected):Text("点击封装图上的焊盘查看属性。");
+        // Queuing changes only the resource editor and queue; keep the physical package control
+        // attached, camera, search field and user inspection state unchanged until actual readback.
+        _refreshBatchQueueView=() =>
+        {
+            batchHost.Content=BuildBatchModePanel();FillResources();
+            if(!string.IsNullOrWhiteSpace(selectedIp))ipHost.Content=BuildIpEditor(selectedIp);
+        };
         return root;
     }
 }

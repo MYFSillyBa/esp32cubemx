@@ -211,6 +211,19 @@ public static class Stm32OfficialProjectStore
         return Sha256(builder.ToString());
     }
 
+    // Ordinary validate/generate results do not include the active-mode query cache.
+    // Reuse prior confirmed queries only for the exact same snapshot and revision.
+    public static bool AdoptUnqueriedSnapshot(Stm32OfficialProject project, string ioc, string fingerprint)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        bool changed = !string.Equals(project.VerifiedIoc, ioc, StringComparison.Ordinal)
+            || !string.Equals(project.VerifiedFingerprint, fingerprint, StringComparison.Ordinal);
+        if (changed) project.ConfirmedPeripheralModes = new(StringComparer.OrdinalIgnoreCase);
+        project.VerifiedIoc = ioc;
+        project.VerifiedFingerprint = fingerprint;
+        return changed;
+    }
+
     internal static string Sha256(string text) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text ?? "")));
 

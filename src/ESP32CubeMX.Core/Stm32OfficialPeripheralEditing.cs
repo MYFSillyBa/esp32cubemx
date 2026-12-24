@@ -101,7 +101,15 @@ public static class Stm32OfficialPeripheralEditing
     }
 
     internal static IReadOnlyList<string> CheckTransition(Stm32OfficialProject project,Stm32OfficialDevice device,
-        string instance,string before,string after,IReadOnlyDictionary<string,Stm32PeripheralAutoPin> auto)
+        string instance,string before,string after,IReadOnlyDictionary<string,Stm32PeripheralAutoPin> auto) =>
+        CheckTransitions(project,device,new HashSet<string>(Eq){instance},before,after,auto,false);
+
+    internal static IReadOnlyList<string> CheckBatchTransition(Stm32OfficialProject project,Stm32OfficialDevice device,
+        IReadOnlySet<string> instances,string before,string after,IReadOnlyDictionary<string,Stm32PeripheralAutoPin> auto) =>
+        CheckTransitions(project,device,instances,before,after,auto,true);
+
+    private static IReadOnlyList<string> CheckTransitions(Stm32OfficialProject project,Stm32OfficialDevice device,
+        IReadOnlySet<string> instances,string before,string after,IReadOnlyDictionary<string,Stm32PeripheralAutoPin> auto,bool batch)
     {
         var previous=Stm32OfficialPinEditing.Assignments(new Stm32OfficialProject{InitialIoc=before});
         var next=Stm32OfficialPinEditing.Assignments(new Stm32OfficialProject{InitialIoc=after});
@@ -123,12 +131,17 @@ public static class Stm32OfficialPeripheralEditing
                 // Existing virtual pins also carry real mode/clock/application state. The target
                 // instance can change its own virtual mode, but never remove another IP's.
                 if(changed && pin.Key.StartsWith("VP_",StringComparison.OrdinalIgnoreCase) &&
-                    !OwnedSignal(instance,pin.Key,pin.Value))
+                    !instances.Any(instance=>OwnedSignal(instance,pin.Key,pin.Value)))
                     errors.Add($"Existing virtual pin {pin.Key} ({pin.Value}) would change.");
                 continue;
             }
-            bool disposable=auto.TryGetValue(pin.Key,out var route)&&Eq.Equals(route.Instance,instance)&&
+            bool disposable=auto.TryGetValue(pin.Key,out var route)&&instances.Any(instance=>Eq.Equals(route.Instance,instance))&&
                 !Stm32OfficialPinEditing.Locked(project,pin.Key) && Stm32OfficialPinAliases.Addressable(device,pin.Key,pin.Value);
+            // An explicitly saved lock/label on a formerly auto-routed pad makes it user-owned.
+            if(batch&&disposable&&
+               (!string.IsNullOrWhiteSpace(Stm32IocDocument.GetValue(priorValues,pin.Key+".GPIO_Label")) ||
+                string.Equals(Stm32IocDocument.GetValue(priorValues,pin.Key+".Locked"),"true",StringComparison.OrdinalIgnoreCase)))
+                disposable=false;
             if(changed&&!disposable)
             {
                 errors.Add($"Previously configured or protected pin {pin.Key} ({pin.Value}) would change to {now??"unassigned"}.");
@@ -155,6 +168,8 @@ public static class Stm32OfficialPeripheralEditing
             if(exact.Length!=1 || !Stm32OfficialPinAliases.Addressable(device,pin.Key,pin.Value) ||
                !KnownSignal(exact[0],pin.Value,nextValues))
                 errors.Add($"Official mode would assign an unknown or read-only pad {pin.Key} ({pin.Value}).");
+            if(batch&&instances.Count(instance=>OwnedSignal(instance,pin.Key,pin.Value))!=1)
+                errors.Add($"The batch would assign {pin.Key} ({pin.Value}) outside an unambiguous selected peripheral.");
             if(Stm32OfficialPinEditing.Locked(project,pin.Key))
                 errors.Add($"Official mode would change locked pin {pin.Key}.");
         }
@@ -163,7 +178,7 @@ public static class Stm32OfficialPeripheralEditing
         foreach(var action in project.Actions)
         {
             string? key=null;
-            if(action.Kind==Stm32OfficialActionKind.IpParameter && !Eq.Equals(action.Target,instance))
+            if(action.Kind==Stm32OfficialActionKind.IpParameter && !instances.Any(instance=>Eq.Equals(action.Target,instance)))
                 key=action.Target+"."+action.Name;
             else if(action.Kind==Stm32OfficialActionKind.Clock && action.Name.Length!=0 && action.Extra.Length!=0)
                 key="RCC."+action.Name;
@@ -171,10 +186,50 @@ public static class Stm32OfficialPeripheralEditing
                 !string.Equals(value,Stm32IocDocument.GetValue(nextValues,key),StringComparison.Ordinal))
                 errors.Add($"Existing explicit setting {key} would change.");
         }
+        if(batch)
+        {
+            // System pseudo-IP such as MEMORYMAP has no public mode-active query; its effective
+            // IP presence, virtual pin and saved settings still must survive the batch.
+            var afterInstances=ActiveInstances(nextValues).ToHashSet(Eq);
+            foreach(var old in ActiveInstances(priorValues).Where(ip=>!instances.Any(t=>Eq.Equals(t,ip))))
+                if(!afterInstances.Contains(old))errors.Add($"Existing non-target peripheral {old} would be removed.");
+            // Preserve serialized non-target configuration after earlier transaction log rebases.
+            foreach(var ip in ActiveInstances(priorValues).Where(ip=>!instances.Any(t=>Eq.Equals(t,ip))))
+            {
+                var declared=Stm32IocDocument.GetValue(priorValues,ip+".IPParameters");
+                if(string.IsNullOrWhiteSpace(declared))continue;
+                foreach(var name in declared.Split(',',StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if(Eq.Equals(ip,"RCC")&&(name.EndsWith("Freq_Value",StringComparison.OrdinalIgnoreCase) ||
+                        name.EndsWith("Enable",StringComparison.OrdinalIgnoreCase) || name.StartsWith("Enable",StringComparison.OrdinalIgnoreCase)))continue;
+                    var key=ip+"."+name;
+                    if(Stm32IocDocument.GetValue(priorValues,key) is { } value &&
+                        !string.Equals(value,Stm32IocDocument.GetValue(nextValues,key),StringComparison.Ordinal))
+                        errors.Add($"Existing non-target setting {key} would change.");
+                }
+            }
+        }
         return errors.Distinct().ToArray();
     }
 
+    internal static IReadOnlyList<string> ActiveInstances(IReadOnlyDictionary<string,string> values)
+    {
+        var active=new HashSet<string>(Eq);
+        bool counted=int.TryParse(Stm32IocDocument.GetValue(values,"Mcu.IPNb"),out var count)&&count>=0;
+        const string prefix="Mcu.IP";
+        foreach(var kv in values)
+            if(kv.Key.StartsWith(prefix,StringComparison.OrdinalIgnoreCase) &&
+               int.TryParse(kv.Key.AsSpan(prefix.Length),out var i)&&i>=0&&(!counted||i<count) &&
+               !string.IsNullOrWhiteSpace(kv.Value))
+                active.Add(kv.Value.Trim());
+        return active.ToArray();
+    }
+
     internal static List<Stm32PeripheralAutoPin> TrackTransition(Stm32OfficialDevice device,string instance,string before,string after,
+        IReadOnlyDictionary<string,Stm32PeripheralAutoPin> auto) =>
+        TrackBatchTransition(device,new HashSet<string>(Eq){instance},before,after,auto);
+
+    internal static List<Stm32PeripheralAutoPin> TrackBatchTransition(Stm32OfficialDevice device,IReadOnlySet<string> instances,string before,string after,
         IReadOnlyDictionary<string,Stm32PeripheralAutoPin> auto)
     {
         var previous=Stm32OfficialPinEditing.Assignments(new Stm32OfficialProject{InitialIoc=before});
@@ -185,9 +240,10 @@ public static class Stm32OfficialPeripheralEditing
                 result[old.Pin]=old;
         foreach(var pin in device.Pins.Where(p=>p.IsIo&&!p.IsVirtual))
         {
-            if(!next.TryGetValue(pin.Name,out var signal)|| !OwnedSignal(instance,pin.Name,signal) ||
+            if(!next.TryGetValue(pin.Name,out var signal)||
               previous.TryGetValue(pin.Name,out var was)&&Eq.Equals(was,signal))continue;
-            result[pin.Name]=new(instance,pin.Name,signal);
+            var owners=instances.Where(instance=>OwnedSignal(instance,pin.Name,signal)).Take(2).ToArray();
+            if(owners.Length==1)result[pin.Name]=new(owners[0],pin.Name,signal);
         }
         return result.Values.ToList();
     }

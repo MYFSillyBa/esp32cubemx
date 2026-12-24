@@ -107,6 +107,12 @@ internal static class Stm32OfficialTests
         var lowPower = db.LoadClock(u575, new Dictionary<string,bool> { ["S_LPBAM_CONF"] = true });
         Check(!ordinary.Backgrounds!.Any(b => b.Name == "WKUPClock") && lowPower.Backgrounds!.Any(b => b.Name == "WKUPClock" && File.Exists(b.ImagePath)),
             "U575 ordinary and LPBAM clock pages do not superimpose each other's artwork");
+        var n6Locks = db.LoadClock(Mcu("STM32N645A0HxQ"));
+        Check(ordinary.Nodes.Any(n => n.Id == "PLLM" && n.LockParameter == "PLLIsSecureLocked")
+              && ordinary.Nodes.Any(n => n.Id == "APB1Prescaler" && n.LockParameter == "APB1TrustZoneEnable")
+              && n6Locks.Nodes.Any(n => n.Id == "FBDIV2" && n.LockParameter == "PLL2IsSecureLocked")
+              && graph.Nodes.All(n => string.IsNullOrEmpty(n.LockParameter)),
+            "official security-lock references survive clock graph parsing on U575/N6 without inventing locks for F407");
         var f103 = db.LoadClock(db.LoadDevice(entries["STM32F103C8Tx"]!));
         var h743 = db.LoadClock(db.LoadDevice(entries["STM32H743VITx"]!));
         var g474 = db.LoadClock(db.LoadDevice(entries["STM32G474RETx"]!));

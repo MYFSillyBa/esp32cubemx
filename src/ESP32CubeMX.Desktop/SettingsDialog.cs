@@ -160,7 +160,7 @@ internal sealed class SettingsDialog : Window
             checkTitle.Foreground=Brush.Parse("#176D55");
             checkTitle.Text=availableRelease is null?"当前已是最新版本":$"发现新版本 {availableRelease.Tag}";
             checkProgress.Foreground=Brush.Parse("#218467");
-            checkMessage.Text=availableRelease is null?$"ESP32CubeMX {version.ToString(3)} · 检查完成":"已获取发布信息，可以查看更新内容并下载安装包。";
+            checkMessage.Text=availableRelease is null?$"SECubemx {version.ToString(3)} · 检查完成":"已获取发布信息，可以查看更新内容并下载安装包。";
             viewUpdateButton.IsVisible=availableRelease is not null;
         }
         catch(OperationCanceledException) when(closed||dialogLifetime.IsCancellationRequested){}

@@ -11,6 +11,23 @@ bool Errors(ProjectConfig p)=>ConfigValidator.Validate(p).Any(d=>d.Severity=="é”
 var output=Path.GetFullPath(args.FirstOrDefault()??Path.Combine(Path.GetTempPath(),"ESP32CubeMX-tests-"+Guid.NewGuid().ToString("N")));
 Directory.CreateDirectory(output);
 if(args.Contains("--backend-queue-hold")) { await Stm32BackendQueueTests.HoldAsync(output); return; }
+if(args.Contains("--system-group-remaining")) { Console.WriteLine($"{await Stm32SystemGroupTests.RunRemainingAsync(output)} independent system groups remaining checks passed.");return; }
+if(args.Contains("--system-group-only")) { Console.WriteLine($"{Stm32SystemGroupTests.Run()} system group logic checks passed."); return; }
+if(args.Contains("--system-group-catalog")||args.Contains("--system-group-official")) { Console.WriteLine($"{await Stm32SystemGroupTests.RunOfficialAsync(output,args.Contains("--system-group-official"))} official system group checks passed.");return; }
+if(args.Contains("--batch-mode-only")) { Console.WriteLine($"{Stm32BatchModeTests.Run()} batch mode checks passed."); return; }
+if(args.Contains("--batch-mode-official")) { Console.WriteLine($"{await Stm32BatchModeTests.RunOfficialAsync(output)} official batch mode checks passed.");return; }
+if(args.FirstOrDefault(a=>a.StartsWith("--clock-generate-official=",StringComparison.Ordinal)) is string generateFixture)
+{
+    var firmware=args.FirstOrDefault(a=>a.StartsWith("--clock-generate-firmware=",StringComparison.Ordinal))?["--clock-generate-firmware=".Length..];
+    if(string.IsNullOrWhiteSpace(firmware))throw new ArgumentException("Specify --clock-generate-firmware=<installed H7 firmware package directory>.");
+    Console.WriteLine($"{await Stm32ClockGenerateTests.RunOfficialAsync(output,generateFixture["--clock-generate-official=".Length..],firmware)} official H743 clock generation checks passed.");
+    return;
+}
+if(args.Contains("--clock-change-only")) { Console.WriteLine($"{Stm32ClockChangeTests.Run()} clock change checks passed."); return; }
+if(args.FirstOrDefault(a=>a.StartsWith("--clock-hsi-official=",StringComparison.Ordinal)) is string hsiFixture)
+{ Console.WriteLine($"{await Stm32ClockChangeTests.RunHsiAsync(output,hsiFixture["--clock-hsi-official=".Length..])} official HSI clock checks passed."); return; }
+if(args.FirstOrDefault(a=>a.StartsWith("--clock-change-official=",StringComparison.Ordinal)) is string clockFixture)
+{ Console.WriteLine($"{await Stm32ClockChangeTests.RunOfficialAsync(output,clockFixture["--clock-change-official=".Length..])} official clock change checks passed."); return; }
 if(args.Contains("--stm32-clock-number-only")) { Console.WriteLine($"{Stm32ClockNumberTests.Run()} integer clock input checks passed."); return; }
 if(args.Contains("--backend-queue-only")) { int passed=await Stm32BackendQueueTests.RunAsync(output); Console.WriteLine($"{passed} backend queue checks passed."); return; }
 if(args.Contains("--stm32-context-only"))
@@ -253,6 +270,9 @@ if(args.Contains("--stm32-official")) checks += await Stm32BackendQueueTests.Run
 checks += await Stm32OfficialTests.RunAsync(output,args.Contains("--stm32-official"));
 checks += await Stm32ContextAndClockTests.RunAsync(Path.Combine(output,"contexts"),args.Contains("--stm32-official"));
 checks += await Stm32PinWorkflowTests.RunAsync(output,args.Contains("--stm32-official") || args.Contains("--stm32-pin-official"));
+checks += Stm32ClockChangeTests.Run();
+checks += Stm32BatchModeTests.Run();
+checks += Stm32SystemGroupTests.Run();
 checks += await Stm32PeripheralModeTests.RunAsync(output,false);
 checks += await EngineeringTests.RunAsync(output,args.Contains("--engineering-idf")?projectSdk:fake55,args.Contains("--engineering-idf"));
 string? Option(string flag){int index=Array.IndexOf(args,flag);return index>=0&&index+1<args.Length?args[index+1]:null;}

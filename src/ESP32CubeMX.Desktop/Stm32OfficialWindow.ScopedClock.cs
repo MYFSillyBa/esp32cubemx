@@ -15,6 +15,7 @@ internal sealed partial class Stm32OfficialWindow
         bool fromVerified=snapshot.IsMultiConfiguration;
         if(!fromVerified)snapshot=Stm32LpbamClockSnapshot.Read(project.InitialIoc,reference);
         if(!snapshot.IsMultiConfiguration)return null;
+        _clockView=null;_clockNote=null;_clockRestoreFocusId=null;
         if(snapshot.Scopes.Count==0)
             return Card(Text("该 IOC 有多个配置，但未识别出可核对的主工程和 LPBAM 应用。未显示推测的普通时钟树，也未修改工程。"));
         var rcc=device.Peripherals.FirstOrDefault(p=>p.Name.Equals("RCC",StringComparison.OrdinalIgnoreCase));
@@ -25,7 +26,7 @@ internal sealed partial class Stm32OfficialWindow
         var head=new StackPanel { Orientation=Orientation.Vertical,Spacing=4,Margin=new Avalonia.Thickness(8,4) };
         head.Children.Add(scopePicker);
         head.Children.Add(Text((fromVerified?"官方校验快照":"导入时的 IOC 快照")+
-            "，按所选配置只读显示。缺失的 RCC 值沿用官方参数默认值。暂不支持向多配置 IOC 写入时钟。"));
+            "，按所选配置只读显示。未读取到的派生值显示为 —；暂不支持向多配置 IOC 写入时钟。"));
         DockPanel.SetDock(head,Dock.Top);panel.Children.Add(head);
         var content=new ContentControl { HorizontalContentAlignment=HorizontalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Stretch };
         panel.Children.Add(content);
@@ -36,7 +37,7 @@ internal sealed partial class Stm32OfficialWindow
             // The official CLI actions in this version address the main project; do not let an
             // apparent child edit write into the wrong configuration. Keep the viewport scrollable.
             content.Content=new Stm32OfficialClockView(graph,profile?.Parameters.ToArray()??[],scope.Fields,
-                _=>{},(_,_,_)=>{},SetStatus,default,_=>{},profile?.SelectableModes??[],reference,readOnly:true);
+                (_,_)=>{},(_,_,_,_)=>{},SetStatus,default,_=>{},profile?.SelectableModes??[],reference,readOnly:true);
         }
         scopePicker.SelectionChanged+=(_,_)=>Show();Show();return panel;
     }

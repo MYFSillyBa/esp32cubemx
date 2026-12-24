@@ -32,18 +32,18 @@ internal sealed class WelcomePage : UserControl
         var stack = new StackPanel { Spacing = 14, HorizontalAlignment = HorizontalAlignment.Center };
         stack.Children.Add(new Border
         {
-            Width = 76, Height = 76, CornerRadius = new CornerRadius(18), Background = Ui.BrandYellow,
+            Width = 76, Height = 76, CornerRadius = new CornerRadius(18), Background = Brushes.Transparent,
             HorizontalAlignment = HorizontalAlignment.Center,
             Child = new Image { Source=Ui.AppBitmap,Stretch=Stretch.Uniform },ClipToBounds=true
         });
         stack.Children.Add(new TextBlock
         {
-            Text = "欢迎使用 ESP32CubeMX", FontSize = 30, FontWeight = FontWeight.SemiBold, Foreground = Ui.Ink,
+            Text = "欢迎使用 SECubemx", FontSize = 30, FontWeight = FontWeight.SemiBold, Foreground = Ui.Ink,
             HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap
         });
         stack.Children.Add(new TextBlock
         {
-            Text = "选择 ESP32 或 STM32，配置引脚、外设和时钟，生成对应工程。",
+            Text = "统一配置 STM32 与 ESP32：选择芯片、分配引脚、设置外设和时钟，生成对应工程。",
             FontSize = 13.5, Foreground = Ui.Muted, MaxWidth = 640,
             HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap
         });
@@ -107,7 +107,7 @@ internal sealed class WelcomePage : UserControl
             $"{PackageCatalog.All.Count(package => !package.IsModule)} 种芯片封装",
             $"{PackageCatalog.All.Count(package => package.IsModule)} 种 WROOM 模组",
             "ESP-IDF / PlatformIO",
-            "STM32F407VG · CMake / Keil"
+            "STM32 官方器件库 · CMake / Keil"
         })
         {
             features.Children.Add(new Border

@@ -20,6 +20,13 @@ dotnet run --no-build -c Release --project tests/ESP32CubeMX.Smoke -- "$smoke/pi
 dotnet run --no-build -c Release --project tests/ESP32CubeMX.UiSmoke -- --package-layout
 dotnet run --no-build -c Release --project tests/ESP32CubeMX.UiSmoke -- --pin-resource-synthetic
 dotnet run --no-build -c Release --project tests/ESP32CubeMX.UiSmoke -- --peripheral-workflow-synthetic
+dotnet run --no-build -c Release --project tests/ESP32CubeMX.UiSmoke -- --system-core-panels
+dotnet run --no-build -c Release --project tests/ESP32CubeMX.UiSmoke -- --batch-mode-workflow
+dotnet run --no-build -c Release --project tests/ESP32CubeMX.Smoke -- "$smoke/batch" --batch-mode-official
+dotnet run --no-build -c Release --project tests/ESP32CubeMX.Smoke -- "$smoke/system" --system-group-official
+dotnet run --no-build -c Release --project tests/ESP32CubeMX.UiSmoke -- --h723-vnext-perf-qa
+dotnet run -c Release --project tests/ESP32CubeMX.ClockTopologyAudit -- "$smoke/clock-topology"
+dotnet run -c Release --project tests/ESP32CubeMX.ClockTopologyAudit -- --locks-only
 dotnet run --no-build -c Release --project tests/ESP32CubeMX.UiSmoke -- --auto-peripheral-ui --output "$smoke"
 dotnet run --no-build -c Release --project tests/ESP32CubeMX.UiSmoke -- --auto-peripheral-conflict-only --output "$smoke"
 dotnet run --no-build -c Release --project tests/ESP32CubeMX.Smoke -- "$smoke/peripheral-mode" --peripheral-mode-only
@@ -32,6 +39,14 @@ dotnet run --no-build -c Release --project tests/ESP32CubeMX.Smoke -- "$smoke/pe
 
 UI 测试会打印本次新目录。四种默认型号是 F407VGTx、H743VIHx、G474RETx、F103C8Tx；可用 <code>--devices STM32F407VGTx,STM32H743VIHx</code> 指定子集。可用 <code>--capture-only</code> 只记录界面截图。输出包括项目文件和各型号的引脚/时钟 PNG；只截本软件本身。
 
+带原厂真实 H743 时钟参考 IOC 的联动专项（STM32H743VIHx，PLLFRACN=0、SYSCLK=200 MHz、HCLK=100 MHz、APB1=50 MHz、APB2=25 MHz）：
+
+~~~powershell
+dotnet run --no-build -c Release --project tests/ESP32CubeMX.UiSmoke -- --clock-link-real-qa --seed "<原厂 H743 已导出的有效标准参考 IOC>"
+~~~
+
+批量真实测试、H723 性能专项以及完整原厂校验使用独立临时工程，需要等待原厂引擎串行执行。批量待处理项目不会保存到工程中，先统一应用或清空后再保存、切页、导出或退出；失败时保留原配置和队列。
+
 ## 怎么验收
 
 | 检查 | 观察项目 |
@@ -39,10 +54,17 @@ UI 测试会打印本次新目录。四种默认型号是 F407VGTx、H743VIHx、
 | 外设自动分配 | 左侧选 USART1，再选 Asynchronous，不需要重复点击应用；确认后封装显示真实分配的 TX/RX。再选 USART2 或其他外设，已有资源保持；禁用、冲突、已锁或取消时以真实原厂回读为准，并通过保存和重新加载确认。 |
 | 引脚流程 | 在 PA9 上短点，选 GPIO 输出，填标签、应用、保存。官方 .ioc 应回读所选信号及标签；不能只看界面变色。 |
 | 芯片图 | 分别从焊盘按住左键和右键拖动；不应误选引脚或弹菜单。把鼠标放在焊盘上滚动，放大后同一焊盘仍在光标下。 |
-| 时钟操作 | 直接点 HSE 数值输入 12 MHz 并回车，未启用的 F103 可直接点灰色 HSE 框选择官方外部晶振或旁路模式；官方工程应读回 12000000 Hz。固定、停用或无可靠映射的项目不应错误写入。 |
+| 时钟操作 | 直接点 HSE 数值输入 12 MHz 并回车，等待本机官方自动求解，不需要另外点击校验；未启用的 F103 可直接点灰色 HSE 框选择官方外部晶振或旁路模式；官方工程应读回 12000000 Hz。固定、停用或无可靠映射的项目不应错误写入。 |
 | 时钟外观 | 对照本机 CubeMX 的同一器件、同一工作模式。底图与条件图层的原始像素使用同一 75% 逻辑坐标基准，复用器圆点落在原图轮廓内；不同晶粒的遮罩、外设和节点不应混用。 |
 | 工程上下文 | 对支持 TrustZone 的新工程分别选择两种布局，保存的 .stmx 与官方 .ioc 必须一致；未选时不启动后端。N6 等不能被当成普通“启用或关闭 TrustZone”。 |
 | 多型号覆盖 | 数据测试逐器件加载当前安装的 ST 资源，检查节点、焊盘、信号及可定位的图像。数据扫描不等于所有型号都做过逐像素对比或上板验证。 |
+
+## 1.4.5 关键实测
+
+- **官方时钟结构：** 全部 2,781 个型号逐一与本机官方定义核对。核对原始时钟模板、条件投影、节点/连线、标签坐标、安全锁及安全资源属性，结构差异为 0。审计另保留 419 类条件过滤、官方非节点别名等提示；30 个原始参数名没有完全同名的 profile 字段，其中包括复合分数和替代参数，不为未知字段伪造可写映射。数据覆盖不等同于所有芯片逐项实窗测试。
+- **实际联动：** H743 的 PLLFRACN 从 0 改为 4096 后，实际原厂回读 SYS/CPU 202 MHz、HCLK 101 MHz、APB1 50.5 MHz、APB2 25.25 MHz；同时验证 PLL、VCO、外设分支、与不相关 RTC 分支保持不变。F407 使用 HSE 24.001 MHz 时实际下游更新，LSE 保持 32.768 kHz。H743 保存后的同一实际确认快照再次通过官方 CMake 生成：核对原厂 IOC、生成的 PLL/分频/HAL 初始化 C 源码和输出项目一致（79 项），未做 ARM 编译或上板。
+- **正确的器件差异：** F407 原厂 HSE 旁路模式的 XML 明确需要 OSC_IN、OSC_OUT 两个信号，因此实际确认两脚合法；H7 的同名模式定义仅需 OSC_IN，不应按一套固定脚数处理。禁用或切换均以对应器件真实活动表和原厂模式为准。
+- **后台等待：** H723 单项官方事务实际约 22–25 秒，主要成本是原厂重新载入模型；等待中引脚图仍可缩放/查看。可选批量模式实测 FDCAN1/FDCAN2 两项合并为单一官方加载约 22.3 秒，同时验证真实四条信号、保存重开、锁/标签保持及冲突整批回滚。耗时受本机环境影响，不承诺固定秒数。
 
 ## 1.4.2 本机实测范围
 

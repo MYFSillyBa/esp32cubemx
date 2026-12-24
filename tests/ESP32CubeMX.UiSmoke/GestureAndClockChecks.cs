@@ -133,9 +133,14 @@ internal static partial class Program
 
         Check(box is {IsReadOnly:false,IsEnabled:true},graph.Name+": HSE frequency is an editable box on the diagram itself");
         string mhz=box!.Text=="12"?"16":"12";
-        TypeIn(w,box,mhz);ClickButton(w,"保存");
+        TypeIn(w,box,mhz);
+        Wait(()=>Button(w,"时钟配置") is {IsEffectivelyEnabled:true} &&
+            Find(w,"stm32-clock-"+node.Id) is TextBox refreshed&&refreshed.Text==mhz,
+            "enter automatically validates and binds "+mhz+" MHz",TimeSpan.FromSeconds(120));
+        ClickButton(w,"保存");
         var saved=Stm32OfficialProjectStore.Load(projectPath);
-        var edit=saved.Actions.LastOrDefault(a=>a.Name=="HSE_VALUE"||a.Kind==Stm32OfficialActionKind.Clock&&a.Target.Equals(node.Id,StringComparison.OrdinalIgnoreCase));
-        Check(edit!=null&&(edit.Value==mhz+"000000"||edit.Value==mhz),graph.Name+": after Escape, typing "+mhz+" MHz without refocusing and pressing Enter was persisted");
+        var actual=Stm32ClockReadback.Raw(Stm32ClockReadback.Fields(saved.VerifiedIoc),"HSE_VALUE");
+        Check(saved.VerifiedFingerprint==Stm32OfficialProjectStore.Fingerprint(saved)&&actual==mhz+"000000",
+            graph.Name+": after Escape, typing "+mhz+" MHz without refocusing and pressing Enter already persisted a new verified IOC (without another Validate click)");
     }
 }

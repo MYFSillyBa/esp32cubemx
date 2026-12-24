@@ -8,6 +8,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using ESP32CubeMX.Core;
 
 namespace ESP32CubeMX.Desktop;
@@ -44,7 +45,7 @@ internal sealed partial class Stm32OfficialWindow : Window
     {
         database = db ?? throw new ArgumentNullException(nameof(db));
         engine = new Stm32CubeMxEngine(database);
-        Title = "ESP32CubeMX — STM32 官方配置";
+        Title = "SECubemx — STM32 官方配置";
         Icon = Ui.AppIcon;
         Width = 1500; Height = 900; MinWidth = 1100; MinHeight = 700;
         Background = Ui.Page; Foreground = Ui.Ink;
@@ -85,7 +86,7 @@ internal sealed partial class Stm32OfficialWindow : Window
         var grid = new Grid { ColumnDefinitions = new("*,Auto"), Margin = new Thickness(16, 10) };
         var logo = new Border
         {
-            Width = 36, Height = 36, CornerRadius = new CornerRadius(9), Background = Ui.BrandYellow,
+            Width = 36, Height = 36, CornerRadius = new CornerRadius(9), Background = Brushes.Transparent,
             Child = new Image { Source = Ui.AppBitmap, Stretch = Stretch.Uniform }, ClipToBounds = true
         };
         var mark = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, VerticalAlignment = VerticalAlignment.Center };
@@ -111,9 +112,9 @@ internal sealed partial class Stm32OfficialWindow : Window
         Add(MakeButton("校验", ValidateAsync, true));
         Add(MakeButton("导出 IOC", ExportIocAsync));
         Add(MakeButton("生成", GenerateAsync, true));
-        Add(MakeButton("AI自动配置", ShowAiAsync));
-        Add(MakeButton("从嘉立创导入", () => ImportSchematicAsync(false)));
-        Add(MakeButton("嘉立创实时导入", () => ImportSchematicAsync(true)));
+        Add(MakeButton("AI自动配置",()=>GuardPendingModes("AI 自动配置")?Task.CompletedTask:ShowAiAsync()));
+        Add(MakeButton("从嘉立创导入",()=>GuardPendingModes("导入原理图")?Task.CompletedTask:ImportSchematicAsync(false)));
+        Add(MakeButton("嘉立创实时导入",()=>GuardPendingModes("实时导入原理图")?Task.CompletedTask:ImportSchematicAsync(true)));
         cancelButton = MakeButton("取消操作", CancelOperationAsync);
         cancelButton.IsVisible = false; cancelButton.Margin = new Thickness(0, 0, 6, 0);
         actions.Children.Add(cancelButton);
@@ -158,7 +159,7 @@ internal sealed partial class Stm32OfficialWindow : Window
 
     private async Task SwitchPageAsync(string key)
     {
-        if (busy) return;
+        if (busy || (key!="pins"&&GuardPendingModes("切换工作区"))) return;
         activePage = key;
         RefreshWorkspace();
         await Task.CompletedTask;
@@ -169,16 +170,16 @@ internal sealed partial class Stm32OfficialWindow : Window
         if (project is null || device is null)
         {
             pageHost.Content = BuildPicker();
-            titleText.Text = "ESP32CubeMX · STM32 官方配置";
+            titleText.Text = "SECubemx · STM32 官方配置";
             subtitleText.Text = "请选择精确的 STM32 型号";
             return;
         }
-        titleText.Text = $"ESP32CubeMX · {device.Entry.ReferenceName}";
+        titleText.Text = $"SECubemx · {device.Entry.ReferenceName}";
         subtitleText.Text = $"{device.Entry.Family} · {device.Entry.Line} · {device.Entry.Package}";
         if (NeedsTrustZoneChoice())
         {
             pageHost.Content=BuildTrustZoneChoice();
-            Title=$"ESP32CubeMX · {device.Entry.ReferenceName} · 选择工程配置";
+            Title=$"SECubemx · {device.Entry.ReferenceName} · 选择工程配置";
             return;
         }
         pageHost.Content = activePage switch
@@ -190,7 +191,7 @@ internal sealed partial class Stm32OfficialWindow : Window
             "dev" => BuildDevelopment(),
             _ => BuildPinConfiguration()
         };
-        Title = $"ESP32CubeMX — {project.Name}{(dirty ? " *" : "")}";
+        Title = $"SECubemx — {project.Name}{(dirty ? " *" : "")}"+BatchTitleSuffix;
     }
 
     private async Task InitializeAsync(string? path)
@@ -292,6 +293,7 @@ internal sealed partial class Stm32OfficialWindow : Window
             var dev = await Task.Run(() => database.LoadDevice(entry));
             device = dev;
             project = Stm32OfficialProjectStore.Create(entry);
+            ResetBatchModeState();
             projectFile = null; dirty = false; undo.Clear(); redo.Clear();
             selectedPin = null; selectedIp = null; selectedClock = null;
             RefreshWorkspace();
@@ -305,6 +307,7 @@ internal sealed partial class Stm32OfficialWindow : Window
     {
         if (!await ConfirmDiscardAsync()) return;
         project = null; device = null; projectFile = null; dirty = false; undo.Clear(); redo.Clear();
+        ResetBatchModeState();
         RefreshWorkspace();
         SetStatus("请选择精确的 STM32 型号。");
     }
@@ -325,6 +328,7 @@ internal sealed partial class Stm32OfficialWindow : Window
                 : Stm32OfficialProjectStore.ImportIoc(path, database);
             var dev = await Task.Run(() => database.LoadDevice(loaded.DeviceId));
             project = loaded; device = dev; projectFile = Stm32OfficialProjectStore.IsOfficialProject(path) ? path : null;
+            ResetBatchModeState();
             dirty = false; undo.Clear(); redo.Clear(); selectedPin = null; selectedIp = null; selectedClock = null;
             RefreshWorkspace();
             SetStatus("已打开工程：" + path);
@@ -335,7 +339,7 @@ internal sealed partial class Stm32OfficialWindow : Window
 
     private async Task<bool> SaveProjectAsync()
     {
-        if (project is null) return false;
+        if (busy||GuardPendingModes("保存工程")||project is null) return false;
         var path = projectFile;
         if (string.IsNullOrWhiteSpace(path))
         {
@@ -360,7 +364,7 @@ internal sealed partial class Stm32OfficialWindow : Window
 
     private async Task UndoAsync()
     {
-        if (project is null || undo.Count == 0) return;
+        if (busy||GuardPendingModes("撤销")||project is null || undo.Count == 0) return;
         redo.Push(Stm32OfficialProjectStore.Clone(project));
         project = undo.Pop();
         dirty = true;
@@ -371,7 +375,7 @@ internal sealed partial class Stm32OfficialWindow : Window
 
     private async Task RedoAsync()
     {
-        if (project is null || redo.Count == 0) return;
+        if (busy||GuardPendingModes("重做")||project is null || redo.Count == 0) return;
         undo.Push(Stm32OfficialProjectStore.Clone(project));
         project = redo.Pop();
         dirty = true;
@@ -382,7 +386,7 @@ internal sealed partial class Stm32OfficialWindow : Window
 
     private void EditProject(Action<Stm32OfficialProject> edit)
     {
-        if (project is null) return;
+        if (project is null || busy) return;
         undo.Push(Stm32OfficialProjectStore.Clone(project));
         redo.Clear();
         edit(project);
@@ -400,7 +404,7 @@ internal sealed partial class Stm32OfficialWindow : Window
 
     private async Task<bool> ValidateAsync()
     {
-        if (project is null || device is null) return false;
+        if (busy||GuardPendingModes("单独校验")||project is null || device is null) return false;
         if (HoldForTrustZoneChoice()) return false;
         var snapshot = Stm32OfficialProjectStore.Clone(project);
         var fingerprint = Stm32OfficialProjectStore.Fingerprint(snapshot);
@@ -414,11 +418,7 @@ internal sealed partial class Stm32OfficialWindow : Window
             lastLog = run.Log; lastErrors = run.Errors;
             if (run.Succeeded && project is not null && Stm32OfficialProjectStore.Fingerprint(project) == fingerprint)
             {
-                bool changed = !string.Equals(project.VerifiedIoc, run.Ioc, StringComparison.Ordinal)
-                    || !string.Equals(project.VerifiedFingerprint, fingerprint, StringComparison.Ordinal);
-                project.VerifiedIoc = run.Ioc;
-                project.VerifiedFingerprint = fingerprint;
-                if (changed) dirty = true;
+                if (Stm32OfficialProjectStore.AdoptUnqueriedSnapshot(project, run.Ioc, fingerprint)) dirty = true;
                 RefreshWorkspace();
                 SetStatus("校验通过，已获取官方默认值。");
                 return true;
@@ -439,7 +439,7 @@ internal sealed partial class Stm32OfficialWindow : Window
 
     private async Task GenerateAsync()
     {
-        if (project is null || device is null) return;
+        if (busy||GuardPendingModes("生成工程")||project is null || device is null) return;
         if (HoldForTrustZoneChoice()) return;
         var dirs = await StorageProvider.OpenFolderPickerAsync(new() { Title = "选择 STM32 工程输出目录" });
         if (dirs.FirstOrDefault()?.TryGetLocalPath() is not string output) return;
@@ -462,8 +462,7 @@ internal sealed partial class Stm32OfficialWindow : Window
             generatedDirectory = FindGeneratedProjectDirectory(run.GeneratedDirectory) ?? run.GeneratedDirectory;
             if (project is not null && Stm32OfficialProjectStore.Fingerprint(project) == fingerprint)
             {
-                project.VerifiedIoc = run.Ioc;
-                project.VerifiedFingerprint = fingerprint;
+                Stm32OfficialProjectStore.AdoptUnqueriedSnapshot(project, run.Ioc, fingerprint);
                 dirty = true;
                 var generatedProjectFile = Directory.EnumerateFiles(output, "*.stmx", SearchOption.TopDirectoryOnly).FirstOrDefault();
                 if (generatedProjectFile is not null)
@@ -502,6 +501,7 @@ internal sealed partial class Stm32OfficialWindow : Window
 
     private async Task ExportIocAsync()
     {
+        if(busy||GuardPendingModes("导出 IOC"))return;
         if (project is null || !IsVerified)
         {
             await MessageAsync("无法导出", "仅可导出当前已通过校验的 IOC。请先执行校验。");
@@ -520,7 +520,7 @@ internal sealed partial class Stm32OfficialWindow : Window
 
     private async Task QueryAsync(string kind, string target)
     {
-        if (project is null) return;
+        if (project is null || busy || GuardPendingModes("单独查询")) return;
         if (HoldForTrustZoneChoice()) return;
         var snapshot = Stm32OfficialProjectStore.Clone(project);
         var cts = new CancellationTokenSource();
@@ -549,22 +549,47 @@ internal sealed partial class Stm32OfficialWindow : Window
         await Task.CompletedTask;
     }
 
-    private void SetBusy(bool value)
+    private readonly List<Control> _temporarilyDisabledEditors=[];
+    private void SetBusy(bool value,bool inspectWhileBusy=false)
     {
         busy = value;
-        pageHost.IsEnabled = !value;
-        Dispatcher.UIThread.Post(() =>
+        if(value)
         {
-            foreach (var b in toolbarButtons) b.IsEnabled = !value;
-            foreach (var b in navButtons) b.IsEnabled = !value;
-            if (cancelButton is not null) cancelButton.IsVisible = value;
-        });
+            pageHost.IsEnabled=inspectWhileBusy;
+            if(inspectWhileBusy)
+            {
+                // A serialized configuration transaction locks actual editing controls, not
+                // the whole window. Scrollbars, clock readouts and the package camera remain
+                // readable/usable; all mutating entry points also reject reentrancy.
+                foreach(var control in pageHost.GetVisualDescendants().OfType<Control>().ToArray())
+                {
+                    if(!control.IsEnabled || control is Stm32OfficialPackageView or Stm32OfficialClockView ||
+                        control.GetVisualAncestors().Any(x=>x is Stm32OfficialPackageView or Stm32OfficialClockView or ScrollBar))continue;
+                    if(control is Button or ComboBox or ListBox or CheckBox or ToggleSwitch or NumericUpDown ||
+                        control is TextBox {IsReadOnly:false})
+                    {
+                        control.IsEnabled=false;
+                        _temporarilyDisabledEditors.Add(control);
+                    }
+                }
+            }
+        }
+        else
+        {
+            pageHost.IsEnabled=true;
+            foreach(var editor in _temporarilyDisabledEditors)editor.IsEnabled=true;
+            _temporarilyDisabledEditors.Clear();
+        }
+        foreach (var b in toolbarButtons) b.IsEnabled = !value;
+        foreach (var b in navButtons) b.IsEnabled = !value;
+        if (cancelButton is not null) cancelButton.IsVisible = value;
     }
 
     private void SetStatus(string text) => Dispatcher.UIThread.Post(() => statusText.Text = text);
 
     private async Task<bool> ConfirmDiscardAsync()
     {
+        if(busy||GuardPendingModes("切换工程"))return false;
         if (!dirty) return true;
         var choice = await AskCloseChoiceAsync();
         if (choice == "save") return await SaveProjectAsync();
@@ -573,6 +598,8 @@ internal sealed partial class Stm32OfficialWindow : Window
 
     private async void OnClosingAsync(object? sender, WindowClosingEventArgs e)
     {
+        if(GuardPendingModes("关闭窗口")){e.Cancel=true;return;}
+        if(busy){e.Cancel=true;SetStatus("官方事务正在运行，请先等待或取消操作。");return;}
         if (!dirty || closingApproved) return;
         e.Cancel = true;
         var choice = await AskCloseChoiceAsync();
@@ -651,6 +678,7 @@ internal sealed partial class Stm32OfficialWindow : Window
         {
             var root=TopLevel.GetTopLevel(button) as Window;
             var shell=root as Stm32OfficialWindow ?? root?.Owner as Stm32OfficialWindow;
+            if(shell?.busy==true && label!="取消操作")return;
             try { await action(); }
             catch (OperationCanceledException) { shell?.SetStatus(label+"已取消。"); }
             catch (Exception ex)

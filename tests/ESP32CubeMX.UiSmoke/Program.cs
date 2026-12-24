@@ -29,6 +29,8 @@ internal static partial class Program
                 Console.WriteLine($"{checks} package-layout checks passed.");
                 return 0;
             }
+            if(args.Contains("--batch-mode-workflow",StringComparer.Ordinal))
+            { CheckSyntheticBatchModeWorkflow();Console.WriteLine($"{checks} batch mode workflow UI checks passed.");return 0; }
             if(args.Contains("--peripheral-workflow-synthetic",StringComparer.Ordinal))
             { CheckSyntheticModeWorkflow(); Console.WriteLine($"{checks} peripheral mode workflow checks passed."); return 0; }
             if(args.Contains("--pin-resource-synthetic",StringComparer.Ordinal))
@@ -40,8 +42,16 @@ internal static partial class Program
             Console.WriteLine("OUTPUT: "+output);
             var db = Stm32OfficialDatabase.Open(install);
             UiSmokeApp.Start();
+            if(args.Contains("--clock-snapshot-workflow"))
+            {
+                CheckOfficialClockSnapshotWorkflow(db,after("--clock-reference-dir")??throw new ArgumentException("A folder containing real H743 CLI IOC snapshots is required."));
+                Console.WriteLine($"{checks} official clock snapshot UI checks passed.");return 0;
+            }
+            if(args.Contains("--system-core-panels")){CheckSystemCorePanels(db);Console.WriteLine($"{checks} system core panel checks passed.");return 0;}
             if(args.Contains("--auto-peripheral-ui")){CheckAutoPeripheralUi(db,output);CheckBlockedPeripheralUi(db,output);Console.WriteLine($"{checks} auto peripheral UI checks passed.");return 0;}
             if(args.Contains("--auto-peripheral-conflict-only")){CheckBlockedPeripheralUi(db,output);Console.WriteLine($"{checks} auto peripheral conflict UI checks passed.");return 0;}
+            if(args.Contains("--clock-link-real-qa")) { CheckH7ClockLinkUi(db,output,after("--seed")); Console.WriteLine($"{checks} real linked clock UI checks.");return 0;}
+            if(args.Contains("--h723-vnext-perf-qa")) { CheckH723NewPerf(db,output); Console.WriteLine($"{checks} H723 new real timing checks.");return 0;}
             if (!captureOnly && phase == "all") CheckTwoEdgeLayouts();
             if(args.Contains("--trustzone",StringComparer.Ordinal)){CheckTrustZoneWindows(db,output);CheckNonBinaryContext(db,output);Console.WriteLine($"{checks} TrustZone UI checks passed. {output}");return 0;}
             var models = after("--devices")?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? ["STM32F407VGTx", "STM32H743VIHx", "STM32G474RETx", "STM32F103C8Tx"];
@@ -80,8 +90,9 @@ internal static partial class Program
                     }
                     if(phase is "all" or "pins")
                     {
-                        var chosen=checkedProject.Actions.Last(a=>a.Kind==Stm32OfficialActionKind.GpioParameter&&a.Name=="GPIO_Label").Target;
-                        Check(actual.GetValueOrDefault(chosen+".Signal")=="GPIO_Output" && actual.GetValueOrDefault(chosen+".GPIO_Label")=="UI_TEST_LED",model+": official IOC returned user pin and label from UI");
+                        var chosen=actual.FirstOrDefault(k=>k.Value=="UI_TEST_LED"&&k.Key.EndsWith(".GPIO_Label",StringComparison.Ordinal)).Key;
+                        Check(chosen is not null&&actual.GetValueOrDefault(chosen[..^".GPIO_Label".Length]+".Signal")=="GPIO_Output" &&
+                            actual.GetValueOrDefault(chosen)=="UI_TEST_LED",model+": official IOC retained user pin and label after automatic clock transaction");
                     }
                 }
                 w.Close();

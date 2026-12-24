@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <title>SECubemx application icon</title>
+  <defs>
+    <linearGradient id="se-gradient" x1="0" y1="0" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop offset="0" stop-color="#1765E8"/>
+      <stop offset=".52" stop-color="#0C92C7"/>
+      <stop offset="1" stop-color="#119B69"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="56" fill="url(#se-gradient)"/>
+  <g fill="none" stroke="#FFFFFF" stroke-width="20" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 118 78 H 82 C 66 78 56 88 56 103 C 56 118 66 126 82 126 H 97 C 113 126 123 136 123 151 C 123 166 112 178 97 178 H 55"/>
+    <path d="M 203 78 H 154 V 178 H 203 M 154 126 H 195"/>
+  </g>
+</svg>

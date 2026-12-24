@@ -96,7 +96,7 @@ internal sealed class UpdateDialog : Window
             HorizontalAlignment = HorizontalAlignment.Left,
             Child = new TextBlock { Text = release.ForceUpdate ? "重要更新" : "发现新版本", FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = Ui.BrandYellowInk }
         });
-        heading.Children.Add(new TextBlock { Text = $"ESP32CubeMX {release.Version.ToString(3)}", FontSize = 22, FontWeight = FontWeight.SemiBold, Foreground = Ink });
+        heading.Children.Add(new TextBlock { Text = $"SECubemx {release.Version.ToString(3)}", FontSize = 22, FontWeight = FontWeight.SemiBold, Foreground = Ink });
         heading.Children.Add(new TextBlock { Text = $"当前版本 {current.ToString(3)}   →   最新版本 {release.Version.ToString(3)}", FontSize = 12, Foreground = Muted });
         panel.Children.Add(heading);
 
@@ -140,7 +140,7 @@ internal sealed class UpdateDialog : Window
     {
         var panel = new StackPanel { Margin = new Thickness(26, 24, 26, 22), Spacing = 14 };
         panel.Children.Add(new TextBlock { Text = "正在下载更新", FontSize = 20, FontWeight = FontWeight.SemiBold, Foreground = Ink });
-        panel.Children.Add(new TextBlock { Text = $"ESP32CubeMX {release.Version.ToString(3)}   ·   当前版本 {current.ToString(3)}", FontSize = 12, Foreground = Muted });
+        panel.Children.Add(new TextBlock { Text = $"SECubemx {release.Version.ToString(3)}   ·   当前版本 {current.ToString(3)}", FontSize = 12, Foreground = Muted });
         progressDetail = new TextBlock { Text = "正在连接更新服务器…", FontSize = 13, Foreground = Ink };
         progressCounter = new TextBlock { Text = $"0% · 0.0 / {release.Size / 1048576.0:F1} MB", FontSize = 12, Foreground = Muted, HorizontalAlignment = HorizontalAlignment.Right };
         var labels = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 12 };

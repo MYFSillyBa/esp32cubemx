@@ -107,7 +107,7 @@ internal sealed partial class Stm32OfficialWindow
 
     private void CommitPin(Stm32OfficialPin pin,Stm32PinChoice next,string label,bool locked,IEnumerable<KeyValuePair<string,string>> parameters,bool enableVariant=false)
     {
-        if(project is null)return;
+        if(project is null||busy)return;
         if(!Stm32OfficialPinAliases.Addressable(device,pin.Name,next.Value)){SetStatus("这个官方引脚/信号名暂时无法通过命令接口无歧义定位，配置未更改。");return;}
         var map=PinAssignments;
         var samePosition=device?.Pins.FirstOrDefault(p=>!p.IsVirtual&&p.IsIo&&Stm32OfficialPackageView.SamePhysicalPosition(p.Position,pin.Position)&&p.Name!=pin.Name&&map.ContainsKey(p.Name));

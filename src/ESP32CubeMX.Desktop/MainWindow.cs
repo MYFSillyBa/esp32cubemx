@@ -62,7 +62,7 @@ public sealed partial class MainWindow : Window
 
     public MainWindow()
     {
-        Title = "ESP32CubeMX";
+        Title = "SECubemx";
         Icon = Ui.AppIcon;
         Width = 1500; Height = 900; MinWidth = 1080; MinHeight = 700;
         Background = Page; Foreground = Ink;
@@ -102,7 +102,7 @@ public sealed partial class MainWindow : Window
         var brand = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 16, Margin = new Thickness(16, 10, 16, 10) };
         var logo = new Border
         {
-            Width = 36, Height = 36, CornerRadius = new CornerRadius(9), Background = Ui.BrandYellow,
+            Width = 36, Height = 36, CornerRadius = new CornerRadius(9), Background = Brushes.Transparent,
             Child = new Image { Source=Ui.AppBitmap,Stretch=Stretch.Uniform },ClipToBounds=true
         };
         var mark = new StackPanel
@@ -116,7 +116,7 @@ public sealed partial class MainWindow : Window
                     Spacing = 1, VerticalAlignment = VerticalAlignment.Center,
                     Children =
                     {
-                        new TextBlock { Text = "ESP32CubeMX", FontSize = 16, FontWeight = FontWeight.SemiBold, Foreground = Ink },
+                        new TextBlock { Text = "SECubemx", FontSize = 16, FontWeight = FontWeight.SemiBold, Foreground = Ink },
                         new TextBlock { Text = "硬件配置工作台", FontSize = 11.5, Foreground = Muted }
                     }
                 }
@@ -223,7 +223,7 @@ public sealed partial class MainWindow : Window
         selectedPin = -1;
         selectedPhysical = null;
         counts.Text = "";
-        Title = "ESP32CubeMX";
+        Title = "SECubemx";
         var page = new WelcomePage();
         page.NewRequested += () => _ = RunGuarded(NewProject);
         page.OpenRequested += () => _ = RunGuarded(Open);
@@ -239,7 +239,7 @@ public sealed partial class MainWindow : Window
     {
         hasProject = false;
         counts.Text = "";
-        Title = "ESP32CubeMX — 新建工程";
+        Title = "SECubemx — 新建工程";
         var page = new ChipPickerPage();
         page.BackRequested += ShowWelcome;
         page.StartRequested += selection =>
@@ -281,7 +281,7 @@ public sealed partial class MainWindow : Window
         clockNotice="";showDisabledClockBranches=false;
         pageHost.Content = workspacePage;
         SelectWorkspace(0);
-        Title = $"ESP32CubeMX — {project.Name}";
+        Title = $"SECubemx — {project.Name}";
         RefreshAll();
         undoHistory.Clear();redoHistory.Clear();snapshot=SerializeProject();savedSnapshot=snapshot;UpdateHistoryButtons();
     }
@@ -1060,11 +1060,11 @@ public sealed partial class MainWindow : Window
         string? path=projectFile;
         if (path is null)
         {
-            var file=await StorageProvider.SaveFilePickerAsync(new() { Title="保存工程配置", SuggestedFileName=project.Name+".espmx", DefaultExtension="espmx",FileTypeChoices=[new("ESP32CubeMX 工程"){Patterns=["*.espmx"]}] });
+            var file=await StorageProvider.SaveFilePickerAsync(new() { Title="保存工程配置", SuggestedFileName=project.Name+".espmx", DefaultExtension="espmx",FileTypeChoices=[new("SECubemx 工程"){Patterns=["*.espmx"]}] });
             path=file?.TryGetLocalPath();
             if(path is null)return false;
         }
-        ProjectStore.Save(project,path);projectFile=path;dirty=false;savedSnapshot=SerializeProject();Title=$"ESP32CubeMX — {project.Name}";SetStatus("工程已保存");return true;
+        ProjectStore.Save(project,path);projectFile=path;dirty=false;savedSnapshot=SerializeProject();Title=$"SECubemx — {project.Name}";SetStatus("工程已保存");return true;
     }
 
     public void OpenProject(string path)
@@ -1076,7 +1076,7 @@ public sealed partial class MainWindow : Window
     private async Task<bool> Open()
     {
         if(dirty&&!await ConfirmAsync("打开工程","当前工程修改尚未保存，继续打开其他工程？"))return false;
-        var files=await StorageProvider.OpenFilePickerAsync(new(){Title="打开工程配置",FileTypeFilter=[new("ESP32CubeMX 工程"){Patterns=["*.espmx"]}]});
+        var files=await StorageProvider.OpenFilePickerAsync(new(){Title="打开工程配置",FileTypeFilter=[new("SECubemx 工程"){Patterns=["*.espmx"]}]});
         if(files.FirstOrDefault()?.TryGetLocalPath() is not string path)return false;
         OpenProject(path);return true;
     }
@@ -1130,7 +1130,7 @@ public sealed partial class MainWindow : Window
             generatedDirectory=path;
         }
         ProjectGenerator.Generate(project,generatedDirectory);projectFile=Path.Combine(generatedDirectory,"project.espmx");dirty=false;
-        savedSnapshot=SerializeProject();Title=$"ESP32CubeMX — {project.Name}";
+        savedSnapshot=SerializeProject();Title=$"SECubemx — {project.Name}";
         SetStatus("工程生成完成 · "+generatedDirectory);
     }
 
@@ -1150,12 +1150,12 @@ public sealed partial class MainWindow : Window
     {
         if(source.Count==0)return;string previousTarget=project.Target;destination.Push(SerializeProject());snapshot=source.Pop();project=System.Text.Json.JsonSerializer.Deserialize<ProjectConfig>(snapshot)!;
         if(previousTarget!=project.Target)generatedDirectory=null;
-        selectedPin=-1;selectedPhysical=null;activeResource="GPIO";dirty=snapshot!=savedSnapshot;Title=$"ESP32CubeMX — {project.Name}{(dirty?" *":"")}";RefreshAll();UpdateHistoryButtons();
+        selectedPin=-1;selectedPhysical=null;activeResource="GPIO";dirty=snapshot!=savedSnapshot;Title=$"SECubemx — {project.Name}{(dirty?" *":"")}";RefreshAll();UpdateHistoryButtons();
     }
     private void MarkChanged()
     {
         string next=SerializeProject();if(snapshot.Length>0&&next!=snapshot){undoHistory.Push(snapshot);redoHistory.Clear();}snapshot=next;dirty=snapshot!=savedSnapshot;
-        Title=$"ESP32CubeMX — {project.Name}{(dirty?" *":"")}";UpdateHistoryButtons();
+        Title=$"SECubemx — {project.Name}{(dirty?" *":"")}";UpdateHistoryButtons();
     }
     private async Task RunGuarded(Func<Task> action){try{await action();}catch(Exception ex){SetStatus(ex.Message);}}
     private Task InvokeAction(Func<MainWindow,Task>? action)=>action?.Invoke(this)??Task.CompletedTask;

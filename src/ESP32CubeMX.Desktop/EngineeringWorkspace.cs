@@ -232,7 +232,7 @@ public sealed partial class MainWindow
         var target=Choice(ChipCatalog.All.Select(c=>c.Target),project.Target);var package=Choice(PackageCatalog.ForTarget(Value(target)).Select(p=>p.Id),project.PackageId);
         var sdk=Choice(SdkRunner.DiscoverAll().Select(s=>s.Path),project.SdkPath);var results=new StackPanel{Spacing=5};
         var sourceFolder=EngineeringField(generatedDirectory??"",300);
-        Add(Fields(Labeled("原工程源码目录（可选）",sourceFolder),Button("选择已生成原工程",async()=>{if(await PickEngineeringFolder("选择已有 ESP32CubeMX 工程") is string path)sourceFolder.Text=path;})));
+        Add(Fields(Labeled("原工程源码目录（可选）",sourceFolder),Button("选择已生成原工程",async()=>{if(await PickEngineeringFolder("选择已有 SECubemx 工程") is string path)sourceFolder.Text=path;})));
         target.SelectionChanged+=(_,_)=>{package.ItemsSource=PackageCatalog.ForTarget(Value(target)).Select(p=>p.Id).ToArray();package.SelectedIndex=0;};
         EspMigrationResult? esp=null;Stm32MigrationResult? stm=null;string? espSnapshot=null,stmSnapshot=null;
         void Show(IEnumerable<MigrationMapping> mappings,IEnumerable<Diagnostic>? diagnostics=null)

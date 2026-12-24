@@ -28,11 +28,14 @@ public sealed record Stm32OfficialParameter(string Name, string Label, string Ty
 
 public sealed record Stm32OfficialMode(string Name, string BaseMode, string HalMode, bool Abstract, IReadOnlyList<string> Parameters, IReadOnlyList<string> Signals, IReadOnlyList<string> Conditions);
 
-public sealed record Stm32OfficialIpProfile(Stm32OfficialIp Ip, IReadOnlyList<Stm32OfficialMode> Modes, IReadOnlyList<Stm32OfficialParameter> Parameters, IReadOnlyList<string> Signals, string SourceFile, string? MissingReason, IReadOnlyList<string>? SelectableModes = null);
+public sealed record Stm32OfficialModeOption(string Name, string Label, IReadOnlyList<string> RemoveConditions, IReadOnlyList<string> Diagnostics);
+public sealed record Stm32OfficialModeGroup(string Name, string Label, bool Exclusive, bool AllowDisable, IReadOnlyList<Stm32OfficialModeOption> Options);
+public sealed record Stm32OfficialIpProfile(Stm32OfficialIp Ip, IReadOnlyList<Stm32OfficialMode> Modes, IReadOnlyList<Stm32OfficialParameter> Parameters, IReadOnlyList<string> Signals, string SourceFile, string? MissingReason, IReadOnlyList<string>? SelectableModes = null, IReadOnlyList<Stm32OfficialModeGroup>? ModeGroups = null);
 
 public sealed record Stm32OfficialClockInput(string Signal, string From, string RefValue);
+public sealed record Stm32OfficialClockOutput(string Signal, string To);
 
-public sealed record Stm32OfficialClockNode(string Id, string Kind, string Parameter, string Enable, IReadOnlyList<Stm32OfficialClockInput> Inputs, IReadOnlyList<string> Outputs, int X = 0, int Y = 0, bool IsKey = false, string Orientation = "", string Condition = "");
+public sealed record Stm32OfficialClockNode(string Id, string Kind, string Parameter, string Enable, IReadOnlyList<Stm32OfficialClockInput> Inputs, IReadOnlyList<string> Outputs, int X = 0, int Y = 0, bool IsKey = false, string Orientation = "", string Condition = "", string LockParameter = "", bool IsTrustZoneResource = false, string SecureParameter = "", IReadOnlyList<Stm32OfficialClockOutput>? OutputConnections = null);
 
 public sealed record Stm32OfficialClockLabel(string Id, string Kind, string Text, int X, int Y, string Enable, string Condition = "");
 
@@ -205,6 +208,10 @@ public sealed class Stm32OfficialDatabase
                     Kind = string.IsNullOrWhiteSpace(existing.Kind) ? node.Kind : existing.Kind,
                     Parameter = string.IsNullOrWhiteSpace(existing.Parameter) ? node.Parameter : existing.Parameter,
                     Enable = string.IsNullOrWhiteSpace(existing.Enable) ? node.Enable : existing.Enable,
+                    LockParameter = MergeClockLocks(existing.LockParameter, node.LockParameter),
+                    IsTrustZoneResource = existing.IsTrustZoneResource || node.IsTrustZoneResource,
+                    SecureParameter = MergeClockLocks(existing.SecureParameter, node.SecureParameter),
+                    OutputConnections = (existing.OutputConnections ?? []).Concat(node.OutputConnections ?? []).Distinct().ToArray(),
                     Inputs = existing.Inputs.Concat(node.Inputs).GroupBy(i => (i.Signal, i.From, i.RefValue)).Select(g => g.First()).ToArray(),
                     Outputs = existing.Outputs.Concat(node.Outputs).Distinct(StringComparer.Ordinal).ToArray()
                 };
@@ -222,6 +229,9 @@ public sealed class Stm32OfficialDatabase
         var backgrounds = (raw.Backgrounds ?? []).Where(bg => Condition(bg.Condition) == true).ToArray();
         return raw with { Nodes = order.Select(id => byId[id]).ToArray(), Labels = labels, Buttons = buttons, Backgrounds = backgrounds };
     }
+
+    private static string MergeClockLocks(string left, string right) =>
+        string.Join(",", new[] { left, right }.SelectMany(value => value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)).Distinct(StringComparer.OrdinalIgnoreCase));
 
     private static bool? EvaluateClockCondition(string expression, Stm32OfficialDevice device, IReadOnlyDictionary<string, bool>? contextFlags)
     {
@@ -729,7 +739,36 @@ public sealed class Stm32OfficialDatabase
             var selectableModes = root.Descendants().Where(e => NameIs(e, "Mode") && !e.Descendants().Any(c => NameIs(c, "Mode")))
                 .Select(e => Attr(e, "Name")).Where(n => !string.IsNullOrWhiteSpace(n))
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-            return new Stm32OfficialIpProfile(ip, modes, parametersList, signalNames, modesPath, null, selectableModes);
+            // Retain the official hierarchy and user-facing names. Independent OR groups
+            // must not be flattened into one mutually-exclusive editor (RCC HSE/LSE/MCO,
+            // SYS Debug/Timebase, DEBUG and other system peripherals).
+            var modeGroups=new List<Stm32OfficialModeGroup>();
+            foreach(var tree in root.Descendants().Where(e=>NameIs(e,"ModeLogicOperator")&&!e.Ancestors().Any(a=>NameIs(a,"ModeLogicOperator"))))
+            foreach(var group in tree.Elements().Where(e=>NameIs(e,"Mode")))
+            {
+                var groupName=Attr(group,"Name");
+                if(string.IsNullOrWhiteSpace(groupName))continue;
+                var groupLabel=Attr(group,"UserName");
+                var op=group.Elements().FirstOrDefault(e=>NameIs(e,"ModeLogicOperator"));
+                var leaves=group.Descendants().Where(e=>NameIs(e,"Mode")&&!e.Descendants().Any(c=>NameIs(c,"Mode"))).ToArray();
+                if(leaves.Length==0)leaves=[group];
+                var options=leaves.Where(e=>!string.IsNullOrWhiteSpace(Attr(e,"Name")))
+                    .GroupBy(e=>Attr(e,"Name"),StringComparer.OrdinalIgnoreCase).Select(g=>
+                    {
+                        var caption=g.Select(e=>Attr(e,"UserName")).FirstOrDefault(v=>!string.IsNullOrWhiteSpace(v))??g.Key;
+                        // Duplicate official choices may be die/context-specific alternatives;
+                        // keep all remove conditions, and only later hide a choice if all are known removed.
+                        var removes=g.Select(e=>string.Join("|",e.AncestorsAndSelf().TakeWhile(a=>!ReferenceEquals(a,tree)).Select(a=>Attr(a,"RemoveCondition")).Where(c=>!string.IsNullOrWhiteSpace(c)).Select(c=>"("+c+")"))).Distinct(StringComparer.Ordinal).ToArray();
+                        var diagnostics=g.SelectMany(e=>e.Elements().Where(c=>NameIs(c,"Condition")).Select(c=>Attr(c,"Diagnostic")))
+                            .Where(x=>!string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.Ordinal).ToArray();
+                        return new Stm32OfficialModeOption(g.Key,caption.Trim(),removes,diagnostics);
+                    }).ToArray();
+                if(options.Length>0)
+                    modeGroups.Add(new(groupName,(string.IsNullOrWhiteSpace(groupLabel)?groupName:groupLabel).Trim(),
+                        op is null||Attr(op,"Name").Equals("XOR",StringComparison.OrdinalIgnoreCase),
+                        !ParseBool(Attr(group,"RemoveDisable")),options));
+            }
+            return new Stm32OfficialIpProfile(ip, modes, parametersList, signalNames, modesPath, null, selectableModes, modeGroups);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or XmlException or InvalidDataException)
         {
@@ -870,10 +909,11 @@ public sealed class Stm32OfficialDatabase
                     var condition = ConditionText(element);
                     int.TryParse(Attr(element, "x"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var x);
                     int.TryParse(Attr(element, "y"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var y);
-                    var candidate = new Stm32OfficialClockNode(id, kind, parameter, enable, [], [], x, y, ParseBool(Attr(element, "isKey")), Attr(element, "orientation"), condition);
+                    var candidate = new Stm32OfficialClockNode(id, kind, parameter, enable, [], [], x, y, ParseBool(Attr(element, "isKey")), Attr(element, "orientation"), condition, Attr(element, "refLock"), ParseBool(Attr(element, "isTZRes")), Attr(element, "refSecure"));
 
                     var inputs = new List<Stm32OfficialClockInput>();
                     var outputs = new List<string>();
+                    var connections = new List<Stm32OfficialClockOutput>();
                     foreach (var child in element.Elements())
                     {
                         if (NameIs(child, "Input"))
@@ -881,10 +921,14 @@ public sealed class Stm32OfficialDatabase
                         else if (NameIs(child, "Output"))
                         {
                             var to = Attr(child, "to");
-                            if (!string.IsNullOrWhiteSpace(to)) outputs.Add(to);
+                            if (!string.IsNullOrWhiteSpace(to))
+                            {
+                                outputs.Add(to);
+                                connections.Add(new Stm32OfficialClockOutput(Attr(child, "signalId"), to));
+                            }
                         }
                     }
-                    candidate = candidate with { Inputs = inputs, Outputs = outputs };
+                    candidate = candidate with { Inputs = inputs, Outputs = outputs, OutputConnections = connections };
 
                     // Nested <Tree> blocks repeat the same element at the same
                     // position; merge only exact duplicates, never conditional variants.
@@ -897,6 +941,10 @@ public sealed class Stm32OfficialDatabase
                             Kind = string.IsNullOrWhiteSpace(existing.Kind) ? kind : existing.Kind,
                             Parameter = string.IsNullOrWhiteSpace(existing.Parameter) ? parameter : existing.Parameter,
                             Enable = string.IsNullOrWhiteSpace(existing.Enable) ? enable : existing.Enable,
+                            LockParameter = MergeClockLocks(existing.LockParameter, candidate.LockParameter),
+                            IsTrustZoneResource = existing.IsTrustZoneResource || candidate.IsTrustZoneResource,
+                            SecureParameter = MergeClockLocks(existing.SecureParameter, candidate.SecureParameter),
+                            OutputConnections = (existing.OutputConnections ?? []).Concat(connections).Distinct().ToArray(),
                             Inputs = existing.Inputs.Concat(inputs).GroupBy(i => (i.Signal, i.From, i.RefValue)).Select(g => g.First()).ToArray(),
                             Outputs = existing.Outputs.Concat(outputs).Distinct(StringComparer.Ordinal).ToArray()
                         };

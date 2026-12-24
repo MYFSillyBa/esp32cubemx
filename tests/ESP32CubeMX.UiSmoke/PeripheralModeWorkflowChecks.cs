@@ -134,6 +134,14 @@ internal static partial class Program
                     "one mouse selection begins the transaction and prevents concurrent edits");
                 Check(Button(w,"取消操作") is {IsEffectivelyVisible:true,IsEffectivelyEnabled:true}&&!Assigned("PA9","USART1_TX")&&Current().VerifiedFingerprint==was,
                     "pending transaction keeps original pinout and exposes cancel");
+                Check(Find(w,"stm32-pin-viewport") is {IsEffectivelyEnabled:true}&&
+                    Find(w,"Stm32ResourceScroll") is {IsEffectivelyEnabled:true}&&
+                    Find(w,"Stm32ResourceMode-USART1") is {IsEffectivelyEnabled:false},
+                    "pending mode transaction disables mutation but leaves physical view and resource scroll usable");
+                var pendingAnchor=Project(w,Find(w,"stm32-pin-PA0")!);
+                w.MouseWheel(pendingAnchor,new Vector(0,1));Pump();
+                Check(Read<double>(view,"ZoomFactor")>zoom,"real package zoom remains responsive during the asynchronous official transaction");
+                zoom=Read<double>(view,"ZoomFactor");pan=Read<Vector>(view,"PanOffset");
                 Complete("Asynchronous");
                 Check(Assigned("PA9","USART1_TX")&&Assigned("PA10","USART1_RX")&&Assigned("PA0","GPIO_Output"),"confirmed default pins immediately appear assigned in the package");
                 bool Green(string pin)=>Find(w,"stm32-pin-"+pin) is Button {Background:ISolidColorBrush b}&&b.Color==Color.Parse("#2E9E8F");

@@ -24,53 +24,59 @@ internal sealed partial class Stm32OfficialWindow
     {
         if (device is null || project is null) return Card(Text("请先选择芯片。"));
         if(!string.Equals(clockViewportDevice, device.Entry.Id, StringComparison.Ordinal))
-        { clockViewportDevice=device.Entry.Id; clockViewportOffset=default; }
+        { clockViewportDevice=device.Entry.Id; clockViewportOffset=default; _clockRestoreFocusId=null; }
         if(BuildScopedClockPreview() is {} scopedClock)return scopedClock;
-        var graph=database.LoadClock(device);
+        var graph=database.LoadClock(device,CurrentClockContext());
         var rcc=device.Peripherals.FirstOrDefault(p=>p.Name.Equals("RCC", StringComparison.OrdinalIgnoreCase));
         var profile=rcc is null?null:database.LoadProfile(rcc);
         var parameters=profile?.Parameters.ToArray()??Array.Empty<Stm32OfficialParameter>();
-        var fields=new Dictionary<string,string>(IocValues,StringComparer.OrdinalIgnoreCase);
-        if(!IsVerified)
-        {
-            // Keep the user's last direct edits visible until a matching official engine
-            // snapshot arrives. A derived result is deliberately never guessed locally.
-            foreach(var action in project.Actions)
-            {
-                if(action.Kind==Stm32OfficialActionKind.IpParameter && action.Target.Equals("RCC",StringComparison.OrdinalIgnoreCase))
-                    fields["RCC."+action.Name]=action.Value;
-                if(action.Kind==Stm32OfficialActionKind.Clock)
-                {
-                    fields["clock."+action.Target]=action.Value;
-                    if(action.Name.Length>0&&action.Extra.Length>0) fields["RCC."+action.Name]=action.Extra;
-                }
-            }
-        }
-        var view=new Stm32OfficialClockView(graph,parameters,fields,action=>
-        {
-            if(busy) { SetStatus("官方校验正在运行，请稍后再修改。"); return; }
-            selectedClock=action.Target;
-            AddActions([action]);
-            if(action.Kind==Stm32OfficialActionKind.Mode){_ = ValidateAsync();return;}
-            SetStatus("已修改 "+(action.Kind==Stm32OfficialActionKind.Clock?action.Target:action.Name)+"；点「校验」更新派生频率。");
-        },(node,name,hz)=>_ = ResolveClockTargetAsync(graph,parameters,node,name,hz),SetStatus,clockViewportOffset,offset=>clockViewportOffset=offset,profile?.SelectableModes??[],device.Entry.ReferenceName);
+        // Never overlay queued requests onto official results: all values are from the same
+        // real IOC snapshot. Legacy pending edits will be verified with the next transaction.
+        var raw=string.IsNullOrEmpty(project.VerifiedIoc)?project.InitialIoc:project.VerifiedIoc;
+        var fields=Stm32ClockReadback.Fields(raw);
+        var focus=_clockRestoreFocusId;_clockRestoreFocusId=null;
+        var view=new Stm32OfficialClockView(graph,parameters,fields,
+            (action,focusId)=>_ = ApplyClockChangeAsync(action,focusId),
+            (node,name,hz,focusId)=>_ = ResolveClockTargetAsync(graph,parameters,node,name,hz,focusId),
+            ClockStatus,clockViewportOffset,offset=>clockViewportOffset=offset,profile?.SelectableModes??[],
+            device.Entry.ReferenceName,restoreFocusId:focus,confirmedSnapshot:IsVerified);
+        _clockView=view;
         var main=new DockPanel();
         var bar=new DockPanel {Margin=new Avalonia.Thickness(8,4),LastChildFill=true};
         var tools=new StackPanel {Orientation=Orientation.Horizontal,Spacing=6};
-        tools.Children.Add(MakeButton("校验",async()=>{await ValidateAsync();},true));
-        tools.Children.Add(MakeButton("解析时钟",async()=>
-        {
-            if(busy)return;
-            AddActions([new Stm32OfficialAction(Stm32OfficialActionKind.ClockResolve)]);
-            await ValidateAsync();
-        }));
+        _clockValidateButton=MakeButton("校验",async()=>{if(!busy)await ValidateAsync();},true);
+        _clockResolveButton=MakeButton("解析时钟",()=>ApplyClockChangeAsync(new(Stm32OfficialActionKind.ClockResolve)));
+        tools.Children.Add(_clockValidateButton);tools.Children.Add(_clockResolveButton);
         DockPanel.SetDock(tools,Dock.Right); bar.Children.Add(tools);
-        var note=Text(IsVerified?"数值来自官方校验。点数值框修改，点圆点切换时钟源。":
-            "待校验：修改已保留，派生频率为上次官方结果或参数默认值。");
+        var note=Text(ClockNoteText());
+        Avalonia.Automation.AutomationProperties.SetAutomationId(note,"stm32-clock-transaction-note");
+        _clockNote=note;
         note.VerticalAlignment=VerticalAlignment.Center;bar.Children.Add(note);
         DockPanel.SetDock(bar,Dock.Top); main.Children.Add(bar); main.Children.Add(view); return main;
     }
 
+    private IReadOnlyDictionary<string,bool> CurrentClockContext()
+    {
+        var context=new Dictionary<string,bool>(StringComparer.OrdinalIgnoreCase){{"S_LPBAM_CONF",false}};
+        if(project is null||device is null)return context;
+        if(project.TrustZoneMode is {} trust)
+            context["S_SECURE"]=trust==Stm32TrustZoneProjectMode.WithTrustZone;
+        else
+        {
+            string? selected=project.ContextProjectName??Stm32OfficialTrustZone.ReadSavedContext(project,device);
+            if(!string.IsNullOrEmpty(selected))
+            {
+                var metadata=device.Properties.Where(p=>p.Key=="ContextProject"||p.Key.StartsWith("ContextProject[",StringComparison.Ordinal))
+                    .Select(p=>p.Value).FirstOrDefault(p=>System.Text.RegularExpressions.Regex.IsMatch(p,@"(?:^|\|\s*|;\s*)Name="+
+                        System.Text.RegularExpressions.Regex.Escape(selected)+@"(?:;|$)",System.Text.RegularExpressions.RegexOptions.CultureInvariant));
+                if(metadata is not null)context["S_SECURE"]=System.Text.RegularExpressions.Regex.IsMatch(metadata,@"\bAttributes=[^;]*\bTZ\b",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase|System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+                if(selected=="MonoOnDualCore")context["S_SINGLE_CORE"]=true;
+                else if(selected=="DualCore")context["S_SINGLE_CORE"]=false;
+            }
+        }
+        return context;
+    }
 
     private Control BuildProjectManagement()
     {

@@ -31,7 +31,7 @@ internal sealed class AiChatWindow : Window
     public AiChatWindow(MainWindow owner)
     {
         this.owner=owner;
-        Title="ESP32CubeMX · AI 自动配置";
+        Title="SECubemx · AI 自动配置";
         Icon=Ui.AppIcon;Width=480;Height=660;MinWidth=380;MinHeight=460;
         WindowStartupLocation=WindowStartupLocation.Manual;
         CanResize=true;ShowInTaskbar=true;Background=Ui.Panel;Foreground=Ui.Ink;

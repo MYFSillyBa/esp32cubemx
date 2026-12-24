@@ -10,6 +10,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using ESP32CubeMX.Core;
 
 namespace ESP32CubeMX.Desktop;
@@ -22,25 +23,35 @@ internal sealed class Stm32OfficialClockView : UserControl
     private static readonly IBrush SourceFill = Brush.Parse("#39A9DC"), Ink = Brush.Parse("#233749"), Edge = Brush.Parse("#6C7780");
     private readonly Stm32OfficialClockGraph graph;
     private readonly Dictionary<string, Stm32OfficialParameter> parameters;
+    private readonly IReadOnlyList<Stm32OfficialParameter> parameterDefinitions;
+    private readonly bool confirmedSnapshot;
     private readonly IReadOnlyDictionary<string,string> values;
     private readonly HashSet<string> rccModes;
     private readonly string model;
     private bool FourPixelVariant=>new[]{"STM32F427","STM32F429","STM32F437","STM32F439"}.Any(prefix=>model.StartsWith(prefix,StringComparison.OrdinalIgnoreCase));
-    private readonly Action<Stm32OfficialAction> commit;
-    private readonly Action<Stm32OfficialClockNode,string,double> resolve;
+    private readonly Action<Stm32OfficialAction,string?> commit;
+    private readonly Action<Stm32OfficialClockNode,string,double,string?> resolve;
     private readonly Action<string> status;
     private readonly Dictionary<string, Bitmap> bitmaps = new(StringComparer.OrdinalIgnoreCase);
     private readonly Canvas canvas = new() { Background = Brushes.White, ClipToBounds = true };
     private readonly ScrollViewer viewport;
     private bool released;
+    private readonly List<Control> editControls=[];
+    private void TrackEditable(Control field){if(!editControls.Contains(field))editControls.Add(field);}
+    public void SetEditingEnabled(bool enabled)
+    {
+        foreach(var control in editControls)control.IsEnabled=enabled;
+    }
 
     public Stm32OfficialClockView(Stm32OfficialClockGraph graph, IEnumerable<Stm32OfficialParameter> parameters,
-        IReadOnlyDictionary<string,string> values, Action<Stm32OfficialAction> commit, Action<Stm32OfficialClockNode,string,double> resolve, Action<string> status,
-        Vector offset, Action<Vector> offsetChanged, IEnumerable<string> modes, string model, bool readOnly=false)
+        IReadOnlyDictionary<string,string> values, Action<Stm32OfficialAction,string?> commit, Action<Stm32OfficialClockNode,string,double,string?> resolve, Action<string> status,
+        Vector offset, Action<Vector> offsetChanged, IEnumerable<string> modes, string model, bool readOnly=false,string? restoreFocusId=null,bool confirmedSnapshot=false)
     {
         this.graph = graph; this.values = values; this.commit = commit; this.resolve=resolve; this.status = status;
         rccModes=modes.ToHashSet(StringComparer.OrdinalIgnoreCase);this.model=model;
-        this.parameters = parameters.GroupBy(p=>p.Name,StringComparer.OrdinalIgnoreCase)
+        this.confirmedSnapshot=confirmedSnapshot;
+        parameterDefinitions=parameters.ToArray();
+        this.parameters = parameterDefinitions.GroupBy(p=>p.Name,StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g=>g.Key,g=>g.FirstOrDefault(p=>p.Conditions.Count>0&&p.Conditions.All(ConfirmedCondition))??g.FirstOrDefault(p=>p.Conditions.Count==0)??g.First(),StringComparer.OrdinalIgnoreCase);
         viewport = new ScrollViewer { Content = canvas, Background = Brushes.White,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
@@ -53,13 +64,31 @@ internal sealed class Stm32OfficialClockView : UserControl
         AttachedToVisualTree += (_,_) =>
         {
             if(released) { released=false; Build(); }
-            Dispatcher.UIThread.Post(() => { viewport.Offset=offset; restored=true; }, DispatcherPriority.Loaded);
+            Dispatcher.UIThread.Post(() =>
+            {
+                if(released)return;
+                viewport.Offset=offset;
+                if(!readOnly&&restoreFocusId is not null)
+                {
+                    var target=canvas.GetVisualDescendants().OfType<Control>()
+                        .FirstOrDefault(c=>AutomationProperties.GetAutomationId(c)==restoreFocusId);
+                    if(target is {IsEffectivelyEnabled:true,Focusable:true})
+                    {
+                        target.Focus();
+                        // Focus restoration must not pan the chart to a different position.
+                        viewport.Offset=offset;
+                    }
+                    restoreFocusId=null;
+                }
+                restored=true;
+            }, DispatcherPriority.Loaded);
         };
         viewport.ScrollChanged += (_,_) => { if(restored && !released) offsetChanged(viewport.Offset); };
         DetachedFromVisualTree += (_,_) =>
         {
             restored=false; released=true;
             canvas.Children.Clear();
+            editControls.Clear();
             foreach(var image in bitmaps.Values) image.Dispose();
             bitmaps.Clear();
         };
@@ -67,6 +96,7 @@ internal sealed class Stm32OfficialClockView : UserControl
 
     private void Build()
     {
+        editControls.Clear();
         double width=0,height=0;
         void Place(Control c,double x,double y,double w,double h)
         {
@@ -181,8 +211,12 @@ internal sealed class Stm32OfficialClockView : UserControl
             var yes=parameter?.Choices.FirstOrDefault(c=>Truth(c.Value))?.Value;
             var no=parameter?.Choices.FirstOrDefault(c=>IsFalse(c.Value))?.Value;
             bool boolean=Truth(current)||IsFalse(current)||parameter?.Type.Equals("boolean",StringComparison.OrdinalIgnoreCase)==true;
-            check.IsEnabled=parameter is not null&&(boolean||(yes is not null&&no is not null));
-            check.Click += (_,_)=> { if(parameter is not null)Apply(parameter.Name,check.IsChecked==true?(yes??"true"):(no??"false")); };
+            bool securityLock=graph.Nodes.Any(n=>n.LockParameter.Split(',',StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries)
+                .Contains(button.Parameter,StringComparer.OrdinalIgnoreCase));
+            check.IsEnabled=!securityLock&&parameter is not null&&(boolean||(yes is not null&&no is not null));
+            if(securityLock)ToolTip.SetTip(check,"原厂安全锁字段不通过普通时钟配置修改。");
+            check.Click += (_,_)=> { if(parameter is not null){var edited=check.IsChecked;check.IsChecked=Truth(current);Apply(parameter.Name,edited==true?(yes??"true"):(no??"false"),"stm32-clock-check-"+button.Id);} };
+            if(check.IsEnabled)TrackEditable(check);
             Place(check,button.X-190,button.Y-137,Math.Max(80,button.Text.Length*7+24),21);
         }
         if(!hasBase)
@@ -195,18 +229,28 @@ internal sealed class Stm32OfficialClockView : UserControl
 
     private static bool Truth(string? value)=>value is not null && (value=="1"||value.Equals("true",StringComparison.OrdinalIgnoreCase)||value.Equals("ENABLE",StringComparison.OrdinalIgnoreCase));
     private static bool IsFalse(string? value)=>value is not null && (value=="0"||value.Equals("false",StringComparison.OrdinalIgnoreCase)||value.Equals("DISABLE",StringComparison.OrdinalIgnoreCase));
-    private void Apply(string parameter,string value)=>commit(new(Stm32OfficialActionKind.IpParameter,"RCC",parameter,value));
-    private string? Raw(string key)=>values.TryGetValue("RCC."+key,out var v)&&v.Length>0?v:
-        values.TryGetValue("RCC."+key+".Ext",out v)&&v.Length>0?v:null;
+    private void Apply(string parameter,string value,string? focusId)=>commit(new(Stm32OfficialActionKind.IpParameter,"RCC",parameter,value),focusId);
+    private string? Raw(string key)=>Stm32ClockReadback.Raw(values,key);
     private Stm32OfficialParameter? FindParameter(string name)=>parameters.TryGetValue(name,out var p)?p:null;
     private (string Name,Stm32OfficialParameter? Parameter,string? Raw) Binding(Stm32OfficialClockNode node)
     {
+        // Some MP2 graphs reference a true composite of multiple RCC parameters rather than one
+        // numeric numerator. Without a verified raw binding, do not display a guessed quotient
+        // or write one half of that expression as if it were the complete editor.
         var names=node.Parameter.Split(',',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries)
-            .Select(n=>n.Split('/')[0].Trim()).ToArray();
+            .Where(SingleRawReference).Select(n=>n.Split('/')[0].Trim()).ToArray();
         foreach(var n in names) if(FindParameter(n) is {} known && Raw(n) is {} raw)return(n,known,raw);
-        foreach(var n in names) if(FindParameter(n) is {} known)return(n,known,Raw(n)??known.DefaultValue);
         foreach(var n in names) if(Raw(n) is {} raw)return(n,null,raw);
+        bool derived=node.Kind.Equals("output",StringComparison.OrdinalIgnoreCase)||
+            node.Kind.Equals("activeoutput",StringComparison.OrdinalIgnoreCase);
+        foreach(var n in names) if(FindParameter(n) is {} known)
+            return(n,known,derived?null:known.DefaultValue);
         return(names.FirstOrDefault()??"",null,null);
+    }
+    private static bool SingleRawReference(string value)
+    {
+        var parts=value.Split('/');
+        return parts.Length==1||parts.Length==2&&Number(parts[1],out var denominator)&&denominator>0;
     }
     private static double Scale(Stm32OfficialParameter? p)
     {
@@ -253,12 +297,23 @@ internal sealed class Stm32OfficialClockView : UserControl
         var (name,p,raw)=Binding(node);
         string kind=node.Kind.ToLowerInvariant(), displayed=CurrentText(p,raw);
         bool available=IsAvailable(node.Enable);
-        bool editable=available&&p is not null&&kind!="fixedsource"&&kind!="output"&&!(Number(p.Minimum,out var mn)&&Number(p.Maximum,out var mx)&&mn==mx);
+        bool locked=Stm32ClockReadback.IsEditLocked(node,values,parameterDefinitions,confirmedSnapshot,out var lockReason)||
+            (kind=="activeoutput"&&Stm32ClockReadback.IsTargetLocked(graph,node,values,parameterDefinitions,confirmedSnapshot,out lockReason));
+        bool editable=!locked&&!Stm32ClockReadback.HasUnverifiedCompositeWrite(node,name)&&available&&p is not null&&kind!="fixedsource"&&kind!="output"&&!(Number(p.Minimum,out var mn)&&Number(p.Maximum,out var mx)&&mn==mx);
         bool numeric=p is not null && (p.Type.Contains("int",StringComparison.OrdinalIgnoreCase)||p.Type.Equals("float",StringComparison.OrdinalIgnoreCase)||
             p.Type.Equals("double",StringComparison.OrdinalIgnoreCase)||Number(raw,out _));
         var tooltip=node.Id+(p is null?"":" · "+p.Label)+"\nRCC."+name+
             (p is not null&&!string.IsNullOrWhiteSpace(p.Unit)?" ("+p.Unit+")":"")+
-            (editable?"\n点击直接修改；回车确认，Esc 取消。":"\n官方固定值或派生结果。");
+            (editable?"\n点击直接修改；回车后自动重新计算，Esc 取消。":"\n官方固定值或派生结果。")+(raw is null?"\n未读取到此值，不显示推测频率。":Raw(name) is null?"\n官方参数默认值（不是当前派生快照）。":"\n原厂当前/上次校验快照。");
+        if(locked)tooltip+="\n"+lockReason;
+        var reference=node.Parameter.Split(',',StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries)
+            .FirstOrDefault(r=>r.StartsWith(name+"/",StringComparison.OrdinalIgnoreCase));
+        if(reference is not null&&Number(reference.Split('/').LastOrDefault(),out var denominator)&&denominator>0&&raw is not null)
+            tooltip+="\n原厂分数引用："+raw+" / "+Format(denominator);
+        if(Stm32ClockReadback.HasUnverifiedCompositeWrite(node,name))
+            tooltip+="\n此特殊复合/宽分数字段只读原厂分子，完整写入规则未经验证。";
+        if(name.Length==0&&node.Parameter.Length>0)
+            tooltip+="\n原厂复合参数绑定尚未确认，仅只读显示，不猜测或部分写入。";
         Control field;
         if(editable && p!.Choices.Count>0)
         {
@@ -273,8 +328,8 @@ internal sealed class Stm32OfficialClockView : UserControl
                 item.Click+=(_,_)=>{if(!string.Equals(captured.Value,raw,StringComparison.OrdinalIgnoreCase))
                     {
                         if((kind=="devisor"||kind=="multiplicator")&&Number(captured.Label,out var divisor))
-                            commit(new(Stm32OfficialActionKind.Clock,name,name,Format(divisor),captured.Value));
-                        else Apply(name,captured.Value);
+                            commit(new(Stm32OfficialActionKind.Clock,name,name,Format(divisor),captured.Value),Id(node));
+                        else Apply(name,captured.Value,Id(node));
                     }};
                 options.Add(item);
             }
@@ -283,7 +338,7 @@ internal sealed class Stm32OfficialClockView : UserControl
                 HorizontalContentAlignment=HorizontalAlignment.Center, CornerRadius=new CornerRadius(0),
                 BorderThickness=new Thickness(1),BorderBrush=Edge, Background=Brushes.White, Foreground=Ink,FontSize=13,
                 ContextMenu=menu };
-            button.Click+=(_,_)=>menu.Open(button); field=button;
+            button.Click+=(_,_)=>menu.Open(button); field=button;TrackEditable(button);
         }
         else
         {
@@ -294,8 +349,8 @@ internal sealed class Stm32OfficialClockView : UserControl
                 TextAlignment=TextAlignment.Center, Background=!available?Brush.Parse("#E3E4E5"):kind.Contains("source",StringComparison.OrdinalIgnoreCase)?SourceFill:Brushes.White };
             if(!box.IsReadOnly&&p is not null)
             {
-                bool consumed=false;
-                void Accept()
+                TrackEditable(box);bool consumed=false;
+                void Accept(bool restoreFocus)
                 {
                     if(released||consumed)return;
                     var txt=(box.Text??"").Trim();
@@ -310,22 +365,25 @@ internal sealed class Stm32OfficialClockView : UserControl
                         actual=(double)exact; encoded=exact.ToString("0",CultureInfo.InvariantCulture);
                     }
                     else {actual=entered*Scale(p); encoded=Format(actual);}
-                    if(!double.IsFinite(actual)||(Number(p.Minimum,out var min)&&actual<min)||(Number(p.Maximum,out var max)&&actual>max))
+                    if(!double.IsFinite(actual)||(kind=="activeoutput"&&actual<=0)||
+                        (Number(p.Minimum,out var min)&&actual<min)||(Number(p.Maximum,out var max)&&actual>max))
                     {status(node.Id+"：数值不在官方 RCC 参数允许的范围内。");box.Text=displayed;return;}
                     if(Number(raw,out var old)&&actual.Equals(old)){box.Text=displayed;return;}
                     consumed=true;
-                    if(kind=="activeoutput")resolve(node,name,actual);
+                    box.Text=displayed; // old confirmed value stays visible until a new complete snapshot arrives
+                    string? focusId=restoreFocus?Id(node):null;
+                    if(kind=="activeoutput")resolve(node,name,actual,focusId);
                     else if(kind is "devisor" or "multiplicator" or "multiplicatorfrac" or "fractional")
-                        commit(new(Stm32OfficialActionKind.Clock,name,name,encoded,encoded));
-                    else Apply(name,encoded);
+                        commit(new(Stm32OfficialActionKind.Clock,name,name,encoded,encoded),focusId);
+                    else Apply(name,encoded,focusId);
                 }
                 box.GotFocus+=(_,_)=>box.SelectAll();
-                box.KeyDown+=(_,e)=>{if(e.Key==Key.Enter){Accept();e.Handled=true;}else if(e.Key==Key.Escape){box.Text=displayed;box.SelectAll();e.Handled=true;}};
-                box.LostFocus+=(_,_)=>Accept();
+                box.KeyDown+=(_,e)=>{if(e.Key==Key.Enter){Accept(true);e.Handled=true;}else if(e.Key==Key.Escape){box.Text=displayed;box.SelectAll();e.Handled=true;}};
+                box.LostFocus+=(_,_)=>Accept(false);
             }
             field=box;
         }
-        if(!available)
+        if(!available&&!locked)
         {
             var osc=name.Equals("HSE_VALUE",StringComparison.OrdinalIgnoreCase)?"HSE":name.Equals("LSE_VALUE",StringComparison.OrdinalIgnoreCase)?"LSE":null;
             string hint=osc is null?"需先满足本机 CubeMX 条件："+node.Enable+"。可在「引脚与配置」启用对应外设。":
@@ -340,9 +398,9 @@ internal sealed class Stm32OfficialClockView : UserControl
                 {
                     var item=new MenuItem {Header=mode.EndsWith("Oscillator",StringComparison.Ordinal)?"启用 "+osc+" 外部晶体/陶瓷谐振器":"启用 "+osc+" 外部时钟旁路（有源输入）"};
                     AutomationProperties.SetAutomationId(item,Id(node)+"-enable-"+mode);
-                    item.Click+=(_,_)=>commit(new(Stm32OfficialActionKind.Mode,"RCC",mode));return item;
+                    item.Click+=(_,_)=>commit(new(Stm32OfficialActionKind.Mode,"RCC",mode),Id(node));return item;
                 }).ToArray();
-                field.ContextMenu=menu;
+                field.ContextMenu=menu;TrackEditable(field);
             }
             field.AddHandler(PointerPressedEvent,(_,e)=>
             {
@@ -361,22 +419,22 @@ internal sealed class Stm32OfficialClockView : UserControl
     {
         var host=new Canvas {Background=Brushes.Transparent,Tag=node.Id};AutomationProperties.SetAutomationId(host,Id(node));
         var (name,p,raw)=Binding(node); var inputs=node.Inputs.Where(i=>!string.IsNullOrWhiteSpace(i.From)).ToArray();
+        bool locked=Stm32ClockReadback.IsEditLocked(node,values,parameterDefinitions,confirmedSnapshot,out var lockReason);
         for(int i=0;i<inputs.Length;i++)
         {
             var input=inputs[i];var match=p?.Choices.FirstOrDefault(c=>string.Equals(c.Label,input.Signal,StringComparison.OrdinalIgnoreCase));
             string mapped=string.IsNullOrEmpty(input.RefValue)?match?.Value??"":input.RefValue;
             int inputIndex=i;
-            bool chosen=values.TryGetValue("clock."+node.Id,out var draft)&&int.TryParse(draft,out int selectedIndex)?inputIndex==selectedIndex:
-                mapped.Length>0&&string.Equals(mapped,raw,StringComparison.OrdinalIgnoreCase);
+            bool chosen=mapped.Length>0&&string.Equals(mapped,raw,StringComparison.OrdinalIgnoreCase);
             var ring=new Ellipse {Width=11,Height=11,Stroke=Edge,StrokeThickness=1.2,Fill=chosen?Ink:Brushes.White,IsHitTestVisible=false};
             var b=new Button { MinWidth=0,MinHeight=0,Width=17,Height=17,Padding=new Thickness(0),BorderThickness=new Thickness(0),
                 Background=Brushes.Transparent,CornerRadius=new CornerRadius(0),HorizontalContentAlignment=HorizontalAlignment.Center,
-                VerticalContentAlignment=VerticalAlignment.Center,Content=ring,IsEnabled=inputs.Length>1 };
+                VerticalContentAlignment=VerticalAlignment.Center,Content=ring,IsEnabled=!locked&&inputs.Length>1 };
             AutomationProperties.SetAutomationId(b,Id(node)+"-"+input.Signal);AutomationProperties.SetName(b,node.Id+" / "+input.Signal);
-            ToolTip.SetTip(b,input.Signal+" ← "+input.From);
-            b.Click+=(_,_)=>{ if(!chosen)commit(new(Stm32OfficialActionKind.Clock,node.Id,name,inputIndex.ToString(CultureInfo.InvariantCulture),mapped)); };
+            ToolTip.SetTip(b,input.Signal+" ← "+input.From+(locked?"\n"+lockReason:""));
+            b.Click+=(_,_)=>{ if(!locked&&!chosen)commit(new(Stm32OfficialActionKind.Clock,node.Id,name,inputIndex.ToString(CultureInfo.InvariantCulture),mapped),Id(node)+"-"+input.Signal); };
             Canvas.SetTop(b,inputs.Length<=1?(rect.Height-17)/2:(rect.Height-17)*i/(inputs.Length-1));
-            host.Children.Add(b);
+            host.Children.Add(b);if(b.IsEnabled)TrackEditable(b);
         }
         return host;
     }

@@ -9,7 +9,7 @@ internal sealed class SplashWindow : Window
 {
     public SplashWindow(Version version)
     {
-        Title="ESP32CubeMX";
+        Title="SECubemx";
         Icon=Ui.AppIcon;
         Width=640;Height=360;
         CanResize=false;ShowInTaskbar=false;
@@ -18,16 +18,16 @@ internal sealed class SplashWindow : Window
         Background=Brush.Parse("#E7F2F7");
         FontFamily=new("Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI");
 
-        // Keep the E badge as the primary visual, followed by the application name and installed version.
+        // Keep the SE badge as the primary visual, followed by the application name and installed version.
         var brand=new StackPanel{Spacing=9,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
         brand.Children.Add(new Border
         {
             Width=92,Height=92,CornerRadius=new CornerRadius(20),ClipToBounds=true,
-            HorizontalAlignment=HorizontalAlignment.Center,Background=Ui.BrandYellow,
+            HorizontalAlignment=HorizontalAlignment.Center,Background=Brushes.Transparent,
             Child=new Image{Source=Ui.AppBitmap,Stretch=Stretch.Uniform}
         });
-        brand.Children.Add(new TextBlock{Text="ESP32CubeMX",FontSize=38,FontWeight=FontWeight.SemiBold,Foreground=Ui.Ink,TextAlignment=TextAlignment.Center});
-        brand.Children.Add(new TextBlock{Text="ESP32 硬件配置与工程生成",FontSize=15,Foreground=Ui.Accent,TextAlignment=TextAlignment.Center});
+        brand.Children.Add(new TextBlock{Text="SECubemx",FontSize=38,FontWeight=FontWeight.SemiBold,Foreground=Ui.Ink,TextAlignment=TextAlignment.Center});
+        brand.Children.Add(new TextBlock{Text="STM32 / ESP32 硬件配置与工程生成",FontSize=15,Foreground=Ui.Accent,TextAlignment=TextAlignment.Center});
 
         var layout=new Grid{RowDefinitions=new("5,*,Auto")};
         layout.Children.Add(new Border{Background=Ui.Accent});

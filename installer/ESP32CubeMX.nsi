@@ -21,10 +21,10 @@ Var UpdatePid
 Var CreateDesktopLink
 Var DesktopLinkCheckbox
 !ifndef PRODUCT_VERSION
-!define PRODUCT_VERSION "1.4.5"
+!define PRODUCT_VERSION "1.4.6"
 !endif
 !ifndef PRODUCT_VERSION_FULL
-!define PRODUCT_VERSION_FULL "1.4.5.0"
+!define PRODUCT_VERSION_FULL "1.4.6.0"
 !endif
 !define SHORTCUT_ICON "ESP32CubeMX-${PRODUCT_VERSION}.ico"
 VIProductVersion "${PRODUCT_VERSION_FULL}"
@@ -65,10 +65,8 @@ Function .onInit
   StrCmp $UpdatePid "" no_update
   IfFileExists "$INSTDIR\ESP32CubeMX.exe" refresh_existing_shortcut bad_update
   refresh_existing_shortcut:
-    IfFileExists "$DESKTOP\SECubemx.lnk" found_desktop_shortcut
-    IfFileExists "$DESKTOP\ESP32CubeMX.lnk" found_desktop_shortcut end_init
-  found_desktop_shortcut:
-    StrCpy $CreateDesktopLink ${BST_CHECKED}
+    ; Respect a previously recorded opt-out even if an unrelated old link exists.
+    ; Fresh/legacy installs without a saved preference default to the checked choice.
     Goto end_init
   bad_update:
     MessageBox MB_OK|MB_ICONSTOP "现有安装目录无效。" /SD IDOK
@@ -115,28 +113,23 @@ Section "SECubemx"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ESP32CubeMX" "DisplayIcon" "$INSTDIR\${SHORTCUT_ICON}"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ESP32CubeMX" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ESP32CubeMX" "UninstallString" '"$INSTDIR\Uninstall.exe"'
-  CreateDirectory "$SMPROGRAMS\SECubemx"
+  ; The same executable writes ShellLinks and declares the native taskbar identity.
+  StrCpy $2 "install-no-desktop"
+  StrCmp $CreateDesktopLink ${BST_CHECKED} 0 +2
+    StrCpy $2 "install-desktop"
   ClearErrors
-  CreateShortcut "$SMPROGRAMS\SECubemx\SECubemx.lnk" "$INSTDIR\ESP32CubeMX.exe" "" "$INSTDIR\${SHORTCUT_ICON}" 0
-  IfErrors startmenu_done
-  ; Only remove the known legacy application shortcut after its replacement succeeds.
-  Delete "$SMPROGRAMS\ESP32CubeMX\ESP32CubeMX.lnk"
-  RMDir "$SMPROGRAMS\ESP32CubeMX"
-  System::Call 'shell32::SHChangeNotify(i 0x00002000, i 5, w "$SMPROGRAMS\SECubemx\SECubemx.lnk", p 0)'
-  startmenu_done:
-  StrCmp $CreateDesktopLink ${BST_CHECKED} create_desktop skip_desktop
-  create_desktop:
-    ClearErrors
-    CreateShortcut "$DESKTOP\SECubemx.lnk" "$INSTDIR\ESP32CubeMX.exe" "" "$INSTDIR\${SHORTCUT_ICON}" 0
-    IfErrors desktop_keep_preference
-    Delete "$DESKTOP\ESP32CubeMX.lnk"
-    System::Call 'shell32::SHChangeNotify(i 0x00002000, i 5, w "$DESKTOP\SECubemx.lnk", p 0)'
-  desktop_keep_preference:
-    WriteRegDWORD HKCU "Software\ESP32CubeMX" "DesktopShortcut" 1
+  ExecWait '"$INSTDIR\ESP32CubeMX.exe" --maintain-shortcuts "$DESKTOP" "$SMPROGRAMS" "$2"' $1
+  IfErrors shortcut_failure
+  StrCmp $1 0 shortcut_success
+  shortcut_failure:
+    DetailPrint "SECubemx: a shortcut could not be registered; existing unrelated shortcuts were preserved."
+    MessageBox MB_OK|MB_ICONEXCLAMATION "Could not register a SECubemx shortcut. Other applications' shortcuts have not been replaced." /SD IDOK
+    SetErrorLevel 1
     Goto desktop_done
-  skip_desktop:
-    Delete "$DESKTOP\SECubemx.lnk"
-    Delete "$DESKTOP\ESP32CubeMX.lnk"
+  shortcut_success:
+    StrCmp $CreateDesktopLink ${BST_CHECKED} 0 +3
+      WriteRegDWORD HKCU "Software\ESP32CubeMX" "DesktopShortcut" 1
+      Goto desktop_done
     WriteRegDWORD HKCU "Software\ESP32CubeMX" "DesktopShortcut" 0
   desktop_done:
   StrCmp $UpdatePid "" done
@@ -146,12 +139,8 @@ SectionEnd
 
 Section "Uninstall"
   SetShellVarContext current
-  Delete "$DESKTOP\SECubemx.lnk"
-  Delete "$DESKTOP\ESP32CubeMX.lnk"
-  Delete "$SMPROGRAMS\SECubemx\SECubemx.lnk"
-  RMDir "$SMPROGRAMS\SECubemx"
-  Delete "$SMPROGRAMS\ESP32CubeMX\ESP32CubeMX.lnk"
-  RMDir "$SMPROGRAMS\ESP32CubeMX"
+  ; Match the target before removing a link. Never edit the user's taskbar pins.
+  ExecWait '"$INSTDIR\ESP32CubeMX.exe" --maintain-shortcuts "$DESKTOP" "$SMPROGRAMS" "uninstall"' $0
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ESP32CubeMX"
   DeleteRegKey HKCU "Software\ESP32CubeMX"
   RMDir /r "$INSTDIR"

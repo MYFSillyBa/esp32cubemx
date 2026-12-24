@@ -7,7 +7,7 @@
     <AssemblyName>ESP32CubeMX</AssemblyName>
     <RootNamespace>ESP32CubeMX.Desktop</RootNamespace>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
-    <Version>1.4.5</Version>
+    <Version>1.4.6</Version>
     <Product>SECubemx</Product>
     <Title>SECubemx</Title>
     <AssemblyTitle>SECubemx</AssemblyTitle>
@@ -16,6 +16,7 @@
   </PropertyGroup>
   <ItemGroup>
     <AvaloniaResource Include="Assets\app.png" />
+    <None Update="Assets\app.ico" TargetPath="SECubemx-shell.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <AvaloniaResource Include="Assets\package-photos.json" />
     <PackageReference Include="Avalonia" Version="11.3.24" />
     <PackageReference Include="Avalonia.Desktop" Version="11.3.24" />

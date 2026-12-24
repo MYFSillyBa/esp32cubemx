@@ -225,6 +225,17 @@ public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
     private void Apply(Working w,Stm32OfficialAction a)
     {
         w.CheckEditableContext();
+        // Native shared transaction module checks the actual selected modes/IRQ/DMA data.
+        if(a.Kind!=Stm32OfficialActionKind.IpParameter||!Eq.Equals(a.Target,"RCC"))
+        {
+            _=w.Text();
+            if(Stm32NativeAuxiliary.TryApply(db,w.D,w.V,a,out var error))
+            {
+                if(error is not null)throw Reject(error);
+                w.Ips.Clear();w.Ips.UnionWith(Stm32OfficialPeripheralEditing.ActiveInstances(w.V));
+                return;
+            }
+        }
         switch(a.Kind)
         {
             case Stm32OfficialActionKind.Pin:
@@ -419,6 +430,12 @@ public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
             throw Reject("当前模式来自尚未支持的配置，不能安全移除。");
         if(group is null&&instance!="RCC"&&!Timer2Subset(w,ip)&&existing.Any(p=>!allowedOld.Contains(w.ModeOf(p.Key))))
             throw Reject("该外设还有未知原生模式，不能安全改变。");
+        if(existing.Any(p=>allowedOld.Contains(w.ModeOf(p.Key))&&(mode is null||!Eq.Equals(w.ModeOf(p.Key),mode))))
+        {
+            bool dma=w.V.Any(k=>k.Key.StartsWith("Dma.",StringComparison.OrdinalIgnoreCase)&&(k.Key.Contains(instance+"_",StringComparison.OrdinalIgnoreCase)||k.Value.StartsWith(instance+"_",StringComparison.OrdinalIgnoreCase)));
+            bool irq=w.V.Any(k=>k.Key.StartsWith("NVIC."+instance,StringComparison.OrdinalIgnoreCase)&&k.Value.StartsWith("true:",StringComparison.OrdinalIgnoreCase));
+            if(dma||irq)throw Reject("请先关闭该外设已经启用的 DMA/NVIC 请求，以免留下孤立配置。");
+        }
         foreach(var prior in existing.Where(p=>allowedOld.Contains(w.ModeOf(p.Key))).ToArray())
         {
             if(mode is not null&&Eq.Equals(w.ModeOf(prior.Key),mode))continue;

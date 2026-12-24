@@ -29,6 +29,8 @@ internal static partial class Program
                 Console.WriteLine($"{checks} package-layout checks passed.");
                 return 0;
             }
+            if(args.Contains("--peripheral-workflow-synthetic",StringComparer.Ordinal))
+            { CheckSyntheticModeWorkflow(); Console.WriteLine($"{checks} peripheral mode workflow checks passed."); return 0; }
             if(args.Contains("--pin-resource-synthetic",StringComparer.Ordinal))
             { CheckSyntheticPeripheralSelection(); Console.WriteLine($"{checks} synthetic pin-resource UI checks passed."); return 0; }
             var install = Stm32OfficialDatabase.DiscoverInstallation();
@@ -38,6 +40,8 @@ internal static partial class Program
             Console.WriteLine("OUTPUT: "+output);
             var db = Stm32OfficialDatabase.Open(install);
             UiSmokeApp.Start();
+            if(args.Contains("--auto-peripheral-ui")){CheckAutoPeripheralUi(db,output);CheckBlockedPeripheralUi(db,output);Console.WriteLine($"{checks} auto peripheral UI checks passed.");return 0;}
+            if(args.Contains("--auto-peripheral-conflict-only")){CheckBlockedPeripheralUi(db,output);Console.WriteLine($"{checks} auto peripheral conflict UI checks passed.");return 0;}
             if (!captureOnly && phase == "all") CheckTwoEdgeLayouts();
             if(args.Contains("--trustzone",StringComparer.Ordinal)){CheckTrustZoneWindows(db,output);CheckNonBinaryContext(db,output);Console.WriteLine($"{checks} TrustZone UI checks passed. {output}");return 0;}
             var models = after("--devices")?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? ["STM32F407VGTx", "STM32H743VIHx", "STM32G474RETx", "STM32F103C8Tx"];

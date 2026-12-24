@@ -19,7 +19,16 @@ dotnet run --no-build -c Release --project tests/ESP32CubeMX.Smoke -- "$smoke/co
 dotnet run --no-build -c Release --project tests/ESP32CubeMX.Smoke -- "$smoke/pin-workflow" --pin-workflow-only
 dotnet run --no-build -c Release --project tests/ESP32CubeMX.UiSmoke -- --package-layout
 dotnet run --no-build -c Release --project tests/ESP32CubeMX.UiSmoke -- --pin-resource-synthetic
+dotnet run --no-build -c Release --project tests/ESP32CubeMX.UiSmoke -- --peripheral-workflow-synthetic
+dotnet run --no-build -c Release --project tests/ESP32CubeMX.UiSmoke -- --auto-peripheral-ui --output "$smoke"
+dotnet run --no-build -c Release --project tests/ESP32CubeMX.UiSmoke -- --auto-peripheral-conflict-only --output "$smoke"
+dotnet run --no-build -c Release --project tests/ESP32CubeMX.Smoke -- "$smoke/peripheral-mode" --peripheral-mode-only
+dotnet run --no-build -c Release --project tests/ESP32CubeMX.Smoke -- "$smoke/peripheral-official" --peripheral-mode-only --stm32-pin-official
+dotnet run --no-build -c Release --project tests/ESP32CubeMX.Smoke -- "$smoke/peripheral-chain" --peripheral-mode-only --stm32-pin-official --peripheral-mode-chain
+dotnet run --no-build -c Release --project tests/ESP32CubeMX.Smoke -- "$smoke/peripheral-pwm" --peripheral-pwm-official
 ~~~
+
+官方 `--auto-peripheral-ui` 生成测试项目 `AutoPeripheralUI.stmx`；可用 `dotnet run --no-build -c Release --project tests/ESP32CubeMX.Smoke -- "$smoke/reload" "--peripheral-disabled-reload=<该测试 .stmx 的实际路径>"` 在新输出目录单独核对禁用后的官方重开与生成。
 
 UI 测试会打印本次新目录。四种默认型号是 F407VGTx、H743VIHx、G474RETx、F103C8Tx；可用 <code>--devices STM32F407VGTx,STM32H743VIHx</code> 指定子集。可用 <code>--capture-only</code> 只记录界面截图。输出包括项目文件和各型号的引脚/时钟 PNG；只截本软件本身。
 
@@ -27,6 +36,7 @@ UI 测试会打印本次新目录。四种默认型号是 F407VGTx、H743VIHx、
 
 | 检查 | 观察项目 |
 | --- | --- |
+| 外设自动分配 | 左侧选 USART1，再选 Asynchronous，不需要重复点击应用；确认后封装显示真实分配的 TX/RX。再选 USART2 或其他外设，已有资源保持；禁用、冲突、已锁或取消时以真实原厂回读为准，并通过保存和重新加载确认。 |
 | 引脚流程 | 在 PA9 上短点，选 GPIO 输出，填标签、应用、保存。官方 .ioc 应回读所选信号及标签；不能只看界面变色。 |
 | 芯片图 | 分别从焊盘按住左键和右键拖动；不应误选引脚或弹菜单。把鼠标放在焊盘上滚动，放大后同一焊盘仍在光标下。 |
 | 时钟操作 | 直接点 HSE 数值输入 12 MHz 并回车，未启用的 F103 可直接点灰色 HSE 框选择官方外部晶振或旁路模式；官方工程应读回 12000000 Hz。固定、停用或无可靠映射的项目不应错误写入。 |

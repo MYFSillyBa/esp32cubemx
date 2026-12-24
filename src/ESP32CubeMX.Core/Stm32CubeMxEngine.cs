@@ -71,7 +71,10 @@ public sealed partial class Stm32CubeMxEngine
         _db = db ?? throw new ArgumentNullException(nameof(db));
     }
 
-    public async Task<Stm32OfficialRun> ValidateAsync(Stm32OfficialProject project, Action<string>? progress = null, CancellationToken cancellationToken = default)
+    public Task<Stm32OfficialRun> ValidateAsync(Stm32OfficialProject project, Action<string>? progress = null, CancellationToken cancellationToken = default) =>
+        ValidateCoreAsync(project,null,progress,cancellationToken);
+
+    private async Task<Stm32OfficialRun> ValidateCoreAsync(Stm32OfficialProject project,string? extraQuery, Action<string>? progress, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(project);
         var device = ResolveDevice(project);
@@ -82,7 +85,7 @@ public sealed partial class Stm32CubeMxEngine
             if (initial is null)
                 return Failure(initialError ?? "Initial IOC is missing or does not match the selected device.", "");
 
-            var script = BuildScript(project, device, initial, scratch, null, null, null);
+            var script = BuildScript(project, device, initial, scratch, null, null, extraQuery);
             var result = await RunCubeMxAsync(script, scratch, ValidationTimeout, progress, cancellationToken).ConfigureAwait(false);
             var errors = new List<string>(result.Errors);
             string verifiedLog=result.Log;
@@ -133,7 +136,7 @@ public sealed partial class Stm32CubeMxEngine
             else errors.Add("Official snapshot IOC was not produced.");
 
             var succeeded = result.ExitCode == 0 && errors.Count == 0 && ioc.Length > 0;
-            return new Stm32OfficialRun(succeeded, succeeded ? ioc : "", verifiedLog, errors.Distinct(StringComparer.Ordinal).ToArray());
+            return new Stm32OfficialRun(succeeded, succeeded ? ioc : "", verifiedLog, errors.Distinct(StringComparer.Ordinal).ToArray(), QueryLines: extraQuery is null ? null : result.Lines);
         }
         finally
         {
@@ -267,7 +270,8 @@ public sealed partial class Stm32CubeMxEngine
 
         return action.Kind switch
         {
-            Stm32OfficialActionKind.Mode => $"set mode {RequireIdentifier(T(action.Target), "mode target")} {RequireIdentifier(T(action.Name), "mode name")}",
+            Stm32OfficialActionKind.Mode => $"set mode {RequireIdentifier(T(action.Target), "mode target")} {RenderModeName(T(action.Name))}",
+            Stm32OfficialActionKind.ModeReset => $"reset mode {RequireIdentifier(T(action.Target), "mode target")} {RenderModeName(T(action.Name))}",
             Stm32OfficialActionKind.Pin => string.IsNullOrWhiteSpace(action.Name)
                 ? "reset pin " + RequireIdentifier(T(action.Target), "pin")
                 : $"set pin {RequireIdentifier(T(action.Target), "pin")} {RequireIdentifier(T(action.Name), "pin signal")}",

@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using ESP32CubeMX.Core;
 
 namespace ESP32CubeMX.Desktop;
@@ -15,6 +16,24 @@ internal sealed partial class Stm32OfficialWindow
     private string _resourceQuery = "", _padQuery = "";
     private int _inspectorIndex;
     private string? _inspectorDeviceId, _selectedPosition;
+
+    private static (int Order,string Label) ResourceCategory(Stm32OfficialIp ip)
+    {
+        string name=ip.Name.ToUpperInvariant();
+        bool Starts(params string[] values)=>values.Any(v=>name.StartsWith(v,StringComparison.Ordinal));
+        if(Starts("FREERTOS","THREADX","AZURE","USB_DEVICE","USB_HOST","USBX","FATFS","FILEX","LWIP","NETX","TOUCHGFX","MBEDTLS","OPENAMP","PDM2PCM","X-CUBE"))
+            return (5,"中间件");
+        if(Starts("DMA2D","MDIOS"))return (4,"多媒体 / 存储");
+        if(Starts("GPIO","SYS","RCC","PWR","NVIC","DMA","BDMA","MDMA","GPDMA","LPDMA","CORTEX","EXTI","DBG","CACHE","ICACHE","DCACHE","GTZC","SAU","MPU","FLASH","HSEM","BSEC"))
+            return (0,"系统核心 / GPIO");
+        if(Starts("ADC","DAC","COMP","OPAMP","VREFBUF","DFSDM","DTS","TSC"))return (1,"模拟");
+        if(Starts("TIM","LPTIM","HRTIM","RTC","IWDG","WWDG"))return (2,"定时器");
+        if(Starts("USART","UART","LPUART","SPI","I2C","I3C","CAN","FDCAN","ETH","USB","UCPD","CEC","IPCC"))return (3,"通信");
+        if(Starts("I2S","SAI","LTDC","DSI","DCMI","DMA2D","JPEG","LCD","SDMMC","SDIO","FMC","FSMC","OCTOSPI","QUADSPI","XSPI","OSPI","SPDIF","PSSI","MDIOS"))
+            return (4,"多媒体 / 存储");
+
+        return (6,"其他");
+    }
 
     private static T PinId<T>(T control,string id) where T:Control
     {
@@ -29,6 +48,7 @@ internal sealed partial class Stm32OfficialWindow
         {
             _inspectorDeviceId=device.Entry.Id; _resourceQuery=""; _padQuery=""; _selectedPosition=null; _inspectorIndex=0;
         }
+        ResetModeViewCache();
         var map=PinAssignments;
         var pins=device.Pins;
         Stm32OfficialPin? FindSelected()=> pins.FirstOrDefault(p=>p.Name==selectedPin&&p.Position==_selectedPosition)
@@ -41,10 +61,10 @@ internal sealed partial class Stm32OfficialWindow
         var root=new Grid{ColumnDefinitions=new("224,5,320,5,*"),Margin=new Thickness(0,3,0,0)};
         var left=new Grid{RowDefinitions=new("Auto,*,Auto"),RowSpacing=9};
         var resourceSearch=PinId(new TextBox{Watermark="搜索外设资源或实例",Text=_resourceQuery},"Stm32ResourceSearch");
-        var stats=Text($"{map.Count} 已分配 / {pins.Count(p=>p.IsIo&&!p.IsVirtual)} 引出 GPIO");
+        var stats=PinId(Text($"{map.Keys.Count(IsPhysicalIo)} 已分配 / {pins.Count(p=>p.IsIo&&!p.IsVirtual)} 引出 GPIO"),"Stm32ResourceStats");
         left.Children.Add(Stack(Text("目标设备"),Text(device.Entry.ReferenceName,true),
             Text($"{device.Entry.Family} · {device.Entry.Package}"),resourceSearch));
-        var resources=new StackPanel{Spacing=2}; var resourceScroll=Scroll(resources); Grid.SetRow(resourceScroll,1);left.Children.Add(resourceScroll);
+        var resources=new StackPanel{Spacing=2}; var resourceScroll=PinId(Scroll(resources),"Stm32ResourceScroll"); Grid.SetRow(resourceScroll,1);left.Children.Add(resourceScroll);
         var statusBox=new Border{Background=Ui.Subtle,Padding=new Thickness(8),Child=stats}; Grid.SetRow(statusBox,2);left.Children.Add(statusBox);
         root.Children.Add(Card(left));
         void Split(int col)
@@ -86,7 +106,7 @@ internal sealed partial class Stm32OfficialWindow
             pinHost.Content=BuildPinEditor(pin);
             if(map.TryGetValue(pin.Name,out var signal))
             {
-                var related=device.Peripherals.FirstOrDefault(ip=>signal.StartsWith(ip.Instance+"_",StringComparison.OrdinalIgnoreCase))
+                var related=device.Peripherals.FirstOrDefault(ip=>IsPeripheralSignal(ip.Instance,signal))
                     ?? (signal.StartsWith("GPXTI",StringComparison.OrdinalIgnoreCase)||signal=="EVENTOUT"?device.Peripherals.FirstOrDefault(ip=>ip.Name=="GPIO"):null);
                 if(related is not null)
                 {
@@ -137,20 +157,38 @@ internal sealed partial class Stm32OfficialWindow
         void FillResources()
         {
             resources.Children.Clear();resources.Children.Add(Text("外设资源",true));
-            foreach(var ip in device.Peripherals.Where(i=>i.Name.Contains(_resourceQuery,StringComparison.OrdinalIgnoreCase)||i.Instance.Contains(_resourceQuery,StringComparison.OrdinalIgnoreCase))
-                .OrderBy(i=>i.Name=="GPIO"?0:1).ThenBy(i=>i.Instance,StringComparer.OrdinalIgnoreCase))
+            Button? selectedResource=null;
+            // Categories are navigation aids based on official IP names, not routing rules.
+            var groups=device.Peripherals.Where(i=>i.Name.Contains(_resourceQuery,StringComparison.OrdinalIgnoreCase)||i.Instance.Contains(_resourceQuery,StringComparison.OrdinalIgnoreCase))
+                .GroupBy(ResourceCategory).OrderBy(g=>g.Key.Order);
+            foreach(var group in groups)
             {
-                bool enabled=map.Values.Any(v=>v.StartsWith(ip.Instance+"_",StringComparison.OrdinalIgnoreCase))||
-                    project.Actions.Any(a=>a.Kind==Stm32OfficialActionKind.Mode&&Stm32OfficialPinEditing.Same(a.Target,ip.Instance));
+                resources.Children.Add(new TextBlock{Text=group.Key.Label,FontSize=12,FontWeight=FontWeight.SemiBold,
+                    Foreground=Ui.Muted,Margin=new Thickness(5,9,0,2)});
+                foreach(var ip in group.OrderBy(i=>i.Name=="GPIO"?0:1).ThenBy(i=>i.Instance,StringComparer.OrdinalIgnoreCase))
+                {
+                var active=ConfirmedModes(ip.Instance);
+                bool assigned=AssignedPeripheralPinCount(ip.Instance,map)>0;
+                bool enabled=active.Count>0;
+                bool selected=Stm32OfficialPinEditing.Same(ip.Instance,selectedIp);
                 var row=new Grid{ColumnDefinitions=new("*,Auto")};
                 row.Children.Add(new TextBlock{Text=ip.Name==ip.Instance?ip.Instance:$"{ip.Instance} · {ip.Name}",TextTrimming=TextTrimming.CharacterEllipsis});
-                var mark=Text(enabled?"●":"○");Grid.SetColumn(mark,1);row.Children.Add(mark);
+                var mark=Text(enabled?"●":assigned?"◐":"○");
+                ToolTip.SetTip(mark,enabled?(IsVerified?"官方已确认 ":"当前 IOC 记录（待校验） ")+string.Join(" / ",active):assigned?"有已分配引脚，模式待确认":"未启用");
+                Grid.SetColumn(mark,1);row.Children.Add(mark);
                 var b=new Button{Content=row,HorizontalAlignment=HorizontalAlignment.Stretch, HorizontalContentAlignment=HorizontalAlignment.Stretch,
-                    Background=ip.Instance==selectedIp?Brush.Parse("#DDEEF3"):enabled?Brush.Parse("#E9F5F0"):Brushes.Transparent,
+                    Background=selected?Brush.Parse("#DDEEF3"):enabled?Brush.Parse("#E9F5F0"):Brushes.Transparent,
                     BorderThickness=new Thickness(0),Padding=new Thickness(7,3),MinHeight=25};
                 PinId(b,"Stm32Resource-"+ip.Instance);
                 b.Click+=(_,_)=>ShowPeripheral(ip);resources.Children.Add(b);
+                if(selected)selectedResource=b;
+                if(selected&&!string.Equals(ip.Name,GpioIpName,StringComparison.OrdinalIgnoreCase))
+                    resources.Children.Add(BuildResourceModeEditor(ip,active));
+                }
             }
+            // Preserve the selected resource in view when the official transaction rebuilds the page.
+            if(selectedResource is {} selectedButton)
+                Dispatcher.UIThread.Post(()=>{if(TopLevel.GetTopLevel(selectedButton) is not null)selectedButton.BringIntoView();},DispatcherPriority.Loaded);
         }
         var padHits=new List<Stm32OfficialPin>();
         void MatchPads()
@@ -174,7 +212,7 @@ internal sealed partial class Stm32OfficialWindow
         resourceSearch.TextChanged+=(_,_)=>{_resourceQuery=resourceSearch.Text??"";FillResources();};
         FillResources();
         if(!string.IsNullOrWhiteSpace(selectedIp))ipHost.Content=BuildIpEditor(selectedIp);
-        else ipHost.Content=Text("选择左侧的外设实例以配置模式、参数、DMA 或 NVIC。");
+        else ipHost.Content=Text("在左侧选择外设实例及工作模式；官方校验后立即显示分配引脚，或在这里配置参数、DMA 和 NVIC。");
         pinHost.Content=FindSelected() is {} selected?BuildPinEditor(selected):Text("点击封装图上的焊盘查看属性。");
         return root;
     }

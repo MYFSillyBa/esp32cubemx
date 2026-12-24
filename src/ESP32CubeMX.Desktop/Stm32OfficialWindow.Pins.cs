@@ -32,28 +32,21 @@ internal sealed partial class Stm32OfficialWindow
             return Card(stack);
         }
 
-        var modes = profile.Modes.Where(m => !m.Abstract).Select(m=>m.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        var pending=project?.Actions.LastOrDefault(a=>a.Kind==Stm32OfficialActionKind.Mode&&string.Equals(a.Target,ip.Instance,StringComparison.OrdinalIgnoreCase))?.Name;
-        if(pending is null && project is not null)
-        {
-            var doc=Stm32IocDocument.Parse(string.IsNullOrEmpty(project.VerifiedIoc)?project.InitialIoc:project.VerifiedIoc);
-            pending=PinAssignments.Where(k=>k.Value.StartsWith(ip.Instance+"_",StringComparison.OrdinalIgnoreCase))
-                .Select(k=>Stm32IocDocument.GetValue(doc,k.Key+".Mode")).FirstOrDefault(v=>v is not null&&modes.Contains(v,StringComparer.OrdinalIgnoreCase));
-        }
-        var modeList=PinId(new ComboBox{ItemsSource=modes,SelectedItem=pending,HorizontalAlignment=HorizontalAlignment.Stretch},"Stm32PeripheralMode");
-        var applyMode=PinId(MakeButton("应用外设模式",()=>
-        {
-            if(modeList.SelectedItem is not string modeName){SetStatus("请先选择此实例的官方工作模式。");return Task.CompletedTask;}
-            if(string.Equals(modeName,pending,StringComparison.Ordinal)){SetStatus("外设模式没有变化。");return Task.CompletedTask;}
-            AddActions([new(Stm32OfficialActionKind.Mode,ip.Instance,modeName)]);SetStatus($"已应用 {ip.Instance} → {modeName}。");return Task.CompletedTask;
-        },true),"Stm32PeripheralModeApply");
-        if(modes.Length!=0){stack.Children.Add(Field("工作模式",modeList));stack.Children.Add(applyMode);}
-        else stack.Children.Add(Text("此实例没有可手动选择的工作模式。"));
+        var modes = Stm32OfficialPeripheralEditing.Modes(database,ip);
+        var active = ConfirmedModes(ip.Instance);
+        stack.Children.Add(PinId(Text(ModeSummary(ip,active)),"Stm32PeripheralModeState"));
+        var modeList=MakeModePicker(ip,modes,active,"Stm32PeripheralMode");
+        if(modes.Count!=0)
+            stack.Children.Add(Field("工作模式 · 选择即应用",modeList));
+        else stack.Children.Add(Text("此实例没有可手动选择的公开官方模式。"));
+        var disable=MakeModeDisable(ip,active,"Stm32PeripheralModeDisable");
+        if(disable.IsEnabled)stack.Children.Add(disable);
+        ShowModeNotice(stack,ip);
 
 
         var queryRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        queryRow.Children.Add(MakeButton("查询可用模式", async () => await QueryAsync("available", ip.Instance)));
-        queryRow.Children.Add(MakeButton("查询活动模式", async () => await QueryAsync("active", ip.Instance)));
+        queryRow.Children.Add(MakeButton("查询可用模式", async () => await QueryAsync("modes", ip.Instance)));
+        queryRow.Children.Add(MakeButton("查询活动模式", async () => await QueryAsync("activeModes", ip.Instance)));
         stack.Children.Add(queryRow);
 
         var tabs = new TabControl
@@ -141,11 +134,16 @@ internal sealed partial class Stm32OfficialWindow
             var old=list.SelectedIndex>=0&&list.SelectedIndex<entries.Count?entries[list.SelectedIndex].Name:"";
             var names=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var visited=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var mode=modeList.SelectedItem as string;
-            while(!string.IsNullOrWhiteSpace(mode)&&visited.Add(mode))
+            var activeModes=ConfirmedModes(ip.Instance);
+            IReadOnlyList<string> selectedModes=activeModes.Count>0?activeModes:modeList.SelectedItem is string candidate?new[]{candidate}:Array.Empty<string>();
+            foreach(var selectedMode in selectedModes)
             {
-                var m=profile.Modes.FirstOrDefault(x=>Stm32OfficialPinEditing.Same(x.Name,mode));
-                if(m is null)break;names.UnionWith(m.Parameters);mode=m.BaseMode;
+                string? mode=selectedMode;
+                while(!string.IsNullOrWhiteSpace(mode)&&visited.Add(mode))
+                {
+                    var m=profile.Modes.FirstOrDefault(x=>Stm32OfficialPinEditing.Same(x.Name,mode));
+                    if(m is null)break;names.UnionWith(m.Parameters);mode=m.BaseMode;
+                }
             }
             string q=search.Text?.Trim()??"";
             entries=profile.Parameters.Where(p=>p.Visible&&(names.Count==0||names.Contains(p.Name))&&
@@ -258,8 +256,8 @@ internal sealed partial class Stm32OfficialWindow
         var panel=new StackPanel{Spacing=5};
         if(device is null)return panel;
         var map=PinAssignments;
-        var assigned=device.Pins.Where(pin=>map.TryGetValue(pin.Name,out var signal)&&
-            (signal.StartsWith(ip.Instance+"_",StringComparison.OrdinalIgnoreCase)||
+        var assigned=device.Pins.Where(pin=>pin.IsIo&&!pin.IsVirtual&&map.TryGetValue(pin.Name,out var signal)&&
+            (IsPeripheralSignal(ip.Instance,signal)||
                 ip.Name=="GPIO"&&(signal.StartsWith("GPXTI",StringComparison.OrdinalIgnoreCase)||signal=="EVENTOUT")))
             .DistinctBy(pin=>pin.Name,StringComparer.OrdinalIgnoreCase).ToArray();
         panel.Children.Add(Text(assigned.Length==0?"此实例还没有已分配的引脚。可在右侧搜索信号并点选焊盘。":"点击已分配的焊盘，可直接回到它的引脚属性。"));

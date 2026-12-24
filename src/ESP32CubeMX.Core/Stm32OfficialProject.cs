@@ -32,12 +32,13 @@ public enum Stm32OfficialActionKind
     PackEnable,
     PackValidate,
     UserConstant,
-    ClearPinout
+    ClearPinout,
+    ModeReset
 }
 
 /// <summary>
 /// One official CubeMX CLI action. Field usage per kind:
-/// Mode: Target=peripheral, Name=mode name.
+/// Mode/ModeReset: Target=peripheral, Name=mode name.
 /// Pin: Target=pin, Name=signal (empty clears the pin).
 /// GpioParameter: Target=pin, Name=parameter, Value=value.
 /// IpParameter: Target=peripheral, Name=parameter, Value=value.
@@ -78,6 +79,9 @@ public sealed class Stm32OfficialProject
     public List<Stm32OfficialAction> Actions { get; set; } = [];
     // Editor-only: prevent accidental reassignment, independently of CubeMX auto-routing locks.
     public List<string> PinEditLocks { get; set; } = [];
+    // Provenance for transactional mode changes; never grants authority over a manually edited/locked pad.
+    public List<Stm32PeripheralAutoPin> AutomaticPeripheralPins { get; set; } = [];
+    public Dictionary<string,string[]> ConfirmedPeripheralModes { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public string VerifiedFingerprint { get; set; } = "";
 }
 

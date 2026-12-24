@@ -21,6 +21,14 @@ if(args.Contains("--stm32-context-only"))
 }
 if(args.Contains("--pin-alias-official")) { int passed=await Stm32PinWorkflowTests.AliasOfficialAsync(output,args.FirstOrDefault(a=>a.StartsWith("--pin-alias-case=",StringComparison.Ordinal))?["--pin-alias-case=".Length..]); Console.WriteLine($"{passed} official pin alias cases passed."); return; }
 if(args.Contains("--pin-catalog")) { Stm32PinWorkflowTests.CheckCatalog(output); return; }
+if(args.FirstOrDefault(a=>a.StartsWith("--peripheral-disabled-reload=",StringComparison.Ordinal)) is string reloadCase)
+{ Console.WriteLine($"{await Stm32PeripheralModeTests.CheckDisabledReloadAsync(output,reloadCase["--peripheral-disabled-reload=".Length..])} official save/reopen and generation checks passed."); return; }
+if(args.Contains("--peripheral-pwm-official")) { Console.WriteLine($"{await Stm32PeripheralModeTests.RunPwmAsync(output)} official PWM mode checks passed."); return; }
+if(args.Contains("--peripheral-mode-only"))
+{
+    int modeChecks=await Stm32PeripheralModeTests.RunAsync(output,args.Contains("--stm32-pin-official")||args.Contains("--stm32-official"),args.Contains("--peripheral-mode-chain"));
+    Console.WriteLine($"{modeChecks} peripheral mode checks passed.");return;
+}
 if(args.Contains("--pin-workflow-only"))
 {
     int pinChecks=await Stm32PinWorkflowTests.RunAsync(output,args.Contains("--stm32-pin-official")||args.Contains("--stm32-official"));
@@ -245,6 +253,7 @@ if(args.Contains("--stm32-official")) checks += await Stm32BackendQueueTests.Run
 checks += await Stm32OfficialTests.RunAsync(output,args.Contains("--stm32-official"));
 checks += await Stm32ContextAndClockTests.RunAsync(Path.Combine(output,"contexts"),args.Contains("--stm32-official"));
 checks += await Stm32PinWorkflowTests.RunAsync(output,args.Contains("--stm32-official") || args.Contains("--stm32-pin-official"));
+checks += await Stm32PeripheralModeTests.RunAsync(output,false);
 checks += await EngineeringTests.RunAsync(output,args.Contains("--engineering-idf")?projectSdk:fake55,args.Contains("--engineering-idf"));
 string? Option(string flag){int index=Array.IndexOf(args,flag);return index>=0&&index+1<args.Length?args[index+1]:null;}
 checks += await PortableFirmwareTests.RunAsync(output,args.Contains("--portable-idf")||args.Contains("--repair-idf")?projectSdk:fake55,args.Contains("--portable-idf"),args.Contains("--repair-idf"),Option("--native-compiler"),Option("--static-compiler"),Option("--repair-cache"));

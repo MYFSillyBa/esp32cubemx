@@ -552,6 +552,7 @@ internal sealed partial class Stm32OfficialWindow : Window
     private void SetBusy(bool value)
     {
         busy = value;
+        pageHost.IsEnabled = !value;
         Dispatcher.UIThread.Post(() =>
         {
             foreach (var b in toolbarButtons) b.IsEnabled = !value;

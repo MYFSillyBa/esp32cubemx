@@ -132,7 +132,7 @@ internal sealed partial class Stm32OfficialWindow
                !(source.PinEditLocks??[]).SequenceEqual(snapshot.PinEditLocks??[],StringComparer.OrdinalIgnoreCase))
                 notice="工程在运行期间已变更，官方结果未应用。";
             else if(!change.Succeeded||change.Project is not {} verified)
-                notice="未更改工程："+(change.Errors.Count>0?string.Join("；",change.Errors):"原厂无法完成此配置，请检查冲突或已锁定引脚。");
+                notice="未更改工程："+(change.Errors.Count>0?string.Join("；",change.Errors.Select(e=>e.Trim().Equals("KO",StringComparison.OrdinalIgnoreCase)?"原厂未接受此模式，可能缺少可用引脚或存在模式冲突（原厂：KO）":e)):"原厂无法完成此配置，请检查冲突或已锁定引脚。");
             else if(string.IsNullOrWhiteSpace(verified.VerifiedIoc)||verified.VerifiedFingerprint!=Stm32OfficialProjectStore.Fingerprint(verified))
                 notice="原厂未返回当前配置的有效校验结果，工程未更改。";
             else

@@ -158,11 +158,12 @@ internal static partial class Program
 
                 Choose("Stm32PeripheralMode","Synchronous");
                 Wait(()=>requests.Count==2,"central mode starts transaction");
-                pending!.SetResult(new(false,null,"fixture",["PA8 已被用户锁定"]));
+                pending!.SetResult(new(false,null,"fixture",["KO","PA8 已被用户锁定"]));
                 Wait(()=>Button(w,"时钟配置") is {IsEffectivelyEnabled:true},"conflict returns to existing workspace");
                 Check(((ComboBox)Find(w,"Stm32PeripheralMode")!).SelectedItem?.ToString()=="Asynchronous"&&Assigned("PA9","USART1_TX")&&!Assigned("PA8","S_USART1_CK"),
                     "declined mode restores old mode and pins");
-                Check((Find(w,"Stm32PeripheralModeNotice") as TextBlock)?.Text?.Contains("PA8")==true,"conflict reason remains visible in page");
+                var conflictNotice=(Find(w,"Stm32PeripheralModeNotice") as TextBlock)?.Text;
+                Check(conflictNotice?.Contains("PA8")==true&&conflictNotice.Contains("原厂未接受此模式")&&conflictNotice.Contains("（原厂：KO）"),"the conflict explains the original KO without hiding detailed feedback");
 
                 Choose("Stm32ResourceMode-USART1","Synchronous");
                 Wait(()=>requests.Count==3,"mode selection after refusal retries");

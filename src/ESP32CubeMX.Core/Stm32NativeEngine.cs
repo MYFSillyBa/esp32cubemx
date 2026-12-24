@@ -266,6 +266,7 @@ public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
                 if(pick is null)throw Reject("引脚/信号不在设备 XML 中："+pad.Name+" / "+a.Name);
                 if(pick.Value.StartsWith("ADCx_IN",StringComparison.Ordinal)||Regex.IsMatch(pick.Value,@"^ADC1_IN\d+$")&&w.D.Peripherals.Any(i=>Stm32NativeAdc.Supports(w.D,i)))throw Reject("请从 ADC1 工作模式分配单通道，避免孤立模拟引脚。");
                 if(pick.Value.StartsWith("GPIO_EXTI",StringComparison.Ordinal))throw Reject("此 EXTI 共享 IRQ 映射尚未在原生规则中实现。");
+                if(!Stm32NativeModeRules.IsDefaultF1Route(db,w.D,pad.Name,pick.Value))throw Reject("F1 非默认整组重映射尚未实现，原工程不变。");
                 if(Stm32OfficialPinEditing.OwnerOf(w.Pins,pad.Name,pick) is string other)throw Reject("信号已分配："+other);
                 w.ClearPin(pad.Name);w.Pins[pad.Name]=pick.Value;
                 if(pick.Family=="GPIO")w.Ips.Add("GPIO");else if(w.D.Peripherals.FirstOrDefault(p=>pick.Value.StartsWith(p.Instance+"_",StringComparison.OrdinalIgnoreCase)) is {} ip)w.Ips.Add(ip.Instance);
@@ -280,7 +281,7 @@ public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
                 else
                 {
                     var gpio=w.D.Peripherals.FirstOrDefault(p=>p.Name is "GPIO" or "GPIO_EXT" or "LPGPIO")??throw Reject("设备没有 GPIO 模式元数据。");
-                    var pick=Stm32OfficialPinEditing.Choices(pin,signal).First(c=>Eq.Equals(c.Value,signal));
+                    var pick=Stm32NativeModeRules.ResolveGpioChoice(db,w.D,Stm32OfficialPinEditing.Choices(pin,signal).First(c=>Eq.Equals(c.Value,signal)),w.ModeOf(pin.Name));
                     var field=Stm32PinGpioFields.For(db.LoadProfile(gpio),pick).FirstOrDefault(f=>Eq.Equals(f.Parameter.Name,a.Name));
                     if(field is null||!field.Choices.Any(c=>Eq.Equals(c.Value,a.Value)&&string.IsNullOrEmpty(c.Condition)))throw Reject("此 GPIO 参数/条件值尚未实现原生确认："+a.Name);
                 }
@@ -365,36 +366,25 @@ public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
     {
         bool timer=Timer2Subset(w,ip)&&mode is ("Internal" or "PWM Generation1 CH1");
         bool adc=Adc1SingleSubset(w,ip)&&Stm32NativeAdc.IsMode(mode);
-        if(!adc&&!timer&&(!KnownModes.TryGetValue(ip.Name,out var whitelist)||!whitelist.Contains(mode)))throw Reject("该外设模式的原生约束尚未完整实现："+ip.Instance+" / "+mode);
+        if(!adc&&!timer&&!Stm32NativeModeRules.ExpandedModes(ip).Contains(mode,Eq)&&(!KnownModes.TryGetValue(ip.Name,out var whitelist)||!whitelist.Contains(mode)))throw Reject("该外设模式的原生约束尚未完整实现："+ip.Instance+" / "+mode);
         var profile=db.LoadProfile(ip);
         if(!File.Exists(profile.SourceFile)||!Stm32OfficialPeripheralEditing.Modes(db,ip).Contains(mode,Eq))throw Reject("设备 XML 无此工作模式："+mode);
         var x=Xml.GetOrAdd(profile.SourceFile,f=>XDocument.Load(f,LoadOptions.None));
-        var choices=x.Descendants().Where(e=>Kind(e,"Mode")&&Eq.Equals(Attr(e,"Name"),mode)&&!e.Descendants().Any(d=>Kind(d,"Mode"))).ToArray();
-        if(choices.Length!=1)throw Reject("此模式存在多个条件变体，暂不能独立确认。");
-        var leaf=choices[0];
-        if(leaf.AncestorsAndSelf().Any(e=>(Attr(e,"RemoveCondition").Length>0&&!(timer&&TimerRemoveKnownFalse(Attr(e,"RemoveCondition"))))||Attr(e,"Condition").Length>0)||leaf.Descendants().Any(e=>Kind(e,"RemoveCondition")||Attr(e,"Condition").Length>0||Attr(e,"RemoveCondition").Length>0))
-            throw Reject("模式含尚未解析的条件约束："+mode);
-        foreach(var condition in leaf.AncestorsAndSelf().Where(e=>Kind(e,"Mode")||Kind(e,"ModeLogicOperator")||Kind(e,"IP")).SelectMany(e=>e.Elements().Where(c=>Kind(c,"Condition"))))
+        bool? Predicate(string expression)
         {
-            var expression=Attr(condition,"Expression");
-            if(timer&&TimerConditionSet.Contains(expression))continue;
-            if(ip.Name=="SPI"&&expression=="!I2S$IpNumber_Used")
-            {
-                string suffix=new string(ip.Instance.Reverse().TakeWhile(char.IsDigit).Reverse().ToArray());
-                if(suffix.Length==0||w.Ips.Contains("I2S"+suffix)||w.Pins.Values.Any(v=>v.StartsWith("I2S"+suffix+"_",StringComparison.OrdinalIgnoreCase)))
-                    throw Reject("同编号 I2S 已占用或无法确认：SPI/I2S 互斥。");
-            }
-            else throw Reject("尚未实现的外设父模式条件："+expression);
+            if(timer&&TimerRemoveKnownFalse(expression))return false;
+            if(timer&&TimerConditionSet.Contains(expression))return true;
+            return Stm32NativeModeRules.Evaluate(w.D,ip,w.Ips,w.Pins,expression);
         }
+        var leaf=Stm32NativeModeRules.SelectLeaf(x,mode,Predicate);
+        if(leaf.Descendants().Any(e=>(!ReferenceEquals(e.Parent,leaf)&&(Kind(e,"Condition")||Kind(e,"RemoveCondition")))||Attr(e,"Condition").Length>0||Attr(e,"RemoveCondition").Length>0))
+            throw Reject("未实现的模式内部条件："+mode);
+
         // USB_OR_CAN semaphore is referenced by other IPs; do not start a CAN mode alongside
         // imported USB/CAN combination whose cross-IP constraints cannot yet be proven.
-        if(ip.Name=="FDCAN"&&w.Ips.Any(i=>i.StartsWith("USB",StringComparison.OrdinalIgnoreCase)))throw Reject("USB/CAN 联合配置的原生约束尚未完整实现。");
-        var ops=leaf.Elements().Where(e=>Kind(e,"SignalLogicalOp")).ToArray();
-        if(ops.Length!=1||Attr(ops[0],"Name")!="AND"||ops[0].Elements().Any(e=>!Kind(e,"Signal")||e.HasElements))
-            throw Reject("模式信号逻辑不是当前原生实现的必选 AND 集。");
+        if(ip.Name is ("FDCAN" or "CAN")&&w.Ips.Any(i=>i.StartsWith("USB",StringComparison.OrdinalIgnoreCase)))throw Reject("USB/CAN 联合配置的原生约束尚未完整实现。");
         var groupName=leaf.Ancestors().FirstOrDefault(e=>Kind(e,"Mode")) is {} outer?Attr(outer,"Name"):mode;
-        var raw=ops[0].Elements().Select(e=>Attr(e,"Name")).ToArray();
-        if(raw.Length==0||raw.Any(t=>string.IsNullOrWhiteSpace(t)))throw Reject("模式没有确证的必需信号。");
+        var raw=Stm32NativeModeRules.MandatorySignals(leaf);
         var virtuals=new List<bool>();var full=new List<string>();var shareds=new List<string?>();
         foreach(string local in raw)
         {
@@ -442,7 +432,7 @@ public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
                 else if(mode=="PWM Generation1 CH1"||resetOnly=="PWM Generation1 CH1")allowedOld.Add("PWM Generation1 CH1");
                 else allowedOld.UnionWith(["Internal","PWM Generation1 CH1"]);
             }
-            else if(KnownModes.TryGetValue(ip.Name,out var set))allowedOld.UnionWith(set);
+            else {if(KnownModes.TryGetValue(ip.Name,out var set))allowedOld.UnionWith(set);allowedOld.UnionWith(Stm32NativeModeRules.ExpandedModes(ip));}
             if(group is null&&Eq.Equals(ip.Instance,"RCC")&&mode is not null)
             {
                 string clock=mode.StartsWith("HSE",StringComparison.Ordinal)?"HSE":mode.StartsWith("LSE",StringComparison.Ordinal)?"LSE":"";
@@ -452,7 +442,28 @@ public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
         }
         if(resetOnly is not null){if(!allowedOld.Contains(resetOnly))throw Reject("此模式重置尚未实现。");allowedOld.IntersectWith([resetOnly]);}
         Rule? rule=mode is null?null:Inspect(w,ip,mode,group);
-        if(rule is null&&!adc&&!KnownModes.ContainsKey(ip.Name)&&!Timer2Subset(w,ip))throw Reject("不能关闭尚未解析的外设："+instance);
+        var selectedProfile=db.LoadProfile(ip);
+        var oldModes=existing.Where(p=>allowedOld.Contains(w.ModeOf(p.Key))).Select(p=>w.ModeOf(p.Key)).Distinct(Eq).ToArray();
+        var oldFixed=oldModes.Length==1?Stm32NativeModeRules.FixedSettings(selectedProfile,oldModes[0]):new Dictionary<string,string>(Eq);
+        var newFixed=mode is null?new Dictionary<string,string>(Eq):Stm32NativeModeRules.FixedSettings(selectedProfile,mode);
+        bool switching=oldModes.Any(m=>!Eq.Equals(m,mode));
+        if((switching||oldModes.Length==0)&&newFixed.Count>0)
+        {
+            // Preserve explicit old operating parameters until relation-specific migrations exist.
+            var explicitFields=(w.V.GetValueOrDefault(instance+".IPParameters")??"").Split(',',StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries);
+            if(explicitFields.Any(k=>!oldFixed.ContainsKey(k)&&!newFixed.ContainsKey(k)))throw Reject("该模式切换会影响已有自定义外设参数，当前不自动改写。");
+        }
+        foreach(var field in oldFixed.Keys.Concat(newFixed.Keys).Distinct(Eq))
+        {
+            string key=instance+"."+field;
+            foreach(string stored in new[]{key,key+".Ext"})
+                if(w.V.TryGetValue(stored,out var value)&&
+                    !(oldFixed.TryGetValue(field,out var priorValue)&&Eq.Equals(value,priorValue))&&
+                    !(newFixed.TryGetValue(field,out var newValue)&&Eq.Equals(value,newValue)))
+                    throw Reject("不能覆盖不一致的固定模式参数："+stored);
+        }
+
+        if(rule is null&&!adc&&!KnownModes.ContainsKey(ip.Name)&&Stm32NativeModeRules.ExpandedModes(ip).Count==0&&!Timer2Subset(w,ip))throw Reject("不能关闭尚未解析的外设："+instance);
         if(rule is null&&existing.Length==0&&w.Ips.Contains(instance))throw Reject("无法确认无引脚/共享模式的归属，保留原外设："+instance);
         if(rule is null&&existing.Length>0&&!existing.Any(p=>allowedOld.Contains(w.ModeOf(p.Key))))
             throw Reject("当前模式来自尚未支持的配置，不能安全移除。");
@@ -475,6 +486,13 @@ public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
         }
         if(rule is null)
         {
+            foreach(var field in oldFixed.Keys)
+            {
+                w.V.Remove(instance+"."+field);w.V.Remove(instance+"."+field+".Ext");
+                var key=instance+".IPParameters";
+                var keep=(w.V.GetValueOrDefault(key)??"").Split(',',StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries).Where(x=>!Eq.Equals(x,field)).ToArray();
+                if(keep.Length==0)w.V.Remove(key);else w.V[key]=string.Join(',',keep);
+            }
             if(Timer2Subset(w,ip)&&allowedOld.Contains("PWM Generation1 CH1"))
             {
                 w.V.Remove("TIM2.Channel-PWM Generation1 CH1");
@@ -494,6 +512,7 @@ public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
             var existingSignal=w.Pins.FirstOrDefault(p=>Eq.Equals(p.Value,stored));
             if(existingSignal.Key is not null)
             {
+                if(!rule.Virtual[n]&&!Stm32NativeModeRules.IsDefaultF1Route(db,w.D,existingSignal.Key,signal))return false;
                 var oldMode=w.ModeOf(existingSignal.Key);
                 if(oldMode?.Length>0&&!Eq.Equals(oldMode,mode))return false;
                 assignments.Add((existingSignal.Key,signal));if(Route(n+1))return true;assignments.RemoveAt(assignments.Count-1);return false;
@@ -504,7 +523,7 @@ public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
                 if(w.Pins.ContainsKey(vpin)||w.Locked(vpin))return false;
                 assignments.Add((vpin,signal));if(Route(n+1))return true;assignments.RemoveAt(assignments.Count-1);return false;
             }
-            var candidates=w.D.Pins.Where(p=>p.IsVirtual==rule.Virtual[n]&&(p.IsVirtual||p.IsIo)&&p.Variant.Length==0&&!w.Pins.ContainsKey(p.Name)&&!w.Locked(p.Name)&&w.PositionFree(p)&&p.Signals.Any(s=>Eq.Equals(s.Name,signal)))
+            var candidates=w.D.Pins.Where(p=>p.IsVirtual==rule.Virtual[n]&&(p.IsVirtual||p.IsIo)&&p.Variant.Length==0&&!w.Pins.ContainsKey(p.Name)&&!w.Locked(p.Name)&&w.PositionFree(p)&&p.Signals.Any(s=>Eq.Equals(s.Name,signal))&&Stm32NativeModeRules.IsDefaultF1Route(db,w.D,p.Name,signal))
                 .OrderBy(p=>PinPriority(w.D.Entry.ReferenceName,instance,signal,p.Name)).ThenBy(p=>p.Name,StringComparer.Ordinal);
             foreach(var pin in candidates)
             {
@@ -529,6 +548,7 @@ public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
             else Set(w,pin+".Mode",mode!);
         }
         if(adc)Stm32NativeAdc.SeedRegular(db.LoadProfile(ip),mode!,w.V);
+        foreach(var (field,value) in newFixed){Set(w,instance+"."+field,value);AddIpParameter(w,instance,field);}
         w.Ips.Add(instance);
     }
     private static int PinPriority(string reference,string instance,string signal,string pin)

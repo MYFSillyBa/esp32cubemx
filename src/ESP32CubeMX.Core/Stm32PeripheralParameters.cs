@@ -14,6 +14,15 @@ public static class Stm32PeripheralParameters
             IReadOnlyList<string> modes, IReadOnlyDictionary<string,string> ioc, IEnumerable<Stm32OfficialAction> actions)
     {
         if(Stm32NativeAdc.Project(device,profile,modes,ioc) is {} adc)return adc;
+        var fixedValues=new Dictionary<string,string>(CI);
+        bool fixedKnown=true;
+        try{
+            foreach(var m in modes)foreach(var (name,value) in Stm32NativeModeRules.FixedSettings(profile,m))
+            {
+                if(fixedValues.TryGetValue(name,out var old)&&old!=value)fixedKnown=false;
+                fixedValues[name]=value;
+            }
+        }catch(InvalidDataException){fixedKnown=false;}
         var prefix=profile.Ip.Instance+".";
         var recorded=new Dictionary<string,string>(CI);
         foreach(var item in ioc.Where(x=>x.Key.StartsWith(prefix,StringComparison.OrdinalIgnoreCase)&&!x.Key.EndsWith(".Ext",StringComparison.OrdinalIgnoreCase)))
@@ -65,6 +74,13 @@ public static class Stm32PeripheralParameters
             string reason=modes.Count==0?"请先启用工作模式":!declared?"此模式未声明可编辑字段":!unambiguous?"当前条件或参数版本不明确，仅显示":!plain||!type?"由原厂计算或当前不支持直接修改":"";
             if(!edit&&raw==null)current="";
             if(choices.Length!=0&&raw==null&&choices.All(x=>x.Value!=current))current=""; // e.g. unresolved XML sentinel, never present it as an actual option.
+            if(fixedValues.TryGetValue(p.Name,out var modeValue))
+            {
+                edit=false;current=raw??modeValue;
+                reason=raw is not null&&raw!=modeValue?"导入的值与模式固定参数不一致，保留原值，不自动更改。":"由已选原生模式固定，切换模式时更新。";
+                choices=choices.Where(c=>c.Value==modeValue).ToArray();
+            }
+            if(!fixedKnown){edit=false;reason="固定模式参数无法独立确认。";}
             rows.Add(new(p,current,edit,raw is not null,reason,choices));
         }
         return Stm32NativeAdc.Supports(device,profile.Ip)?rows.Select(x=>x with{Editable=false,Reason="当前 ADC 通道/采样序列不是已核验的单通道模式，保留原配置。"}).ToArray():rows;

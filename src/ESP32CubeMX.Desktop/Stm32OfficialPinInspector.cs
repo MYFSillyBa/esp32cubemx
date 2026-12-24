@@ -57,7 +57,9 @@ internal sealed partial class Stm32OfficialWindow
                 c.Alternate is int af?$"复用功能 AF{af} · {c.Value}":assigned?$"官方信号：{c.Value}":"";
             details.IsVisible=details.Text.Length!=0;
             if(!assigned||profile is null)return;
-            foreach(var spec in Stm32PinGpioFields.For(profile,c))
+            var modeChoice=device is not null&&Stm32OfficialPinEditing.Same(c.Value,old)?
+                Stm32NativeModeRules.ResolveGpioChoice(database,device,c,Stm32OfficialPinEditing.Parameter(project,pin.Name,"Mode")):c;
+            foreach(var spec in Stm32PinGpioFields.For(profile,modeChoice))
             {
                 var p=spec.Parameter;string value=Stm32OfficialPinEditing.Same(c.Value,old)?Stm32OfficialPinEditing.Parameter(project,pin.Name,p.Name,p.DefaultValue):p.DefaultValue;
                 var choices=spec.Choices;

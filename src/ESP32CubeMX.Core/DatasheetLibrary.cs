@@ -15,7 +15,7 @@ public sealed record DatasheetAnalysis(IReadOnlyList<DatasheetFact> Facts,IReadO
 
 public static class DatasheetLibrary
 {
-    private static string DefaultCache=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ESP32CubeMX","datasheets");
+    private static string DefaultCache=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),ProductIdentity.DataDirectoryName,"datasheets");
     private static string CacheFile(string hash,string? cache=null)
     {
         if(!Regex.IsMatch(hash,@"^[A-Fa-f0-9]{64}$"))throw new ArgumentException("手册指纹格式无效。");

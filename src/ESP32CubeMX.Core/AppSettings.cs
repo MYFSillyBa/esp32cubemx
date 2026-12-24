@@ -9,7 +9,7 @@ public static class AppSettings
         public List<string> InstalledIdfPaths { get; set; } = [];
     }
 
-    private static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ESP32CubeMX", "settings.json");
+    private static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), ProductIdentity.DataDirectoryName, "settings.json");
 
     public static IReadOnlyList<string> InstalledIdfPaths
     {

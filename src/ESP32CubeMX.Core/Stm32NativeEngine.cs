@@ -115,7 +115,7 @@ public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
                 if(refs.Length==1&&leaf.Length==1){pins[name]=signal;v[name+".Mode"]=mode;}
             }
             if(ips.Contains("SYS"))Virtual("VP_SYS_VS_Systick","SYS_VS_Systick","SysTick");
-            if(e.ReferenceName is "STM32H723VGTx" or "STM32H743VITx" or "STM32H743ZITx")
+            if(e.ReferenceName is "STM32H723VGTx" or "STM32H743VITx" or "STM32H743VIHx" or "STM32H743ZITx")
                 Virtual("VP_MEMORYMAP_VS_MEMORYMAP","MEMORYMAP_VS_MEMORYMAP","CurAppReg");
             if(e.ReferenceName=="STM32F103C8Tx")Virtual("VP_SYS_VS_ND","SYS_VS_ND","No_Debug");
             if(e.ReferenceName=="STM32G474RETx")Virtual("VP_SYS_VS_DBSignals","SYS_VS_DBSignals","DisableDeadBatterySignals");
@@ -517,6 +517,7 @@ public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
 
     private static Stm32OfficialProject Adopt(Working w,string ioc)
     {
+        ioc=Serialize(Map(ioc));
         var p=w.P; p.InitialIoc=ioc;p.Actions.Clear();p.VerifiedIoc=ioc;p.ValidationSource="Native";
         p.VerifiedFingerprint=Stm32OfficialProjectStore.Fingerprint(p);
         p.AutomaticPeripheralPins=w.Auto.Values.Where(a=>w.Pins.TryGetValue(a.Pin,out var actual)&&Eq.Equals(actual,a.Signal)).OrderBy(a=>a.Pin,StringComparer.Ordinal).ToList();

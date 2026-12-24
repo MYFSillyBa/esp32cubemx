@@ -69,6 +69,7 @@ internal sealed class SettingsDialog : Window
         var versionRow = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 12 };
         versionRow.Children.Add(new TextBlock { Text = $"当前版本 {version.ToString(3)}", FontSize = 13, Foreground = Ink, VerticalAlignment = VerticalAlignment.Center });
         checkButton.Click += async (_, _) => await CheckUpdateAsync();
+        checkButton.IsEnabled=false; checkButton.Content="预览版仅手动更新";
         Grid.SetColumn(checkButton, 1);
         versionRow.Children.Add(checkButton);
         update.Children.Add(versionRow);

@@ -62,7 +62,7 @@ public sealed partial class MainWindow : Window
 
     public MainWindow()
     {
-        Title = "SECubemx";
+        Title = "SECubemx Native Preview";
         Icon = Ui.AppIcon;
         Width = 1500; Height = 900; MinWidth = 1080; MinHeight = 700;
         Background = Page; Foreground = Ink;
@@ -116,7 +116,7 @@ public sealed partial class MainWindow : Window
                     Spacing = 1, VerticalAlignment = VerticalAlignment.Center,
                     Children =
                     {
-                        new TextBlock { Text = "SECubemx", FontSize = 16, FontWeight = FontWeight.SemiBold, Foreground = Ink },
+                        new TextBlock { Text = "SECubemx 原生预览版", FontSize = 16, FontWeight = FontWeight.SemiBold, Foreground = Ink },
                         new TextBlock { Text = "硬件配置工作台", FontSize = 11.5, Foreground = Muted }
                     }
                 }
@@ -223,7 +223,7 @@ public sealed partial class MainWindow : Window
         selectedPin = -1;
         selectedPhysical = null;
         counts.Text = "";
-        Title = "SECubemx";
+        Title = "SECubemx Native Preview";
         var page = new WelcomePage();
         page.NewRequested += () => _ = RunGuarded(NewProject);
         page.OpenRequested += () => _ = RunGuarded(Open);
@@ -239,7 +239,7 @@ public sealed partial class MainWindow : Window
     {
         hasProject = false;
         counts.Text = "";
-        Title = "SECubemx — 新建工程";
+        Title = "SECubemx Native Preview — 新建工程";
         var page = new ChipPickerPage();
         page.BackRequested += ShowWelcome;
         page.StartRequested += selection =>
@@ -281,7 +281,7 @@ public sealed partial class MainWindow : Window
         clockNotice="";showDisabledClockBranches=false;
         pageHost.Content = workspacePage;
         SelectWorkspace(0);
-        Title = $"SECubemx — {project.Name}";
+        Title = $"SECubemx Native Preview — {project.Name}";
         RefreshAll();
         undoHistory.Clear();redoHistory.Clear();snapshot=SerializeProject();savedSnapshot=snapshot;UpdateHistoryButtons();
     }
@@ -1064,7 +1064,7 @@ public sealed partial class MainWindow : Window
             path=file?.TryGetLocalPath();
             if(path is null)return false;
         }
-        ProjectStore.Save(project,path);projectFile=path;dirty=false;savedSnapshot=SerializeProject();Title=$"SECubemx — {project.Name}";SetStatus("工程已保存");return true;
+        ProjectStore.Save(project,path);projectFile=path;dirty=false;savedSnapshot=SerializeProject();Title=$"SECubemx Native Preview — {project.Name}";SetStatus("工程已保存");return true;
     }
 
     public void OpenProject(string path)
@@ -1130,7 +1130,7 @@ public sealed partial class MainWindow : Window
             generatedDirectory=path;
         }
         ProjectGenerator.Generate(project,generatedDirectory);projectFile=Path.Combine(generatedDirectory,"project.espmx");dirty=false;
-        savedSnapshot=SerializeProject();Title=$"SECubemx — {project.Name}";
+        savedSnapshot=SerializeProject();Title=$"SECubemx Native Preview — {project.Name}";
         SetStatus("工程生成完成 · "+generatedDirectory);
     }
 
@@ -1150,12 +1150,12 @@ public sealed partial class MainWindow : Window
     {
         if(source.Count==0)return;string previousTarget=project.Target;destination.Push(SerializeProject());snapshot=source.Pop();project=System.Text.Json.JsonSerializer.Deserialize<ProjectConfig>(snapshot)!;
         if(previousTarget!=project.Target)generatedDirectory=null;
-        selectedPin=-1;selectedPhysical=null;activeResource="GPIO";dirty=snapshot!=savedSnapshot;Title=$"SECubemx — {project.Name}{(dirty?" *":"")}";RefreshAll();UpdateHistoryButtons();
+        selectedPin=-1;selectedPhysical=null;activeResource="GPIO";dirty=snapshot!=savedSnapshot;Title=$"SECubemx Native Preview — {project.Name}{(dirty?" *":"")}";RefreshAll();UpdateHistoryButtons();
     }
     private void MarkChanged()
     {
         string next=SerializeProject();if(snapshot.Length>0&&next!=snapshot){undoHistory.Push(snapshot);redoHistory.Clear();}snapshot=next;dirty=snapshot!=savedSnapshot;
-        Title=$"SECubemx — {project.Name}{(dirty?" *":"")}";UpdateHistoryButtons();
+        Title=$"SECubemx Native Preview — {project.Name}{(dirty?" *":"")}";UpdateHistoryButtons();
     }
     private async Task RunGuarded(Func<Task> action){try{await action();}catch(Exception ex){SetStatus(ex.Message);}}
     private Task InvokeAction(Func<MainWindow,Task>? action)=>action?.Invoke(this)??Task.CompletedTask;

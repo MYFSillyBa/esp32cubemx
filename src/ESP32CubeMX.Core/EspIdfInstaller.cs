@@ -56,7 +56,7 @@ public static class EspIdfInstaller
     ];
 
     public static string DefaultBasePath => Path.Combine(AppContext.BaseDirectory, "sdks", "esp-idf");
-    public static string EimCliCachePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ESP32CubeMX", "tools", $"eim-cli-{EimVersion}.exe");
+    public static string EimCliCachePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), ProductIdentity.DataDirectoryName, "tools", $"eim-cli-{EimVersion}.exe");
     public static string ToolsDirectory(string basePath) => Path.Combine(basePath, "tools");
     public static string ConfigPath(string basePath) => Path.Combine(basePath, "eim-install.toml");
     public static string ExpectedIdfPath(string basePath, string version) => Path.Combine(basePath, version, "esp-idf");

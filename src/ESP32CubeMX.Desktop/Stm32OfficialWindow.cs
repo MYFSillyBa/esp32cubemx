@@ -20,6 +20,7 @@ internal sealed partial class Stm32OfficialWindow : Window
     private Stm32OfficialProject? project;
     private Stm32OfficialDevice? device;
     private string? projectFile;
+    private string? previewOriginalFile;
     private string? selectedPin;
     private string? selectedIp;
     private string? selectedClock;
@@ -45,7 +46,7 @@ internal sealed partial class Stm32OfficialWindow : Window
     {
         database = db ?? throw new ArgumentNullException(nameof(db));
         engine = new Stm32NativeEngine(database);
-        Title = "SECubemx — STM32 原生配置";
+        Title = "SECubemx Native Preview — STM32 原生配置";
         Icon = Ui.AppIcon;
         Width = 1500; Height = 900; MinWidth = 1100; MinHeight = 700;
         Background = Ui.Page; Foreground = Ui.Ink;
@@ -203,12 +204,12 @@ internal sealed partial class Stm32OfficialWindow : Window
                 if (Stm32OfficialProjectStore.IsOfficialProject(path))
                 {
                     project = Stm32OfficialProjectStore.Load(path);
-                    projectFile = path;
+                    projectFile = project.ValidationSource=="Native"?path:null; previewOriginalFile=projectFile is null?path:null;
                 }
                 else if (path.EndsWith(".ioc", StringComparison.OrdinalIgnoreCase))
                 {
                     project = Stm32OfficialProjectStore.ImportIoc(path, database);
-                    projectFile = null;
+                    projectFile = null; previewOriginalFile=path;
                 }
                 else throw new InvalidDataException("仅支持 .stmx（格式 2）或 .ioc 文件。");
                 device = database.LoadDevice(project.DeviceId);
@@ -294,7 +295,7 @@ internal sealed partial class Stm32OfficialWindow : Window
             device = dev;
             project = Stm32OfficialProjectStore.Create(entry);
             ResetBatchModeState();
-            projectFile = null; dirty = false; undo.Clear(); redo.Clear();
+            projectFile = null; previewOriginalFile=null; dirty = false; undo.Clear(); redo.Clear();
             selectedPin = null; selectedIp = null; selectedClock = null;
             RefreshWorkspace();
             SetStatus("已创建工程，正在本地原生校验以获取本地静态配置…");
@@ -306,7 +307,7 @@ internal sealed partial class Stm32OfficialWindow : Window
     private async Task NewProjectAsync()
     {
         if (!await ConfirmDiscardAsync()) return;
-        project = null; device = null; projectFile = null; dirty = false; undo.Clear(); redo.Clear();
+        project = null; device = null; projectFile = null; previewOriginalFile=null; dirty = false; undo.Clear(); redo.Clear();
         ResetBatchModeState();
         RefreshWorkspace();
         SetStatus("请选择精确的 STM32 型号。");
@@ -327,7 +328,7 @@ internal sealed partial class Stm32OfficialWindow : Window
                 ? Stm32OfficialProjectStore.Load(path)
                 : Stm32OfficialProjectStore.ImportIoc(path, database);
             var dev = await Task.Run(() => database.LoadDevice(loaded.DeviceId));
-            project = loaded; device = dev; projectFile = Stm32OfficialProjectStore.IsOfficialProject(path) ? path : null;
+            project = loaded; device = dev; projectFile = loaded.ValidationSource=="Native"&&Stm32OfficialProjectStore.IsOfficialProject(path) ? path : null; previewOriginalFile=projectFile is null?path:null;
             ResetBatchModeState();
             dirty = false; undo.Clear(); redo.Clear(); selectedPin = null; selectedIp = null; selectedClock = null;
             RefreshWorkspace();
@@ -353,6 +354,7 @@ internal sealed partial class Stm32OfficialWindow : Window
         }
         try
         {
+            if(previewOriginalFile is not null && string.Equals(Path.GetFullPath(path),Path.GetFullPath(previewOriginalFile),StringComparison.OrdinalIgnoreCase)){await MessageAsync("保护原工程","原生预览版不得覆盖打开的旧版工程。请选择不同文件名另存。");return false;}
             Stm32OfficialProjectStore.Save(project, path);
             projectFile = path; dirty = false;
             RefreshWorkspace();
@@ -525,6 +527,7 @@ internal sealed partial class Stm32OfficialWindow : Window
         });
         var path = picker?.TryGetLocalPath();
         if (string.IsNullOrWhiteSpace(path)) return;
+        if(previewOriginalFile is not null&&string.Equals(Path.GetFullPath(path),Path.GetFullPath(previewOriginalFile),StringComparison.OrdinalIgnoreCase)){await MessageAsync("保护原工程","请选择与原始工程不同的导出文件名。");return;}
         try { await File.WriteAllTextAsync(path, project.VerifiedIoc, new UTF8Encoding(false)); SetStatus("已导出 IOC：" + path); }
         catch (Exception ex) { await MessageAsync("导出失败", ex.Message); }
     }

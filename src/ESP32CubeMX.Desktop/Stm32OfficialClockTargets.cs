@@ -16,13 +16,11 @@ internal sealed partial class Stm32OfficialWindow
         {
             ClockStatus($"本地计算 {output.Id} 的目标频率 {hz/1e6:0.######} MHz…");
             var snapshot=Stm32OfficialProjectStore.Clone(source);
-            if(snapshot.Actions.Count>0)throw new InvalidDataException("请先在本地校验待应用配置，再计算目标频率。");
-            var existing=string.IsNullOrEmpty(snapshot.VerifiedIoc)?snapshot.InitialIoc:snapshot.VerifiedIoc;
-            var result=await Task.Run(()=>Stm32NativeClock.ApplyTarget(database,d,existing,output.Id,parameter,(decimal)hz),cancel.Token);
+            var change=await Task.Run(()=>engine.ResolveClockTarget(snapshot,output.Id,parameter,(decimal)hz,cancel.Token),cancel.Token);
             cancel.Token.ThrowIfCancellationRequested();
-            if(result==existing){message="当前设置已达到此频率。";return;}
+            if(!change.Succeeded){message="时钟配置未更改："+string.Join("；",change.Errors);return;}
+            if(change.Project?.VerifiedIoc==source.VerifiedIoc){message="当前设置已达到此频率。";return;}
             if(!ClockSourceUnchanged(source,before,locks)){message="工程已变化，旧结果未应用。";return;}
-            var change=NativeClockResult(snapshot,result);
             message=AdoptClockResult(source,change,out var error)
                 ?$"本地已求得精确目标 {hz/1e6:0.######} MHz；时钟源、分频和关联输出已重新绑定。":error;
         }

@@ -47,14 +47,9 @@ internal sealed partial class Stm32OfficialWindow
     private Task<Stm32ClockChange> RunClockChangeAsync(Stm32OfficialProject snapshot,Stm32OfficialAction action,Action<string>? progress,CancellationToken token)
     {
         if(_clockChangeOverride is {} run)return run(snapshot,action,progress,token);
-        var d=device??throw new InvalidOperationException("请先选择器件。");
-        return Task.Run(()=>{
-            token.ThrowIfCancellationRequested();
-            if(snapshot.Actions.Count!=0)throw new InvalidDataException("请先在本地校验待应用配置，再进行时钟计算。");
-            var ioc=string.IsNullOrEmpty(snapshot.VerifiedIoc)?snapshot.InitialIoc:snapshot.VerifiedIoc;
-            var result=Stm32NativeClock.ApplyAction(database,d,ioc,action);token.ThrowIfCancellationRequested();
-            return NativeClockResult(snapshot,result);
-        },token);
+        // One transaction engine validates pin/system routing, pending actions, RCC edits
+        // and security context; do not let a direct clock call bypass project checks.
+        return Task.Run(()=>engine.ChangeClockAsync(snapshot,action,progress,token),token);
     }
     private bool ClockSourceUnchanged(Stm32OfficialProject source,string fingerprint,IReadOnlyList<string> locks) =>
         ReferenceEquals(project,source)&&Stm32OfficialProjectStore.Fingerprint(source)==fingerprint&&

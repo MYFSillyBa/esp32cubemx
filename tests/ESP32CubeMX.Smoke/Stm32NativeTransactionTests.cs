@@ -41,6 +41,25 @@ internal static class Stm32NativeTransactionTests
         PinIs(hRcc,"PH0","RCC_OSC_IN");PinIs(hRcc,"PH1","RCC_OSC_OUT");
         var lse=await engine.ChangePeripheralModeAsync(hRcc,"RCC","LSE-External-Oscillator");
         Check(lse.Succeeded,"independent LSE "+string.Join(",",lse.Errors));PinIs(lse.Project!,"PH0","RCC_OSC_IN");PinIs(lse.Project!,"PC14","RCC_OSC32_IN");
+        var t=Change(New("STM32F407VGTx"),"TIM2","Internal");
+        PinIs(t,"VP_TIM2_VS_ClockSourceINT","TIM2_VS_ClockSourceINT");
+        t=Change(t,"TIM2","PWM Generation1 CH1");PinIs(t,"PA0","S_TIM2_CH1_ETR");
+        PinIs(t,"VP_TIM2_VS_ClockSourceINT","TIM2_VS_ClockSourceINT");
+        var tv=Stm32IocDocument.Parse(t.VerifiedIoc);Check(tv.GetValueOrDefault("SH.S_TIM2_CH1_ETR.0")=="TIM2_CH1,PWM Generation1 CH1","TIM2 exact shared group");
+        Check(Stm32OfficialPeripheralEditing.ActiveModes(t,"TIM2").Contains("Internal")&&Stm32OfficialPeripheralEditing.ActiveModes(t,"TIM2").Contains("PWM Generation1 CH1"),"separate timer modes retained");
+        var stopped=await engine.ChangePeripheralModeAsync(t,"TIM2",null);
+        Check(stopped.Succeeded,"TIM2 disable:"+string.Join(";",stopped.Errors));
+        Check(!Stm32OfficialPinEditing.Assignments(stopped.Project!).ContainsKey("VP_TIM2_VS_ClockSourceINT"),"timer disable removes own virtual pin");
+        // Preserve imported, indexed attributes and old validated snapshots rather than replaying commands.
+        var legacy=Stm32OfficialProjectStore.Create(db.Entries.First(x=>x.ReferenceName=="STM32F407VGTx"));
+        legacy.InitialIoc="Mcu.UserName=STM32F407VGTx\nMcu.Package=LQFP100\nMcu.IP0=NVIC\nMcu.Pin0=PA9\nMcu.Pin0.Signal=GPIO_Output\nMcu.Pin0.CustomWitness=keep\n";
+        var imported=engine.Confirm(legacy);Check(imported.Succeeded,"old IOC without counts accepted structurally:"+string.Join(";",imported.Errors));
+        var iv=Stm32IocDocument.Parse(imported.Project!.VerifiedIoc);
+        Check(iv.GetValueOrDefault("Mcu.Pin0.CustomWitness")=="keep"&&iv.GetValueOrDefault("Mcu.Pin0")=="PA9","per-index data migrated by exact pin identity");
+        Check(Stm32OfficialPinEditing.Assignments(imported.Project!).GetValueOrDefault("PA9")=="GPIO_Output","legacy indexed Signal preserved");
+        legacy.VerifiedIoc=imported.Project!.VerifiedIoc;legacy.Actions.Add(new(Stm32OfficialActionKind.Mode,"UNKNOWN","prior external action"));legacy.VerifiedFingerprint=Stm32OfficialProjectStore.Fingerprint(legacy);
+        var migrated=engine.Confirm(legacy);Check(migrated.Succeeded&&migrated.Project!.Actions.Count==0&&Stm32OfficialPinEditing.Assignments(migrated.Project).GetValueOrDefault("PA9")=="GPIO_Output","historical current snapshot preserved without replaying prior actions");
+        var unknown=await engine.ChangePeripheralModeAsync(imported.Project!,"NVIC",null);Check(!unknown.Succeeded,"unknown pinless system disable rejected");
         var h=New("STM32H723VGTx");h=Pin(h,"PA0","GPIO_Input","KEEP");Stm32OfficialPinEditing.SetLocked(h,"PA0",true);
         var sw=Stopwatch.StartNew();var batch=await engine.ChangePeripheralModesAsync(h,[new("FDCAN1","FDCAN_Activate"),new("FDCAN2","FDCAN_Activate")]);Check(batch.Succeeded,"H723 two FDCAN "+sw.Elapsed.TotalMilliseconds.ToString("F2")+"ms "+string.Join(";",batch.Errors));
         PinIs(batch.Project!,"PA11","FDCAN1_RX");PinIs(batch.Project!,"PA12","FDCAN1_TX");PinIs(batch.Project!,"PB12","FDCAN2_RX");PinIs(batch.Project!,"PB13","FDCAN2_TX");

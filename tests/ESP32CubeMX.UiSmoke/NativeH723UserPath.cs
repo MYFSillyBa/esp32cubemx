@@ -56,6 +56,8 @@ internal static partial class Program
             sw.Restart();w.KeyPressQwerty(PhysicalKey.Enter,RawInputModifiers.None);w.KeyReleaseQwerty(PhysicalKey.Enter,RawInputModifiers.None);Pump();
             Wait(()=>txt("D1CPREOutput")=="400"&&txt("CpuClockOutput")=="400"&&txt("AHBOutput")=="200"&&txt("APB1Output")=="100","native clocks solve and render",TimeSpan.FromSeconds(30));
             var clk=sw.Elapsed.TotalMilliseconds;Check(Stm32ClockReadback.Raw(Stm32ClockReadback.Fields(Project()!.VerifiedIoc),"SYSCLKSource")=="RCC_SYSCLKSOURCE_PLLCLK","target propagated to actual project mux register");
+            var fdHz=Stm32ClockReadback.Raw(Stm32ClockReadback.Fields(Project()!.VerifiedIoc),"FDCANFreq_Value");
+            Check(decimal.TryParse(fdHz,System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out var kernel)&&kernel is >0 and <=137500000,"FDCAN kernel remains within the H723 clock limits: "+fdHz);
             Shot(w,Path.Combine(output,"H723-native-user-clock.png"));
             var path=Path.Combine(output,"H723-native-smoke.stmx");
             type.GetField("projectFile",f)!.SetValue(w,path);ClickButton(w,"保存");

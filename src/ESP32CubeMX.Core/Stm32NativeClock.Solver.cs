@@ -112,12 +112,14 @@ public static partial class Stm32NativeClock
         }
         return null;
     }
-    static bool ValidatePlan(Model m,string field,decimal target,out string error)
+    static bool ValidatePlan(Model m,string field,decimal target,out string error,Func<bool>? prepare=null)
     {
         error="";for(int step=0;step<10;step++)
         {
             m.Recompute();
             if(!m.Computed.TryGetValue(field,out var actual)||!Equal(actual,target)){error="未得到精确目标频率。";return false;}
+            // Repairing an AHB/APB divider can select a different voltage/range rule.
+            if(prepare!=null&&!prepare())return false;
             var fail=Constraint(m,out var repair);if(fail==null)return true;error=fail;
             if(repair==null||CI.Equals(m.Key(repair),field))return false;
             var inputs=m.Inputs(repair);if(inputs.Length!=1)return false;
@@ -150,7 +152,39 @@ public static partial class Stm32NativeClock
             &&m.Parameters.Any(p=>p.Name.Equals("CpuClockFreq_Value",StringComparison.OrdinalIgnoreCase)&&p.Label.Contains("CPU_FREQ_BOOST",StringComparison.OrdinalIgnoreCase)))
             throw new InvalidDataException("此型号超过 520 MHz 需要确认 Flash 的 CPU_FREQ_BOOST 选项字；本地工程无法验证硬件状态，原配置未改。");
         var tryBudget=18000;string detail="";string firstExactFailure="";string? solved=null;
+        // On a new H723 project enabling FDCAN allocates pins, not a CAN bit rate.
+        // The PLL1Q readout is a shared diagnostic; relax it only while this
+        // otherwise default peripheral is its sole enabled consumer. Never
+        // change an explicitly configured divider, kernel source, or bit timing.
+        m.Nodes.TryGetValue("DIVQ1",out var fdDivider);
+        var freshFd=d.ClockTree=="STM32H723" && field=="D1CPREFreq_Value"
+            && m.ActiveIps.Any(ip=>ip.StartsWith("FDCAN",StringComparison.OrdinalIgnoreCase))
+            && m.ActiveIps.All(ip=>ip.StartsWith("FDCAN",StringComparison.OrdinalIgnoreCase)||ip is "RCC" or "SYS" or "NVIC" or "CORTEX_M7" or "MEMORYMAP" or "GPIO" or "PWR")
+            && !m.Original.Keys.Any(key=>key.StartsWith("FDCAN",StringComparison.OrdinalIgnoreCase))
+            && !m.Listed.Contains("DIVQ1") && !m.Listed.Contains("FDCANCLockSelection")
+            && !m.Original.ContainsKey("RCC.DIVQ1") && !m.Original.ContainsKey("RCC.FDCANCLockSelection")
+            && CI.Equals(m.Value("FDCANCLockSelection"),"RCC_FDCANCLKSOURCE_PLL") && fdDivider!=null
+            && !Stm32ClockReadback.IsEditLocked(fdDivider,m.Original,m.Parameters,true,out _)
+            && !Stm32ClockReadback.HasUnverifiedCompositeWrite(fdDivider,m.Key(fdDivider))
+            && m.Nodes.TryGetValue("DIVQ1output",out var fdReadout)
+            && fdReadout.Enable.Split(',',StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries)
+                .Where(flag=>m.Flag(flag)==true).All(flag=>CI.Equals(flag,"FDCANEnable"));
+        bool BoundNewFd()
+        {
+            if(!freshFd)return true;
+            if(Num(m.Rule("FDCANFreq_Value")?.Maximum) is not >0m || m.Eval("FDCANoutput") is not >0m)return false;
+            var limit=Num(m.Rule("FDCANFreq_Value")!.Maximum)!.Value;
+            if(m.Eval("FDCANoutput")<=limit)return true;
+            var parents=m.Inputs(fdDivider!).Select(x=>x.From).Distinct(CI).ToArray();
+            if(parents.Length!=1 || m.Eval(parents[0]) is not (>0 and {} source))return false;
+            var key=m.Key(fdDivider!);var minimum=decimal.Ceiling(source/limit);
+            var factor=Factors(m,key).FirstOrDefault(x=>x>=minimum);
+            if(factor<=0||Encode(m,key,factor) is not {} raw)return false;
+            Set(m,key,raw);m.Recompute();
+            return m.Eval("FDCANoutput") is >0 and {} actual && actual<=limit;
+        }
         var originalProtection=m.Nodes.Values.Where(n=>!CI.Equals(n.Id,nodeId)&&m.HasActiveConsumer(n)&&(n.Kind is "output" or "activeOutput"))
+            .Where(n=>!freshFd || n.Id is not ("DIVQ1output" or "FDCANoutput"))
             .Where(n=>!m.ClockPathContains(output,n.Id)&&!m.ClockPathContains(n,output.Id)&&!m.Inputs(output).Any(i=>m.ClockPathContains(n,i.From)))
             .Select(n=>(Node:n,Hz:m.Eval(n.Id))).Where(x=>x.Hz.HasValue).ToArray();
         bool simpleOnly=true;
@@ -196,12 +230,16 @@ public static partial class Stm32NativeClock
         }
         bool Finish(){
             var pre=new Dictionary<string,string>(m.Edits,CI);
+            if(freshFd){
+                m.Recompute();
+                if(!m.Computed.TryGetValue(field,out var current)||!Equal(current,hz)||!BoundNewFd()){Restore(m,pre);return false;}
+            }
             if(originalProtection.Length>0){
                 m.Recompute();
                 if(!m.Computed.TryGetValue(field,out var target)||!Equal(target,hz)){Restore(m,pre);return false;}
                 if(!KeepIndependent()){Restore(m,pre);return false;}
             }
-            if(!ValidatePlan(m,field,hz,out var why)){
+            if(!ValidatePlan(m,field,hz,out var why,freshFd?BoundNewFd:null)){
                 if(why.Length>0){detail=why;if(firstExactFailure.Length==0&&!why.StartsWith("未得到精确"))firstExactFailure=why;}
                 Restore(m,pre);return false;
             }

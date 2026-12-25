@@ -51,7 +51,7 @@ internal sealed partial class Stm32OfficialWindow : Window
     {
         database = db ?? throw new ArgumentNullException(nameof(db));
         engine = new Stm32NativeEngine(database);
-        Title = "SECubemx Native Preview — STM32 原生配置";
+        Title = "SECubemx — STM32 原生配置";
         Icon = Ui.AppIcon;
         Width = 1500; Height = 900; MinWidth = 1100; MinHeight = 700;
         Background = Ui.Page; Foreground = Ui.Ink;
@@ -361,7 +361,7 @@ internal sealed partial class Stm32OfficialWindow : Window
         }
         try
         {
-            if(previewOriginalFile is not null && string.Equals(Path.GetFullPath(path),Path.GetFullPath(previewOriginalFile),StringComparison.OrdinalIgnoreCase)){await MessageAsync("保护原工程","原生预览版不得覆盖打开的旧版工程。请选择不同文件名另存。");return false;}
+            if(previewOriginalFile is not null && string.Equals(Path.GetFullPath(path),Path.GetFullPath(previewOriginalFile),StringComparison.OrdinalIgnoreCase)){await MessageAsync("保护原工程","为避免原工程信息丢失，旧引擎工程和导入的 IOC 必须另存。请选择不同文件名。");return false;}
             if(File.Exists(path)&&InManagedGenerationDirectory(path)){await MessageAsync("保护生成快照","请选择生成目录之外或一个新的文件名。普通保存不能覆盖生成器管理的快照。");return false;}
             Stm32OfficialProjectStore.Save(project, path);
             projectFile = path; dirty = false;

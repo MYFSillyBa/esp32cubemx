@@ -7,10 +7,10 @@
     <AssemblyName>ESP32CubeMX</AssemblyName>
     <RootNamespace>ESP32CubeMX.Desktop</RootNamespace>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
-    <Version>1.4.7-preview.4</Version>
-    <Product>SECubemx Native Preview</Product>
-    <Title>SECubemx Native Preview</Title>
-    <AssemblyTitle>SECubemx Native Preview</AssemblyTitle>
+    <Version>1.4.7</Version>
+    <Product>SECubemx</Product>
+    <Title>SECubemx</Title>
+    <AssemblyTitle>SECubemx</AssemblyTitle>
     <Description>SECubemx - ESP32 and STM32 series visual configuration</Description>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>

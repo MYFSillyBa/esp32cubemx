@@ -11,8 +11,8 @@ namespace ESP32CubeMX.Desktop;
 [SupportedOSPlatform("windows")]
 internal static class WindowsShellBrand
 {
-    internal const string AppId = "MYFSillyBa.SECubemx.NativePreview";
-    private const string Name = "SECubemx Native Preview", Legacy = "SECubemx Native Preview Legacy";
+    internal const string AppId = "MYFSillyBa.SECubemx";
+    private const string Name = "SECubemx", Legacy = "ESP32CubeMX";
     private static readonly Guid AppModel = new("9f4c2855-9f79-4b39-a8d0-e1d42de1d5f3");
     private static readonly Guid ShellClass = new("00021401-0000-0000-c000-000000000046");
     private static readonly Guid StoreId = typeof(IStore).GUID;

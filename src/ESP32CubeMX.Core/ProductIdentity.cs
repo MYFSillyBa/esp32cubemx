@@ -1,11 +1,11 @@
 namespace ESP32CubeMX.Core;
 
-// This branch/package is deliberately isolated from the stable installation and its settings.
-// Change this only in a separately validated future stable release.
+// Preserve the installed stable product identity across all ordinary releases.
+// The engine implementation and the product/update identity are independent.
 public static class ProductIdentity
 {
-    public static bool IsNativePreview => true;
-    public const string DisplayName="SECubemx Native Preview";
-    public const string DataDirectoryName="SECubemxNativePreview";
+    public static bool IsNativePreview => false;
+    public const string DisplayName="SECubemx";
+    public const string DataDirectoryName="ESP32CubeMX";
     public static string DataHome=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),DataDirectoryName);
 }

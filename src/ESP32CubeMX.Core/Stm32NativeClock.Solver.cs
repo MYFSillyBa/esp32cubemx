@@ -44,14 +44,14 @@ public static partial class Stm32NativeClock
     }
     // Reject candidate output beyond its graph's actual RCC declaration. When an active voltage
     // range imposes a narrower value the conditional RefParameter takes precedence.
-    static string? Constraint(Model m,out Stm32OfficialClockNode? repair)
+    static string? Constraint(Model m,out Stm32OfficialClockNode? repair,bool explicitResolve=false)
     {
         repair=null;
         if(m.PhysicalFamilyName is {} actualFamily&&m.Value("FamilyName") is {} configuredFamily&&!CI.Equals(actualFamily,configuredFamily))
             return "保存的 RCC 产品等级与所选实际芯片不一致；不能使用错误频率上限。";
         if(CI.Equals(m.Value("PWREXT_OverDrive"),"PWREXT_OverDrive_ACTIVATED")&&Num(m.Value("VDD_VALUE")) is not (>=2.1m))
             return "当前配置需要 OverDrive，但供电电压未确认达到 2.1 V。";
-        if(m.Edits.Count>0&&m.Defs.TryGetValue("FLatency",out var flashRules)&&flashRules.Any(r=>r.Conditions.Count>0)
+        if((m.Edits.Count>0||explicitResolve)&&m.Defs.TryGetValue("FLatency",out var flashRules)&&flashRules.Any(r=>r.Conditions.Count>0)
             &&!m.SystemFields.ContainsKey("FLatency"))
             return "无法由当前电压、时钟和芯片条件确定 Flash 等待周期。";
         // The H72x/H73x database requires a physical CPU_FREQ_BOOST option byte above 520 MHz.
@@ -78,7 +78,7 @@ public static partial class Stm32NativeClock
         // Trace the actually selected path for the system/bus and explicitly active
         // consumers, not every idle readout in the drawing. Reject an imported graph
         // that selected an external source which is still disabled.
-        if(m.Edits.Count!=0){
+        if(m.Edits.Count!=0||explicitResolve){
             var checkedIds=new HashSet<string>(CI);
             string? VerifySource(Stm32OfficialClockNode n){
                 if(!checkedIds.Add(n.Id))return null;
@@ -352,7 +352,7 @@ public static partial class Stm32NativeClock
     {
         var m=new Model(db,d,ioc);Guard(m,ioc);
         if(Stm32ClockReadback.CheckActionLocks(m.Graph,a,m.Original,m.Parameters) is {} lockError)throw new InvalidDataException(lockError);
-        if(a.Kind==Stm32OfficialActionKind.ClockResolve){m.Recompute();if(Constraint(m,out _) is {} bad)throw new InvalidDataException(bad);return m.Write(ioc);}
+        if(a.Kind==Stm32OfficialActionKind.ClockResolve){m.Recompute();if(Constraint(m,out _,explicitResolve:true) is {} bad)throw new InvalidDataException(bad);return m.Write(ioc,requireCompleteHistoricalClock:true);}
         if(a.Kind is not (Stm32OfficialActionKind.Clock or Stm32OfficialActionKind.IpParameter)||a.Kind==Stm32OfficialActionKind.IpParameter&&!CI.Equals(a.Target,"RCC"))
             throw new InvalidDataException("这不是本地时钟参数操作。");
         string k=a.Name,raw=a.Kind==Stm32OfficialActionKind.Clock&&a.Extra.Length>0?a.Extra:a.Value;

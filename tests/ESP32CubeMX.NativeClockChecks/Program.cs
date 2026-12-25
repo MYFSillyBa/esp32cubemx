@@ -6,6 +6,8 @@ if(args.Length==2&&args[0]=="--coverage")return ClockCoverage.Run(db,args[1]);
 if(args.Length==3&&args[0]=="--witness")return WitnessCorpus.Run(db,args[1],args[2]);
 if(args.Length==2&&args[0]=="--catalog")return ClockCatalog.Run(db,args[1]);
 if(args.Length==2&&args[0]=="--targets")return TargetSweep.Run(db,args[1]);
+if(args.SequenceEqual(["--import-resolve"]))return ImportResolveChecks.Run(db);
+ImportResolveChecks.Run(db);
 int checks=0;void Check(bool ok,string label){if(!ok)throw new InvalidDataException(label);checks++;}
 static string? Raw(string i,string f)=>Stm32ClockReadback.Raw(Stm32ClockReadback.Fields(i),f);
 Stm32OfficialDevice Device(string r)=>db.LoadDevice(db.Entries.First(e=>e.ReferenceName==r));

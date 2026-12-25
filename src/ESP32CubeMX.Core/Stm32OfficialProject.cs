@@ -270,20 +270,38 @@ public static class Stm32IocDocument
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
         if (string.IsNullOrEmpty(text)) return result;
 
-        var lines = SplitLogicalLines(text);
-        foreach (var line in lines)
+        // Most native snapshots have no continuations. Work on their original text
+        // directly; do not allocate a temporary string and list entry per line.
+        ReadOnlySpan<char> tail = text.AsSpan();
+        StringBuilder? continued = null;
+        while (!tail.IsEmpty)
         {
-            var trimmed = line.TrimStart();
-            if (trimmed.Length == 0) continue;
-            if (trimmed[0] is '#' or '!') continue;
+            int end = tail.IndexOfAny('\r', '\n');
+            ReadOnlySpan<char> line = end < 0 ? tail : tail[..end];
+            if (end < 0) tail = default;
+            else
+            {
+                int skip = end + 1;
+                if (tail[end] == '\r' && skip < tail.Length && tail[skip] == '\n') skip++;
+                tail = tail[skip..];
+            }
 
-            var (key, value) = SplitKeyValue(trimmed);
-            if (key.Length == 0) continue;
-            result[Unescape(key)] = Unescape(value);
+            if (EndsWithOddBackslashes(line))
+            {
+                (continued ??= new StringBuilder()).Append(line[..^1]);
+                continue;
+            }
+            if (continued is null) ReadEntry(line, result);
+            else
+            {
+                continued.Append(line);
+                ReadEntry(continued.ToString().AsSpan(), result);
+                continued = null;
+            }
         }
+        if (continued is { Length: > 0 }) ReadEntry(continued.ToString().AsSpan(), result);
         return result;
     }
-
     public static IReadOnlyDictionary<string, string> ActivePins(string text)
     {
         var values = Parse(text);
@@ -339,64 +357,39 @@ public static class Stm32IocDocument
         return string.Equals(reference, referenceName.Trim(), StringComparison.OrdinalIgnoreCase);
     }
 
-    private static List<string> SplitLogicalLines(string text)
+    private static bool EndsWithOddBackslashes(ReadOnlySpan<char> segment)
     {
-        var lines = new List<string>();
-        var current = new StringBuilder();
-        var index = 0;
-        while (index < text.Length)
-        {
-            var start = index;
-            while (index < text.Length && text[index] is not ('\r' or '\n')) index++;
-            var segment = text[start..index];
-            if (index < text.Length && text[index] == '\r') index++;
-            if (index < text.Length && text[index] == '\n') index++;
-
-            var continuation = EndsWithOddBackslashes(segment);
-            if (continuation) segment = segment[..^1];
-            current.Append(segment);
-            if (!continuation)
-            {
-                lines.Add(current.ToString());
-                current.Clear();
-            }
-        }
-        if (current.Length > 0) lines.Add(current.ToString());
-        return lines;
+        if (segment.IsEmpty || segment[^1] != '\\') return false;
+        int i = segment.Length - 1;
+        while (i > 0 && segment[i - 1] == '\\') i--;
+        return ((segment.Length - i) & 1) != 0;
     }
 
-    private static bool EndsWithOddBackslashes(string segment)
+    private static void ReadEntry(ReadOnlySpan<char> physical, Dictionary<string,string> result)
     {
-        var count = 0;
-        for (var i = segment.Length - 1; i >= 0 && segment[i] == '\\'; i--) count++;
-        return count % 2 == 1;
-    }
-
-    private static (string Key, string Value) SplitKeyValue(string line)
-    {
-        var index = 0;
-        var escaped = false;
+        var line = physical.TrimStart();
+        if (line.IsEmpty || line[0] is '#' or '!') return;
+        int index = 0;
+        bool escaped = false;
         while (index < line.Length)
         {
-            var ch = line[index];
+            char ch = line[index];
             if (escaped) { escaped = false; index++; continue; }
             if (ch == '\\') { escaped = true; index++; continue; }
-            if (ch is '=' or ':') break;
-            if (char.IsWhiteSpace(ch)) break;
+            if (ch is '=' or ':' || char.IsWhiteSpace(ch)) break;
             index++;
         }
-
-        var key = line[..index];
-        var position = index;
+        if (index == 0) return;
+        string key = Unescape(line[..index].ToString());
+        int position = index;
         while (position < line.Length && char.IsWhiteSpace(line[position])) position++;
         if (position < line.Length && line[position] is '=' or ':')
         {
             position++;
             while (position < line.Length && char.IsWhiteSpace(line[position])) position++;
         }
-        return (key, position >= line.Length ? "" : line[position..]);
+        result[key] = Unescape(line[position..].ToString());
     }
-
     private static string Unescape(string value)
     {
         if (value.IndexOf('\\') < 0) return value;

@@ -3,7 +3,10 @@ $ErrorActionPreference='Stop'
 $root=(Resolve-Path '.').Path
 $publish=(Resolve-Path -LiteralPath $Publish).Path
 $id=[Guid]::NewGuid().ToString('N')
-$base=Join-Path $root "dist\v1.4.7-preview.3\qa-isolated-$id"
+$version=([xml](Get-Content -LiteralPath "$root\src\ESP32CubeMX.Desktop\ESP32CubeMX.Desktop.csproj" -Raw)).Project.PropertyGroup.Version
+if($version -notmatch '^(\d+\.\d+\.\d+)-preview\.\d+$'){throw "Refusing non-preview version: $version"}
+$fileVersion=$Matches[1]+'.0'
+$base=Join-Path $root "dist\v$version\qa-isolated-$id"
 $null=New-Item -ItemType Directory -Path $base
 $stable=Join-Path $base 'stable-existing';$preview=Join-Path $base 'preview-only';$desk=Join-Path $base 'Desktop';$programs=Join-Path $base 'Programs'
 $null=New-Item -ItemType Directory -Path $stable,$desk,$programs
@@ -24,7 +27,7 @@ try{
     if($source.Contains('$DESKTOP') -or $source.Contains('$SMPROGRAMS') -or $source.Contains('HKCU "Software\ESP32CubeMX"') -or $source.Contains('HKCU "Software\SECubemxNativePreview"') -or $source.Contains('CurrentVersion\Uninstall\SECubemxNativePreview')){throw 'QA contains live destinations'}
     [IO.File]::WriteAllText("$base\isolated.nsi",$source,[Text.UTF8Encoding]::new($false))
     $qaInstaller="$base\QA-only.exe"
-    & $Makensis /INPUTCHARSET UTF8 "/DPUBLISH=$publish" "/DOUTPUT=$qaInstaller" /DPRODUCT_VERSION=1.4.7-preview.3 /DPRODUCT_VERSION_FULL=1.4.7.0 "/DAPP_ICON=$root\src\ESP32CubeMX.Desktop\Assets\app.ico" "$base\isolated.nsi" > "$base\nsis-build.log"
+    & $Makensis /INPUTCHARSET UTF8 "/DPUBLISH=$publish" "/DOUTPUT=$qaInstaller" "/DPRODUCT_VERSION=$version" "/DPRODUCT_VERSION_FULL=$fileVersion" "/DAPP_ICON=$root\src\ESP32CubeMX.Desktop\Assets\app.ico" "$base\isolated.nsi" > "$base\nsis-build.log"
     if($LASTEXITCODE){Get-Content "$base\nsis-build.log" -Tail 10;throw 'Isolated installer build failed'}
     $script:count=0
     function Check($ok,$label){if(!$ok){throw "FAIL: $label"};$script:count++;Write-Output "PASS $label"}

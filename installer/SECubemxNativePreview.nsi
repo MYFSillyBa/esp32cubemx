@@ -21,7 +21,7 @@ Var UpdatePid
 Var CreateDesktopLink
 Var DesktopLinkCheckbox
 !ifndef PRODUCT_VERSION
-!define PRODUCT_VERSION "1.4.7-preview.3"
+!define PRODUCT_VERSION "1.4.7-preview.4"
 !endif
 !ifndef PRODUCT_VERSION_FULL
 !define PRODUCT_VERSION_FULL "1.4.7.0"

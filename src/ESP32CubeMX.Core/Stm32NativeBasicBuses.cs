@@ -19,8 +19,8 @@ public static partial class Stm32NativeProjectGenerator
             string inst=group.Key;bool spi=inst.StartsWith("SPI",StringComparison.Ordinal);
             var ip=device.Peripherals.FirstOrDefault(i=>Eq.Equals(i.Instance,inst));
             if(ip is null||!Eq.Equals(ip.Name,spi?"SPI":"I2C"))throw Bad($"Unknown serial bus instance {inst}.");
-            // The renderer below is established for the original F1/F4/H7 HAL structures.
-            if(spec.Family is not ("F1" or "F4" or "H7"))throw Bad($"{spec.Family} serial-bus HAL profile is not implemented.");
+            // On the modern profiles only SPI1 has an end-to-end isolated source and clock profile.
+            if(spec.Family is not ("F1" or "F4" or "H7") && !(IsModern(spec)&&inst=="SPI1"))throw Bad($"{spec.Family} serial-bus HAL profile is not implemented.");
             var actualSignals=group.Select(p=>p.Signal).ToHashSet(Eq);
             string[] required=spi?[$"{inst}_SCK",$"{inst}_MISO",$"{inst}_MOSI"]:[$"{inst}_SCL",$"{inst}_SDA"];
             if(!actualSignals.SetEquals(required))throw Bad($"{inst} needs the complete {string.Join(", ",required)} signal set.");
@@ -83,7 +83,8 @@ public static partial class Stm32NativeProjectGenerator
         Pick(get("NSS"),"SPI_NSS_SOFT","SPI_NSS_SOFT");
         Pick(get("TIMode"),"SPI_TIMODE_DISABLE","SPI_TIMODE_DISABLE");
         Pick(get("CRCCalculation"),"SPI_CRCCALCULATION_DISABLE","SPI_CRCCALCULATION_DISABLE");
-        int[] widths=h7?Enumerable.Range(4,13).ToArray():[8,16];
+        bool modern=IsModern(spec);
+        int[] widths=h7||modern?Enumerable.Range(4,13).ToArray():[8,16];
         int bits=MacroSuffix(get("DataSize")?.Replace("BIT","",StringComparison.Ordinal),"SPI_DATASIZE_",8,widths);
         int prescaler=MacroSuffix(get("BaudRatePrescaler"),"SPI_BAUDRATEPRESCALER_",2,2,4,8,16,32,64,128,256);
         string polarity=Pick(get("CLKPolarity"),"SPI_POLARITY_LOW","SPI_POLARITY_LOW","SPI_POLARITY_HIGH");
@@ -110,7 +111,14 @@ public static partial class Stm32NativeProjectGenerator
         }
         else
         {
-            kernel=inst=="SPI1"?c.Apb2:c.Apb1;
+            // G071 has a single APB domain; G474/L476 SPI1 is attached to APB2.
+            kernel=inst=="SPI1"&&spec.Family!="G0"?c.Apb2:c.Apb1;
+            if(modern)
+            {
+                if(Read(v,"RCC.SPI1ClockSelection","RCC.SPI1CLockSelection") is not null)
+                    throw Bad("No selectable kernel clock in this SPI1 profile.");
+                kernelReadback=Read(v,"RCC.SPI1Freq_Value");
+            }
             if(inst is not ("SPI1" or "SPI2" or "SPI3"))throw Bad($"{inst} bus clock path is not implemented.");
         }
         if(kernel<=0)throw Bad($"{inst} kernel clock is disabled.");
@@ -153,12 +161,27 @@ public static partial class Stm32NativeProjectGenerator
             }
             advanced=adv.ToString();
         }
+        if(modern)
+        {
+            // The three official HAL variants expose exactly these two extra Init fields.
+            if(get("Instance") is string explicitInstance && explicitInstance!=inst)
+                throw Bad($"SPI instance {explicitInstance} disagrees with {inst}.");
+            string length=Pick(get("CRCLength"),"SPI_CRC_LENGTH_DATASIZE","SPI_CRC_LENGTH_DATASIZE");
+            string pulse=Pick(get("NSSPMode"),"SPI_NSS_PULSE_DISABLE","SPI_NSS_PULSE_ENABLE","SPI_NSS_PULSE_DISABLE");
+            commonParams.AddRange(["CRCLength","NSSPMode"]);
+            var unknown=v.Keys.Where(k=>k.StartsWith(inst+".",StringComparison.OrdinalIgnoreCase))
+                .Select(k=>k[(inst.Length+1)..]).FirstOrDefault(k=>k!="IPParameters"&&!commonParams.Contains(k,Eq));
+            if(unknown is not null)throw Bad($"{inst} has unsupported parameter '{unknown}'.");
+            string handle="h"+inst.ToLowerInvariant();
+            advanced=$"  {handle}.Init.CRCLength = {length};\n  {handle}.Init.NSSPMode = {pulse};\n";
+        }
         CheckExplicitBusParameters(inst,v,commonParams.ToArray());
+        int crcPolynomial=modern?ReadInt(v,1,65535,7,inst+".CRCPolynomial"):7;
         string h="h"+inst.ToLowerInvariant();
         var body=new StringBuilder($"SPI_HandleTypeDef {h};\nvoid MX_{inst}_Init(void)\n{{\n");
         body.Append(kernelCode);
         body.AppendLine($"  /* Confirmed SPI kernel {kernel:0.###} Hz; SCK {scl:0.###} Hz */\n  __HAL_RCC_{inst}_CLK_ENABLE();");
-        body.AppendLine($"  {h}.Instance = {inst};\n  {h}.Init.Mode = SPI_MODE_MASTER;\n  {h}.Init.Direction = SPI_DIRECTION_2LINES;\n  {h}.Init.DataSize = SPI_DATASIZE_{bits}BIT;\n  {h}.Init.CLKPolarity = {polarity};\n  {h}.Init.CLKPhase = {phase};\n  {h}.Init.NSS = SPI_NSS_SOFT;\n  {h}.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_{prescaler};\n  {h}.Init.FirstBit = {firstBit};\n  {h}.Init.TIMode = SPI_TIMODE_DISABLE;\n  {h}.Init.CRCCalculation = SPI_CRCCALCULATION_DISABLE;\n  {h}.Init.CRCPolynomial = 7;");
+        body.AppendLine($"  {h}.Instance = {inst};\n  {h}.Init.Mode = SPI_MODE_MASTER;\n  {h}.Init.Direction = SPI_DIRECTION_2LINES;\n  {h}.Init.DataSize = SPI_DATASIZE_{bits}BIT;\n  {h}.Init.CLKPolarity = {polarity};\n  {h}.Init.CLKPhase = {phase};\n  {h}.Init.NSS = SPI_NSS_SOFT;\n  {h}.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_{prescaler};\n  {h}.Init.FirstBit = {firstBit};\n  {h}.Init.TIMode = SPI_TIMODE_DISABLE;\n  {h}.Init.CRCCalculation = SPI_CRCCALCULATION_DISABLE;\n  {h}.Init.CRCPolynomial = {crcPolynomial};");
         body.Append(advanced);
         body.AppendLine($"  if (HAL_SPI_Init(&{h}) != HAL_OK) Error_Handler();\n  /* USER CODE BEGIN {inst}_Init */\n  /* USER CODE END {inst}_Init */\n}}");
         return new(inst,"SPI",h,body.ToString());

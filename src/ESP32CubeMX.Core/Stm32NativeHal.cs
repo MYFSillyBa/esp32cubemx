@@ -78,7 +78,14 @@ public static partial class Stm32NativeProjectGenerator
             }
             var pinCandidates=device.Pins.Where(p=>Eq.Equals(p.Name,pad)).ToArray();
             if(pinCandidates.Length!=1 || !pinCandidates[0].IsIo)throw Bad($"Pin '{pad}' is not an unambiguous physical GPIO of {spec.Reference}.");
-            var pin=pinCandidates[0];var m=Regex.Match(pin.Name,@"^P([A-K])(1[0-5]|[0-9])(?=$|[-_(/.])",RegexOptions.CultureInvariant);
+            var pin=pinCandidates[0];
+            // For the G071 LQFP64 two reset-map XML pad labels name the alternative
+            // function of the physical pad in brackets. Never treat the reversed
+            // PINREMAP variants as equivalent: they require SYSCFG remapping.
+            var padName=pin.Name;
+            if(spec.Reference=="STM32G071RBTx" && string.IsNullOrEmpty(pin.Variant))
+                padName=padName switch {"PA11 [PA9]"=>"PA11","PA12 [PA10]"=>"PA12",_=>padName};
+            var m=Regex.Match(padName,@"^P([A-K])(1[0-5]|[0-9])(?=$|[-_(/.])",RegexOptions.CultureInvariant);
             if(!m.Success)throw Bad($"Unsupported pad '{pad}'.");
             string port=m.Groups[1].Value;int bit=int.Parse(m.Groups[2].Value,CultureInfo.InvariantCulture);
             if(pins.Any(p=>p.Port==port&&p.Bit==bit))throw Bad($"GPIO port/bit alias is ambiguous for '{pad}'.");

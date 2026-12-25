@@ -45,9 +45,26 @@ public static class Stm32PeripheralParameters
         var index=Regex.Match(profile.Ip.Instance,@"\d+$").Value;
         string? Value(string key)=>key=="$Index" ? index.Length==0?null:index :
             recorded.GetValueOrDefault(key)??defaultValues.GetValueOrDefault(key)??device.Properties.GetValueOrDefault(key);
+        // Confirm the single selected SPI mode contributes the master semaphore in every
+        // corresponding XML leaf. Missing/mixed evidence does not prove a role false.
+        bool? provedSpiMaster=null;
+        bool IsSpiMaster()
+        {
+            if(provedSpiMaster.HasValue)return provedSpiMaster.Value;
+            if(profile.Ip.Name!="SPI" || profile.Ip.Instance!="SPI1" || modes.Count!=1 || modes[0]!="Full_Duplex_Master" ||
+                device.Entry.ReferenceName is not ("STM32G474RETx" or "STM32G071RBTx" or "STM32L476RGTx") ||
+                recorded.GetValueOrDefault("Mode") is not (null or "SPI_MODE_MASTER") ||
+                recorded.GetValueOrDefault("Direction") is not (null or "SPI_DIRECTION_2LINES"))
+                return (provedSpiMaster=false).Value;
+            var leaves=Stm32NativeAuxiliary.Schema(profile).Descendants()
+                .Where(e=>e.Name.LocalName=="Mode"&&(string?)e.Attribute("Name")==modes[0]&&!e.Descendants().Any(c=>c.Name.LocalName=="Mode")).ToArray();
+            return (provedSpiMaster=leaves.Length!=0&&leaves.All(e=>e.Elements().Any(c=>c.Name.LocalName=="Semaphore"&&
+                !c.HasAttributes&&!c.HasElements&&c.Value.Trim()=="$IpInstance_Master"))).Value;
+        }
         bool? Atom(string key)
         {
             if(CI.Equals(key,"true"))return true;if(CI.Equals(key,"false"))return false;
+            if(key=="$IpInstance_Master"&&IsSpiMaster())return true;
             if(Value(key) is string s) { if(bool.TryParse(s,out var b))return b;if(s=="1")return true;if(s=="0")return false; }
             if(Regex.IsMatch(key,@"^STM32[A-Z][0-9]$",RegexOptions.IgnoreCase))
                 return CI.Equals(device.Entry.Family,key);

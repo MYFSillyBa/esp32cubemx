@@ -48,7 +48,9 @@
 
 具体型号、CMSIS 编译宏、CPU/FPU 及 Flash/SRAM 取自现有 Keil STM32G4xx/G0xx/L4xx DFP PDSC 中对应器件的 compile、processor 和 memory 节点及 ST 官方数据手册：[G474RE](https://www.st.com/resource/en/datasheet/stm32g474re.pdf)、[G071RB](https://www.st.com/resource/en/datasheet/stm32g071rb.pdf)、[L476RG](https://www.st.com/resource/en/datasheet/stm32l476rg.pdf)。本阶段不以家族名猜测其他封装/密度；需后续逐个建立可审计的器件和 HAL 配置。
 
-使用 ST 官方 CubeG4 v1.6.2、CubeG0 v1.6.2、CubeL4 v1.18.2 本地 SDK 真正冷建、GPIO PB0、USART1 异步、原生生成、CMake/Ninja/GCC 链接，45 项断言。G4 生成官方默认 UCPD dead-battery 禁用动作；G0 Cortex-M0+ 使用 2 位 NVIC 优先级及独立 HSI 分频、单 APB；L476 使用 MSI 4 MHz、实际该器件的 UART 布局。只接受经实际 readback 核实的内部默认 HSI/MSI 时钟及总线分频，电压 Scale1、Flash 延迟0，UART 默认 kernel clock。尚未实现/验收现代三系列 PLL、外部时钟、SPI/I2C、ADC、DMA 等额外组合；不允许把旧系列的 HAL 参数猜填到这些器件。现代三款暂仅允许 GCC/CMake，Keil 要待专项实际编译验收后才开放。
+使用 ST 官方 CubeG4 v1.6.2、CubeG0 v1.6.2、CubeL4 v1.18.2 本地 SDK 真正冷建、GPIO PB0、USART1 异步、原生生成、CMake/Ninja/GCC 链接，45 项断言。G4 生成官方默认 UCPD dead-battery 禁用动作；G0 Cortex-M0+ 使用 2 位 NVIC 优先级及独立 HSI 分频、单 APB；L476 使用 MSI 4 MHz、实际该器件的 UART 布局。只接受经实际 readback 核实的内部默认 HSI/MSI 时钟及总线分频，电压 Scale1、Flash 延迟0，UART 默认 kernel clock。尚未实现/验收现代三系列 PLL、外部时钟、I2C、ADC、DMA 等额外组合；不允许把旧系列的 HAL 参数猜填到这些器件。现代三款暂仅允许 GCC/CMake，Keil 要待专项实际编译验收后才开放。
+
+这三个型号可在 CMake/GCC 工程中同时启用 GPIO、USART1 异步与 SPI1 全双工主机（软件 NSS，不生成片选控制）。选择 `SPI1 → Full_Duplex_Master`，在参数页选择 `BaudRatePrescaler` 和 `CLKPhase`，生成代码会使用对应值。G474、L476 的 SPI1 挂 APB2，G071 挂单 APB；默认源分别为 HSI 16 MHz、MSI 4 MHz、HSI 16 MHz。三种实际生成工程均由 ARM GNU 14.3.1 编译链接，本轮核对 77 项。G071 默认 PA11/PA12 即使焊盘标签包含方括号别名也可使用，启用 SYSCFG 引脚重映射仍会明确拒绝。未验证硬件通信；SPI 从机、硬件 NSS、现代系列 I2C、DMA/IRQ、PLL 工程生成和 Keil 不在本轮范围内。
 
 独立现代系列验证（需用户安装官方 SDK；不会联网下载 SDK）：
 ~~~powershell

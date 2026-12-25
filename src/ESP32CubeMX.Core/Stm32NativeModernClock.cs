@@ -22,11 +22,13 @@ public static partial class Stm32NativeProjectGenerator
             or Stm32OfficialActionKind.NvicSubpriority or Stm32OfficialActionKind.NvicHandler
             or Stm32OfficialActionKind.NvicFreeRtos))
             throw Bad($"Modern {spec.Family} native generation cannot emit customized DMA or NVIC actions.");
-        var permitted=new HashSet<string>(["RCC","PWR","SYS","DEBUG","GPIO","NVIC","USART1"],Eq);
+        var permitted=new HashSet<string>(["RCC","PWR","SYS","DEBUG","GPIO","NVIC","USART1","SPI1"],Eq);
+        bool hasSpiPins=ioc.Any(k=>k.Key.EndsWith(".Signal",StringComparison.Ordinal)&&k.Value.StartsWith("SPI1_",StringComparison.Ordinal));
         foreach(var mode in project.ConfirmedPeripheralModes??new(Eq))
             if((mode.Value?.Length??0)>0&&(!permitted.Contains(mode.Key)||
-                mode.Key=="USART1"&&mode.Value!.Any(x=>x!="Asynchronous")))
-                throw Bad($"Modern {spec.Family} native generation has not implemented {mode.Key}: only basic GPIO and USART1 are supported.");
+                mode.Key=="USART1"&&mode.Value!.Any(x=>x!="Asynchronous") ||
+                mode.Key=="SPI1"&&mode.Value!.Any(x=>x!="Full_Duplex_Master")))
+                throw Bad($"Modern {spec.Family} native generation has not implemented {mode.Key}: only basic GPIO, asynchronous USART1 and full-duplex SPI1 master are supported.");
         foreach(var (key,value) in ioc)
         {
             if(Regex.IsMatch(key,@"^Mcu\.IP[0-9]+$",RegexOptions.CultureInvariant)&&!permitted.Contains(value))
@@ -47,6 +49,10 @@ public static partial class Stm32NativeProjectGenerator
                 if(parts.Length<3||!parts[0].Equals("true",StringComparison.OrdinalIgnoreCase)||parts[1]!="0"||parts[2]!="0")
                     throw Bad($"Modern {spec.Family} native generation cannot emit custom core IRQ {irq}.");
             }
+            if(spec.Family=="G0" && (key is "SYS.Pin_Remapping_9_11" or "SYS.Pin_Remapping_10_12") &&
+                value is not ("" or "__NULL"))
+                throw Bad($"G071 reset-map pin profile cannot emit {key}={value}.");
+            if(key.StartsWith("SPI1.",StringComparison.Ordinal)&&hasSpiPins)continue; // field/mode checks in ReadSpi
             if(Regex.IsMatch(key,@"^(ADC[0-9]*|SPI[0-9]+|I2C[0-9]+|TIM[0-9]+|FDCAN[0-9]+)\.",RegexOptions.CultureInvariant)&&!string.IsNullOrWhiteSpace(value))
                 throw Bad($"Modern {spec.Family} native generation cannot emit '{key}'.");
         }

@@ -1,5 +1,4 @@
 using System.Globalization;
-using Path = System.IO.Path;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -21,6 +20,8 @@ internal sealed class Stm32OfficialClockView : UserControl
     // CubeMX ZoomPanel uses artwork zoom 0.75 at its native XML control layout; base and overlays use the same transform.
     private const double BaseArtScale = 0.75;
     private static readonly IBrush SourceFill = Brush.Parse("#39A9DC"), Ink = Brush.Parse("#233749"), Edge = Brush.Parse("#6C7780");
+    private static readonly Geometry ClockPinInput=StreamGeometry.Parse("M1,1 H7 V7 H1 Z M7,4 H32 M19,1 L23,4 L19,7");
+    private static readonly Geometry ClockPinOutput=StreamGeometry.Parse("M1,1 H7 V7 H1 Z M7,4 H32 M23,1 L19,4 L23,7");
     private readonly Stm32OfficialClockGraph graph;
     private readonly Dictionary<string, Stm32OfficialParameter> parameters;
     private readonly IReadOnlyList<Stm32OfficialParameter> parameterDefinitions;
@@ -146,22 +147,17 @@ internal sealed class Stm32OfficialClockView : UserControl
             }
             else Place(new Border{Child=Line(value),IsHitTestVisible=false},x,y,w,h);
         }
-        void Icon(string entry,double x,double y)
+        // Draw the small physical clock-pin marker at the artwork's 33 x 9 logical size.
+        // The chevron points towards the oscillator for an input and away for an output.
+        void PinMarker(bool input,string id,double x,double y)
         {
-            try
+            var pin=new Avalonia.Controls.Shapes.Path
             {
-                if(!bitmaps.TryGetValue(entry,out var bm))
-                {
-                    var install=new DirectoryInfo(Path.GetDirectoryName(graph.SourceFile)!).Parent?.Parent?.Parent?.FullName;
-                    if(install is null)return;
-                    var path=Path.Combine(install,"plugins","clock.jar");if(!File.Exists(path))return;
-                    using var zip=System.IO.Compression.ZipFile.OpenRead(path);var image=zip.GetEntry("com/st/microxplorer/plugins/clock/gui/"+entry);
-                    if(image is null)return;
-                    using var bytes=new MemoryStream();using(var stream=image.Open())stream.CopyTo(bytes);bytes.Position=0;
-                    bm=new Bitmap(bytes);bitmaps[entry]=bm;
-                }
-                Place(new Image{Source=bm,Stretch=Stretch.Fill,IsHitTestVisible=false},x,y,bm.PixelSize.Width,bm.PixelSize.Height);
-            }catch(Exception ex)when(ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or NotSupportedException){}
+                Data=input?ClockPinInput:ClockPinOutput,Stroke=Edge,StrokeThickness=1,
+                Fill=null,Stretch=Stretch.None,IsHitTestVisible=false
+            };
+            AutomationProperties.SetAutomationId(pin,id);
+            Place(pin,x,y,33,9);
         }
         foreach(var node in graph.Nodes)
         {
@@ -190,8 +186,8 @@ internal sealed class Stm32OfficialClockView : UserControl
                     Place(stateBox,rect.X+95,rect.Y,50,25);
                     if(state.EndsWith("_ON",StringComparison.OrdinalIgnoreCase)||state.Contains("BYPASS",StringComparison.OrdinalIgnoreCase))
                     {
-                        Icon("inputPin.png",rect.X+55,rect.Y+1);
-                        if(state.EndsWith("_ON",StringComparison.OrdinalIgnoreCase)) Icon("outputPin.png",rect.X+55,rect.Y+15);
+                        PinMarker(true,Id(node)+"-xtal-input-pin",rect.X+55,rect.Y+1);
+                        if(state.EndsWith("_ON",StringComparison.OrdinalIgnoreCase)) PinMarker(false,Id(node)+"-xtal-output-pin",rect.X+55,rect.Y+15);
                     }
                 }
             }

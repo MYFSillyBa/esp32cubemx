@@ -14,9 +14,9 @@ public static class Stm32NativeModeRules
     private static IEnumerable<XElement> LeafModes(XContainer x,string mode)=>x.Descendants()
         .Where(e=>K(e,"Mode")&&Eq.Equals(A(e,"Name"),mode)&&!e.Descendants().Any(d=>K(d,"Mode")));
     private static readonly HashSet<string> SpiProfiles=new(StringComparer.Ordinal)
-        {"spi2_v1_4_Cube","spi2s1_v2_2_Cube","spi2s2_v1_1_Cube","spi2s1_v3_5_Cube"};
+        {"spi2_v1_4_Cube","spi2s1_v2_2_Cube","spi2s2_v1_1_Cube","spi2s1_v3_5_Cube","spi2s1_v3_1_Cube","spi2s1_v3_3_Cube"};
     private static readonly HashSet<string> UsartProfiles=new(StringComparer.Ordinal)
-        {"sci2_v1_1_Cube","sci2_v1_2_Cube","sci3_v2_0_Cube","sci3_v2_1_Cube"};
+        {"sci2_v1_1_Cube","sci2_v1_2_Cube","sci3_v2_0_Cube","sci3_v2_1_Cube","sci3_v1_1_Cube"};
     private static readonly string[] SpiModes=["Full_Duplex_Master","Full_Duplex_Slave",
         "Simplex_Bidirectional_Master","Simplex_Bidirectional_Slave","RX_Only_Simplex_Unidirect_Master",
         "RX_Only_Simplex_Unidirect_Slave","TX_Only_Simplex_Unidirect_Master","TX_Only_Simplex_Unidirect_Slave"];

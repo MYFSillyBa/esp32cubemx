@@ -24,7 +24,7 @@ internal static class Stm32NativeModeRuleChecks
             ["Simplex_Bidirectional_Master"]=["MOSI","SCK"],["Simplex_Bidirectional_Slave"]=["MISO","SCK"],
             ["RX_Only_Simplex_Unidirect_Master"]=["MISO","SCK"],["RX_Only_Simplex_Unidirect_Slave"]=["MOSI","SCK"],
             ["TX_Only_Simplex_Unidirect_Master"]=["MOSI","SCK"],["TX_Only_Simplex_Unidirect_Slave"]=["MISO","SCK"]};
-        foreach(string reference in new[]{"STM32F103C8Tx","STM32F407VGTx","STM32H723VGTx","STM32G474RETx"})
+        foreach(string reference in new[]{"STM32F103C8Tx","STM32F407VGTx","STM32H723VGTx","STM32G474RETx","STM32G071RBTx","STM32L476RGTx"})
         {
             var p=New(reference);var d=db.LoadDevice(p.DeviceId);var ip=d.Peripherals.Single(i=>i.Instance=="SPI1");var profile=db.LoadProfile(ip);
             foreach(var (mode,required) in shapes)
@@ -57,6 +57,15 @@ internal static class Stm32NativeModeRuleChecks
             p=await Mode(p,"SPI1",null);Shape(p,"SPI1");
             C(!Stm32IocDocument.Parse(p.VerifiedIoc).ContainsKey("SPI1.Mode"),reference+" removing mode removes derived fixed field only");
         }
+        var l4=New("STM32L476RGTx");
+        foreach(var (mode,signals,vm) in new (string,string[],string)[]{
+            ("Asynchronous",["TX","RX"],"VM_ASYNC"),("Synchronous",["TX","RX","CK"],"VM_SYNC"),
+            ("Half_duplex(single_wire_mode)",["TX"],"VM_ASYNC")})
+        {
+            l4=await Mode(l4,"USART1",mode);Shape(l4,"USART1",signals);
+            C(Stm32IocDocument.Parse(l4.VerifiedIoc).GetValueOrDefault("USART1.VirtualMode")==vm,"L476 serial mode round-trip "+mode);
+        }
+        l4=await Mode(l4,"USART1",null);Shape(l4,"USART1");
         var carry=New("STM32F407VGTx");carry=await Mode(carry,"SPI1","Full_Duplex_Master");
         var edited=engine.Confirm(carry,[new(Stm32OfficialActionKind.IpParameter,"SPI1","DataSize","SPI_DATASIZE_16BIT")]);
         C(edited.Succeeded,"verified SPI DataSize explicitly configured");carry=edited.Project!;

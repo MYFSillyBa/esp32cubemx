@@ -21,6 +21,7 @@
     <PackageReference Include="Avalonia" Version="11.3.24" />
     <PackageReference Include="Avalonia.Desktop" Version="11.3.24" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.24" />
+    <Content Include="..\..\data\stm32-hal2\**\*" Link="data\stm32-hal2\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <ProjectReference Include="..\ESP32CubeMX.Core\ESP32CubeMX.Core.csproj" />
     <ProjectReference Include="..\ESP32CubeMX.Updater\ESP32CubeMX.Updater.csproj" />
   </ItemGroup>

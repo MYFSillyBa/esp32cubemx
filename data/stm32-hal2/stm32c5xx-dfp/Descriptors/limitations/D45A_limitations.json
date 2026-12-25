@@ -1,0 +1,1775 @@
+{
+  "copyright": "Copyright (c) 2026 STMicroelectronics",
+  "limitations": {
+    "STM32C591CET3": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES",
+        "TRACE",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591CET3TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES",
+        "TRACE",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591CET6": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES",
+        "TRACE",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591CET6TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES",
+        "TRACE",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591CEU3": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES",
+        "TRACE",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591CEU3TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES",
+        "TRACE",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591CEU6": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES",
+        "TRACE",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591CEU6TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES",
+        "TRACE",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591CGT3": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES",
+        "TRACE",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591CGT3TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES",
+        "TRACE",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591CGT6": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES",
+        "TRACE",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591CGT6TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES",
+        "TRACE",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591CGU3": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES",
+        "TRACE",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591CGU3TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES",
+        "TRACE",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591CGU6": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES",
+        "TRACE",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591CGU6TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES",
+        "TRACE",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591KET3": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES",
+        "TRACE",
+        "UART7",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591KET3TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES",
+        "TRACE",
+        "UART7",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591KET6": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES",
+        "TRACE",
+        "UART7",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591KET6TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES",
+        "TRACE",
+        "UART7",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591KEU3": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES",
+        "TRACE",
+        "UART7",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591KEU3TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES",
+        "TRACE",
+        "UART7",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591KEU6": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES",
+        "TRACE",
+        "UART7",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591KEU6TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES",
+        "TRACE",
+        "UART7",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591KGT3": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES",
+        "TRACE",
+        "UART7",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591KGT3TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES",
+        "TRACE",
+        "UART7",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591KGT6": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES",
+        "TRACE",
+        "UART7",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591KGT6TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES",
+        "TRACE",
+        "UART7",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591KGU3": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES",
+        "TRACE",
+        "UART7",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591KGU3TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES",
+        "TRACE",
+        "UART7",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591KGU6": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES",
+        "TRACE",
+        "UART7",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591KGU6TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES",
+        "TRACE",
+        "UART7",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591MET3": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591MET3TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591MET6": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591MET6TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591MGT3": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591MGT3TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591MGT6": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591MGT6TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591RET3": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591RET3TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591RET6": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591RET6TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591RGT3": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591RGT3TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591RGT6": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591RGT6TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591VET3": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591VET3TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591VET6": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591VET6TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591VGT3": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591VGT3TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591VGT6": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591VGT6TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591ZET3": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591ZET3TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591ZET6": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591ZET6TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591ZGT3": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591ZGT3TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591ZGT6": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C591ZGT6TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "FDCAN1",
+        "FDCAN2",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593CET3": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "SAES",
+        "TRACE",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593CET3TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "SAES",
+        "TRACE",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593CET6": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "SAES",
+        "TRACE",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593CET6TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "SAES",
+        "TRACE",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593CEU3": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "SAES",
+        "TRACE",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593CEU3TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "SAES",
+        "TRACE",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593CEU6": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "SAES",
+        "TRACE",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593CEU6TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "SAES",
+        "TRACE",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593CGT3": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "SAES",
+        "TRACE",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593CGT3TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "SAES",
+        "TRACE",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593CGT6": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "SAES",
+        "TRACE",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593CGT6TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "SAES",
+        "TRACE",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593CGU3": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "SAES",
+        "TRACE",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593CGU3TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "SAES",
+        "TRACE",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593CGU6": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "SAES",
+        "TRACE",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593CGU6TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "SAES",
+        "TRACE",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593KET3": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "SAES",
+        "TRACE",
+        "UART7",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593KET3TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "SAES",
+        "TRACE",
+        "UART7",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593KET6": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "SAES",
+        "TRACE",
+        "UART7",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593KET6TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "SAES",
+        "TRACE",
+        "UART7",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593KEU3": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "SAES",
+        "TRACE",
+        "UART7",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593KEU3TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "SAES",
+        "TRACE",
+        "UART7",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593KEU6": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "SAES",
+        "TRACE",
+        "UART7",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593KEU6TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "SAES",
+        "TRACE",
+        "UART7",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593KGT3": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "SAES",
+        "TRACE",
+        "UART7",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593KGT3TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "SAES",
+        "TRACE",
+        "UART7",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593KGT6": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "SAES",
+        "TRACE",
+        "UART7",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593KGT6TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "SAES",
+        "TRACE",
+        "UART7",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593KGU3": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "SAES",
+        "TRACE",
+        "UART7",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593KGU3TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "SAES",
+        "TRACE",
+        "UART7",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593KGU6": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "SAES",
+        "TRACE",
+        "UART7",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593KGU6TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "ETH1",
+        "SAES",
+        "TRACE",
+        "UART7",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593MET3": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593MET3TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593MET6": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593MET6TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593MGT3": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593MGT3TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593MGT6": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593MGT6TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593RET3": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593RET3TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593RET6": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593RET6TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593RGT3": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593RGT3TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593RGT6": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593RGT6TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593VET3": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593VET3TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593VET6": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593VET6TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593VGT3": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593VGT3TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593VGT6": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593VGT6TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593ZET3": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593ZET3TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593ZET6": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593ZET6TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593ZGT3": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593ZGT3TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593ZGT6": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C593ZGT6TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "AES",
+        "CCB",
+        "SAES"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C5A3CGT3": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "ETH1",
+        "TRACE",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C5A3CGT3TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "ETH1",
+        "TRACE",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C5A3CGT6": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "ETH1",
+        "TRACE",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C5A3CGT6TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "ETH1",
+        "TRACE",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C5A3CGU3": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "ETH1",
+        "TRACE",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C5A3CGU3TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "ETH1",
+        "TRACE",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C5A3CGU6": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "ETH1",
+        "TRACE",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C5A3CGU6TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "ETH1",
+        "TRACE",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C5A3KGT3": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "ETH1",
+        "TRACE",
+        "UART7",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C5A3KGT3TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "ETH1",
+        "TRACE",
+        "UART7",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C5A3KGT6": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "ETH1",
+        "TRACE",
+        "UART7",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C5A3KGT6TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "ETH1",
+        "TRACE",
+        "UART7",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C5A3KGU3": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "ETH1",
+        "TRACE",
+        "UART7",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C5A3KGU3TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "ETH1",
+        "TRACE",
+        "UART7",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C5A3KGU6": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "ETH1",
+        "TRACE",
+        "UART7",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C5A3KGU6TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [
+        "ETH1",
+        "TRACE",
+        "UART7",
+        "USART6"
+      ],
+      "removed_utilities": []
+    },
+    "STM32C5A3MGT3": {
+      "removed_middlewares": [],
+      "removed_peripherals": [],
+      "removed_utilities": []
+    },
+    "STM32C5A3MGT3TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [],
+      "removed_utilities": []
+    },
+    "STM32C5A3MGT6": {
+      "removed_middlewares": [],
+      "removed_peripherals": [],
+      "removed_utilities": []
+    },
+    "STM32C5A3MGT6TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [],
+      "removed_utilities": []
+    },
+    "STM32C5A3RGT3": {
+      "removed_middlewares": [],
+      "removed_peripherals": [],
+      "removed_utilities": []
+    },
+    "STM32C5A3RGT3TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [],
+      "removed_utilities": []
+    },
+    "STM32C5A3RGT6": {
+      "removed_middlewares": [],
+      "removed_peripherals": [],
+      "removed_utilities": []
+    },
+    "STM32C5A3RGT6TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [],
+      "removed_utilities": []
+    },
+    "STM32C5A3VGT3": {
+      "removed_middlewares": [],
+      "removed_peripherals": [],
+      "removed_utilities": []
+    },
+    "STM32C5A3VGT3TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [],
+      "removed_utilities": []
+    },
+    "STM32C5A3VGT6": {
+      "removed_middlewares": [],
+      "removed_peripherals": [],
+      "removed_utilities": []
+    },
+    "STM32C5A3VGT6TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [],
+      "removed_utilities": []
+    },
+    "STM32C5A3ZGT3": {
+      "removed_middlewares": [],
+      "removed_peripherals": [],
+      "removed_utilities": []
+    },
+    "STM32C5A3ZGT3TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [],
+      "removed_utilities": []
+    },
+    "STM32C5A3ZGT6": {
+      "removed_middlewares": [],
+      "removed_peripherals": [],
+      "removed_utilities": []
+    },
+    "STM32C5A3ZGT6TR": {
+      "removed_middlewares": [],
+      "removed_peripherals": [],
+      "removed_utilities": []
+    }
+  },
+  "schema_version": "1.1.0",
+  "version": "3.0.0"
+}

@@ -1,7 +1,7 @@
 {
-  "tag": "v1.4.7",
-  "size": 42245294,
-  "sha256": "fb519cda955af4f72ba17bd63340e62b7aa30df81ace4fbb84aee9fc92736ab4",
-  "notes": "SECubemx v1.4.7 正式版（Windows x64）。可由 v1.4.6 软件内正常检查更新或下载覆盖升级；使用原软件安装身份和设置，非强制更新。此前独立 Native Preview 保持隔离。\n\n- 正式采用独立原生 C# STM32 配置引擎，不启动 CubeMX/Java。使用本机合法 STM32 全系列静态器件数据库；已支持的工程生成需相应 HAL 固件 SDK。\n- 引脚与外设配置、GPIO EXTI 同线冲突保护、GPIO 全局分配表、ADC 序列读回、DMA/NVIC 和 RCC 时钟联动。H723 FDCAN1 后精确求得 CPU 400 MHz、AHB 200 MHz、APB1/FDCAN 100 MHz，保存重开仍一致。\n- 已验证的 SPI、I2C、USART、GPIO 等部分原生工程生成路径；G474RE/G071RB/L476RG 默认内部时钟下 GPIO、USART1、SPI1 Master 已通过实际 ARM GCC 链接。并不代表所有型号、外设模式、生成器/时钟/Keil 组合完整支持；见文档边界。未烧板。\n- IOC 解析减少临时分配，时钟晶振图标使用 C# 绘制，不读取 JAR。历史 .stmx/.ioc 另存保留，未知约束明确拒绝；不要覆盖原件。\n- 本安装器未做 Authenticode 签名。安装器：ESP32CubeMX-Setup.exe（42245294 字节），SHA256：fb519cda955af4f72ba17bd63340e62b7aa30df81ace4fbb84aee9fc92736ab4\n源码：037f50e59b2b253eb48bc8bef115f6e4d78bfc22",
+  "tag": "v1.4.8",
+  "size": 42244707,
+  "sha256": "e4bd33b9018148c9237cb773b90948502179bb92719218233727923d8aa83ab1",
+  "notes": "SECubemx v1.4.8 正式版（Windows x64），保持 v1.4.7 的原生 C# 引擎、安装目录和工程数据保护。非强制更新，无 Java。\n\n- 修复主工作台的产品名，统一显示 SECubemx。欢迎、STM32 / ESP32 工程工作区、设置、时钟、安装器、快捷方式保持正式品牌。\n- 恢复设置页「检查更新」按钮的实际点击功能。双源查询、当前已最新、新版本、失败、重试及下载前取消均在真实渲染窗口的 22 项回归中通过。\n- 1.4.7→1.4.8 隔离安装升级 20 项通过：沿用安装、设置、桌面快捷方式和工程文件。\n- 安装器未做 Authenticode 签名。安装器：ESP32CubeMX-Setup.exe（42244707 字节），SHA256：e4bd33b9018148c9237cb773b90948502179bb92719218233727923d8aa83ab1\n\n源码：a98a8661a7c69eac24d26776af764e326d23ec8e",
   "force_update": false
 }

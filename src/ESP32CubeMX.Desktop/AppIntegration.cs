@@ -20,7 +20,7 @@ internal static class AppIntegration
         timer.Tick+=async (_,_)=>await CheckAutomaticUpdate(window,false);
         window.SettingsRequested+=w=>OpenSettings(w);
         window.AiSettingsRequested+=w=>OpenSettings(w,true);
-        window.Opened+=async (_,_)=>{if(!ProductIdentity.IsNativePreview){timer.Start();await CheckAutomaticUpdate(window,true);}};
+        window.Opened+=async (_,_)=>{timer.Start();await CheckAutomaticUpdate(window,true);};
         window.Closed+=(_,_)=>{timer.Stop();lifetime.Cancel();updater.Dispose();lifetime.Dispose();};
 
         async Task OpenSettings(MainWindow w,bool openAi=false)
@@ -42,7 +42,7 @@ internal static class AppIntegration
 
         async Task<ReleaseUpdate?> CheckManualUpdate(IProgress<UpdateCheckProgress> progress,CancellationToken token)
         {
-            if(ProductIdentity.IsNativePreview)throw new InvalidOperationException("原生预览版独立安装，仅支持手动下载下一预览版本。");
+
             await updateGate.WaitAsync(token);
             try
             {
@@ -55,14 +55,14 @@ internal static class AppIntegration
 
         async Task InstallDownloadedUpdate(MainWindow w,ReleaseUpdate release,string installerPath)
         {
-            if(ProductIdentity.IsNativePreview)return;
+
             if(!await w.PrepareForCloseAsync("更新软件"))return;
             updater.Install(release,installerPath);w.CloseAfterPreparation();
         }
 
         async Task CheckAutomaticUpdate(MainWindow w,bool startup)
         {
-            if(ProductIdentity.IsNativePreview||lifetimeToken.IsCancellationRequested||settingsOpen||!w.IsEnabled||w.IsAiBusy)return;
+            if(lifetimeToken.IsCancellationRequested||settingsOpen||!w.IsEnabled||w.IsAiBusy)return;
             if(!startup&&(!updater.StartupCheckEnabled||updater.Scheduled is not null))return;
             if(!updateGate.Wait(0))return;
             bool presented=false;

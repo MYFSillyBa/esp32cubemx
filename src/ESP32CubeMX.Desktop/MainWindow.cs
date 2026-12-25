@@ -116,7 +116,7 @@ public sealed partial class MainWindow : Window
                     Spacing = 1, VerticalAlignment = VerticalAlignment.Center,
                     Children =
                     {
-                        new TextBlock { Text = "SECubemx 原生预览版", FontSize = 16, FontWeight = FontWeight.SemiBold, Foreground = Ink },
+                        new TextBlock { Text = ProductIdentity.DisplayName, FontSize = 16, FontWeight = FontWeight.SemiBold, Foreground = Ink },
                         new TextBlock { Text = "硬件配置工作台", FontSize = 11.5, Foreground = Muted }
                     }
                 }

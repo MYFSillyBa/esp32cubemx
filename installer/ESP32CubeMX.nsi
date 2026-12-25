@@ -21,10 +21,10 @@ Var UpdatePid
 Var CreateDesktopLink
 Var DesktopLinkCheckbox
 !ifndef PRODUCT_VERSION
-!define PRODUCT_VERSION "1.4.7"
+!define PRODUCT_VERSION "1.4.8"
 !endif
 !ifndef PRODUCT_VERSION_FULL
-!define PRODUCT_VERSION_FULL "1.4.7.0"
+!define PRODUCT_VERSION_FULL "1.4.8.0"
 !endif
 !define SHORTCUT_ICON "ESP32CubeMX-${PRODUCT_VERSION}.ico"
 VIProductVersion "${PRODUCT_VERSION_FULL}"
@@ -95,7 +95,7 @@ FunctionEnd
 Section "SECubemx"
   ; Preserve the independent preview installation even if selected manually.
   IfFileExists "$INSTDIR\SECubemx-NativePreview.marker" 0 stable_directory_ready
-    MessageBox MB_OK|MB_ICONSTOP "This is an independent Native Preview directory. Choose the regular SECubemx installation directory." /SD IDOK
+    MessageBox MB_OK|MB_ICONSTOP "This folder belongs to a separate SECubemx installation. Choose the SECubemx installation directory for this version." /SD IDOK
     SetErrorLevel 1
     Abort
   stable_directory_ready:

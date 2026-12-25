@@ -27,7 +27,7 @@ internal sealed partial class Stm32OfficialWindow
     private string PinViewContext()=>string.Join("|",projectFile??"",previewOriginalFile??"",project?.Name??"",project?.TrustZoneMode?.ToString()??"",project?.ContextProjectName??"");
     private void ReleasePinWorkspace()
     {
-        _refreshPinWorkspace=null;_refreshBatchQueueView=null;_pinWorkspaceRoot=null;_pinWorkspaceDevice=null;_pinWorkspaceContext=null;
+        _inspectAssignedPad=null;_refreshPinWorkspace=null;_refreshBatchQueueView=null;_pinWorkspaceRoot=null;_pinWorkspaceDevice=null;_pinWorkspaceContext=null;
     }
     private bool TryReusePinWorkspace()
     {
@@ -65,7 +65,7 @@ internal sealed partial class Stm32OfficialWindow
         if (project is null || device is null) return Card(Text("尚未加载芯片。"));
         if (_inspectorDeviceId!=device.Entry.Id)
         {
-            _inspectorDeviceId=device.Entry.Id; _resourceQuery=""; _padQuery=""; _selectedPosition=null; _inspectorIndex=0;_collapsedPeripheralCategories.Clear();_parameterSearch.Clear();_configTabs.Clear();_dmaRequestSelection.Clear();_nvicQuery.Clear();_nvicPage.Clear();
+            _inspectorDeviceId=device.Entry.Id; _globalGpioQuery=""; _resourceQuery=""; _padQuery=""; _selectedPosition=null; _inspectorIndex=0;_collapsedPeripheralCategories.Clear();_parameterSearch.Clear();_configTabs.Clear();_dmaRequestSelection.Clear();_nvicQuery.Clear();_nvicPage.Clear();
         }
         ResetModeViewCache();
         var map=PinAssignments;
@@ -132,12 +132,15 @@ internal sealed partial class Stm32OfficialWindow
         Grid.SetRow(help,3);preview.Children.Add(help);
         var packageCard=Card(preview); packageCard.ClipToBounds=true;Grid.SetColumn(packageCard,4);root.Children.Add(packageCard);
 
-        void SelectPhysical(Stm32OfficialPin pin)
+        void SelectPhysical(Stm32OfficialPin pin)=>InspectPin(pin,true);
+        // The table already identifies the peripheral: do not rebuild it just to inspect a pad.
+        _inspectAssignedPad=pin=>InspectPin(pin,false);
+        void InspectPin(Stm32OfficialPin pin,bool followOwner)
         {
             if(busy)return; // hover and package camera remain available until confirmation
             selectedPin=pin.Name; _selectedPosition=pin.Position; inspector.SelectedIndex=0;
             pinHost.Content=BuildPinEditor(pin);
-            if(map.TryGetValue(pin.Name,out var signal))
+            if(followOwner&&map.TryGetValue(pin.Name,out var signal))
             {
                 var related=device.Peripherals.FirstOrDefault(ip=>IsPeripheralSignal(ip.Instance,signal))
                     ?? (signal.StartsWith("GPXTI",StringComparison.OrdinalIgnoreCase)||signal=="EVENTOUT"?device.Peripherals.FirstOrDefault(ip=>ip.Name=="GPIO"):null);
@@ -185,8 +188,7 @@ internal sealed partial class Stm32OfficialWindow
             if(resourceViews.TryGetValue(selectedIp,out var selectedRow))selectedRow.Button.Background=Brush.Parse("#DDEEF3");
             // Keep the peripheral tab bound to the highlighted resource even when another tab opens.
             ipHost.Content=BuildIpEditor(ip.Instance);
-            if(string.Equals(ip.Name,"GPIO",StringComparison.OrdinalIgnoreCase))inspector.SelectedIndex=0;
-            else inspector.SelectedIndex=1;
+            inspector.SelectedIndex=1;
             ipScroll.Offset=default;lastResourceState=ResourceState();
         }
         string ResourceState()=>string.Join(";",device!.Peripherals.Select(ip=>ip.Instance+"="+string.Join(",",ConfirmedModes(ip.Instance))+"|"+

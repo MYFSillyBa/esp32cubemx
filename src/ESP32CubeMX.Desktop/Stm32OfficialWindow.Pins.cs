@@ -21,6 +21,9 @@ internal sealed partial class Stm32OfficialWindow
             return Card(Text($"外设 {instance} 不在当前芯片描述符中。", false));
         }
 
+        if(ip.Name=="GPIO")
+            return Stack(Text($"{ip.Name} · {ip.Instance}",true),BuildIpGpioTab(ip));
+
         var profile = database.LoadProfile(ip);
         var stack = new StackPanel { Spacing = 6 };
         stack.Children.Add(Text($"{ip.Name} · {ip.Instance}", true));
@@ -95,13 +98,18 @@ internal sealed partial class Stm32OfficialWindow
     {
         if(project==null||device==null)return Text("尚未加载工程。");
         var panel=new StackPanel{Spacing=5};
+        if(active.Count==0&&ip.Name!="ADC"){panel.Children.Add(Text("先在 Mode 中启用外设，即可在此编辑各项参数。"));return panel;}
+        var ioc=Stm32IocDocument.Parse(string.IsNullOrWhiteSpace(project.VerifiedIoc)?project.InitialIoc:project.VerifiedIoc);
+        var knownAdc=ip.Name=="ADC"?Stm32NativeAdc.Project(device,profile,active,ioc):null;
+        Control? sequence=ip.Name=="ADC"&&knownAdc is null?AdcSequenceReadback(ip.Instance,ioc):null;
+        if(sequence is not null)panel.Children.Add(sequence);
         var search=PinId(new TextBox{Watermark="搜索参数、分组或字段名",Text=_parameterSearch.GetValueOrDefault(ip.Instance)??""},"Stm32PeripheralParamSearch");
         panel.Children.Add(search);
-        if(active.Count==0){panel.Children.Add(Text("先在 Mode 中启用外设，即可在此编辑各项参数。"));return panel;}
+        if(active.Count==0){search.IsVisible=false;panel.Children.Add(Text(sequence is null?"先在 Mode 中启用外设，即可在此编辑各项参数。":"该实例的工作模式尚未确认；以上为文件原值。"));return panel;}
         var rows=new StackPanel{Spacing=2};
         var projectAtBuild=project;
-        var ioc=Stm32IocDocument.Parse(string.IsNullOrWhiteSpace(project.VerifiedIoc)?project.InitialIoc:project.VerifiedIoc);
-        var fields=Stm32PeripheralParameters.Project(device,profile,active,ioc,project.Actions);
+        var fields=(knownAdc??Stm32PeripheralParameters.Project(device,profile,active,ioc,project.Actions))
+            .Where(f=>sequence is null || f.Parameter.Name is not ("Channel" or "SamplingTime" or "Rank" or "InjectedChannel" or "InjectedSamplingTime" or "InjectedRank")).ToArray();
         panel.Children.Add(rows);
         void Submit(Stm32PeripheralField f,string value)
         {
@@ -327,25 +335,49 @@ internal sealed partial class Stm32OfficialWindow
         return panel;
     }
 
+    private Action<Stm32OfficialPin>? _inspectAssignedPad;
+    private string _globalGpioQuery="";
     private Control BuildIpGpioTab(Stm32OfficialIp ip)
     {
         var panel=new StackPanel{Spacing=5};
-        if(device is null)return panel;
+        if(device is null||project is null)return panel;
+        bool global=ip.Name=="GPIO";
         var map=PinAssignments;
+        var labels=Stm32OfficialPinEditing.Labels(project);
         var assigned=device.Pins.Where(pin=>pin.IsIo&&!pin.IsVirtual&&map.TryGetValue(pin.Name,out var signal)&&
-            (IsPeripheralSignal(ip.Instance,signal)||
-                ip.Name=="GPIO"&&(signal.StartsWith("GPXTI",StringComparison.OrdinalIgnoreCase)||signal=="EVENTOUT")))
-            .DistinctBy(pin=>pin.Name,StringComparer.OrdinalIgnoreCase).ToArray();
-        panel.Children.Add(Text(assigned.Length==0?"此实例还没有已分配的引脚。可在右侧搜索信号并点选焊盘。":"点击已分配的焊盘，可直接回到它的引脚属性。"));
-        foreach(var pin in assigned)
+            (global||IsPeripheralSignal(ip.Instance,signal)))
+            .DistinctBy(pin=>(pin.Name,pin.Position))
+            .Select(pin=>(Pin:pin,Signal:ViewSignal(map[pin.Name]),Label:labels.GetValueOrDefault(pin.Name)??"")).ToArray();
+        panel.Children.Add(Text(global?"已分配引脚 · 全部外设":"本实例的已分配引脚",true));
+        if(assigned.Length==0){panel.Children.Add(Text("还没有已分配的物理引脚。可在右侧芯片图中选择焊盘。"));return panel;}
+        var filter=PinId(new TextBox{Watermark="按引脚、信号、焊盘号或用户标签筛选",Text=global?_globalGpioQuery:""},"Stm32AssignedPinSearch");
+        if(global)panel.Children.Add(filter);
+        var list=new StackPanel{Spacing=2};panel.Children.Add(list);
+        // Large packages can have hundreds of active pads; only build the current page of controls.
+        int page=0;const int size=24;
+        var nav=new StackPanel{Orientation=Orientation.Horizontal,Spacing=4};
+        var previous=new Button{Content="上一页"};var next=new Button{Content="下一页"};var counter=Text("");
+        nav.Children.Add(previous);nav.Children.Add(counter);nav.Children.Add(next);panel.Children.Add(nav);
+        void Draw()
         {
-            var b=MakeButton(pin.DisplayLabel+" · "+ViewSignal(map[pin.Name]),()=>
+            list.Children.Clear();
+            var q=filter.Text?.Trim()??"";
+            var matches=assigned.Where(x=>q.Length==0||x.Pin.DisplayLabel.Contains(q,StringComparison.OrdinalIgnoreCase)||
+                x.Pin.Position.Equals(q,StringComparison.OrdinalIgnoreCase)||x.Signal.Contains(q,StringComparison.OrdinalIgnoreCase)||
+                x.Label.Contains(q,StringComparison.OrdinalIgnoreCase)).ToArray();
+            int pages=Math.Max(1,(matches.Length+size-1)/size);page=Math.Clamp(page,0,pages-1);
+            foreach(var (pin,signal,label) in matches.Skip(page*size).Take(size))
             {
-                selectedPin=pin.Name;_selectedPosition=pin.Position;_inspectorIndex=0;RefreshWorkspace();return Task.CompletedTask;
-            });
-            panel.Children.Add(b);
+                var caption=pin.DisplayLabel+" · "+signal+(label.Length==0?"":" · "+label);
+                var b=PinId(MakeButton(caption,()=>{_inspectAssignedPad?.Invoke(pin);return Task.CompletedTask;}),"Stm32AssignedPin-"+pin.Name+"-"+pin.Position);
+                b.HorizontalAlignment=HorizontalAlignment.Stretch;b.HorizontalContentAlignment=HorizontalAlignment.Left;
+                ToolTip.SetTip(b,caption+" · PAD "+pin.Position);list.Children.Add(b);
+            }
+            if(matches.Length==0)list.Children.Add(Text("没有匹配的引脚。"));
+            nav.IsVisible=pages>1;previous.IsEnabled=page>0;next.IsEnabled=page+1<pages;counter.Text=$"{page+1} / {pages}";
         }
-        return panel;
+        filter.TextChanged+=(_,_)=>{if(global)_globalGpioQuery=filter.Text??"";page=0;Draw();};
+        previous.Click+=(_,_)=>{page--;Draw();};next.Click+=(_,_)=>{page++;Draw();};Draw();return panel;
     }
 
 

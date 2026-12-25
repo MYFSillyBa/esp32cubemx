@@ -49,6 +49,7 @@ internal static partial class Program
             if(args.Contains("--native-aux")){CheckNativeAux(db);Console.WriteLine($"{checks} native auxiliary checks passed.");return 0;}
             UiSmokeApp.Start();
             if(args.Contains("--native-h723-user-path")){CheckNativeH723UserPath(db,output);Console.WriteLine($"{checks} H723 native user path checks passed.");return 0;}
+            if(args.Contains("--assignment-readback-ui")){CheckAssignmentReadback(db,output);Console.WriteLine($"{checks} assignment readback UI checks passed.");return 0;}
             if(args.Contains("--native-nvic-ui")){CheckNativeNvicUi(db,output);Console.WriteLine($"{checks} native NVIC/system UI checks passed.");return 0;}
             if(args.Contains("--native-adc-ui")){CheckNativeAdcUi(db,output);Console.WriteLine($"{checks} native ADC UI checks passed.");return 0;}
             if(args.Contains("--native-dma-ui")){CheckNativeDmaUi(db,output);Console.WriteLine($"{checks} native DMA UI checks passed.");return 0;}

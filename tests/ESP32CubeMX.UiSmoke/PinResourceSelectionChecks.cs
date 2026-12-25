@@ -25,7 +25,7 @@ internal static partial class Program
             const System.Reflection.BindingFlags flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
             ownerType.GetField("device",flags)!.SetValue(owner,device);
             ownerType.GetField("project",flags)!.SetValue(owner,new Stm32OfficialProject());
-            // Mount only the real pin page. Showing the owner would start an unrelated Java validation.
+            // Mount only the real pin page, without invoking unrelated project initialization.
             var content=(Control)ownerType.GetMethod("BuildPinConfiguration",flags)!.Invoke(owner,null)!;
             var host=new Window{Width=1400,Height=820,Content=content};
             try {host.Show();Pump();CheckPeripheralSelection(host,device);}
@@ -49,8 +49,7 @@ internal static partial class Program
             }
             SelectResource(uart.Instance); SelectResource(gpio.Instance);
             var tabs=(TabControl)(Find(w,"Stm32PinInspector")??throw new InvalidOperationException("missing inspector tabs"));
-            Check(tabs.SelectedIndex==0,"GPIO opens the pin inspector");
-            tabs.SelectedIndex=1;Pump();
+            Check(tabs.SelectedIndex==1,"GPIO opens the project-wide assignment overview");
             var titles=Fields(w).OfType<TextBlock>().Where(t=>t.IsEffectivelyVisible).Select(t=>t.Text).ToArray();
             Check(titles.Contains(gpio.Name+" · "+gpio.Instance) && !titles.Contains(uart.Name+" · "+uart.Instance),
                 "switching USART1 -> GPIO -> peripheral tab never exposes the stale USART1 editor");

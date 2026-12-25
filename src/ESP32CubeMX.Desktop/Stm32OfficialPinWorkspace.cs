@@ -166,7 +166,7 @@ internal sealed partial class Stm32OfficialWindow
             var menu=new ContextMenu();
             void Append(ItemsControl owner,Stm32PinChoice choice)
             {
-                var entry=new MenuItem{Header=choice.Value.Length==0?"取消分配":choice.Caption,IsEnabled=Stm32OfficialPinAliases.Addressable(device,pin.Name,choice.Value)&&Stm32OfficialPinEditing.OwnerOf(map,pin.Name,choice) is null};
+                var entry=new MenuItem{Header=choice.Value.Length==0?"取消分配":Stm32ChineseUi.Pin(choice),IsEnabled=Stm32OfficialPinAliases.Addressable(device,pin.Name,choice.Value)&&Stm32OfficialPinEditing.OwnerOf(map,pin.Name,choice) is null};
                 entry.Click+=(_,_)=>{if(!Stm32OfficialPinEditing.Same(current,choice.Value))
                     CommitPin(pin,choice,Stm32OfficialPinEditing.Parameter(project,pin.Name,"GPIO_Label"),false,[]);
                     else RefreshDrawing();};
@@ -256,6 +256,7 @@ internal sealed partial class Stm32OfficialWindow
             var labels=Stm32OfficialPinEditing.Labels(project);
             padHits.AddRange(pins.Where(p=>p.Name.Contains(q,StringComparison.OrdinalIgnoreCase)||p.Position.Equals(q,StringComparison.OrdinalIgnoreCase)||
                 p.Signals.Any(sig=>sig.Name.Contains(q,StringComparison.OrdinalIgnoreCase))||
+                Stm32ChineseUi.Signal(byPin.GetValueOrDefault(p.Name)??"").Contains(q,StringComparison.OrdinalIgnoreCase)&&byPin.ContainsKey(p.Name)||
                 (byPin.GetValueOrDefault(p.Name)??"").Contains(q,StringComparison.OrdinalIgnoreCase)||
                 (labels.GetValueOrDefault(p.Name)??"").Contains(q,StringComparison.OrdinalIgnoreCase))
                 .OrderBy(p=>p.Name.Equals(q,StringComparison.OrdinalIgnoreCase)?0:p.Name.StartsWith(q,StringComparison.OrdinalIgnoreCase)?1:2));

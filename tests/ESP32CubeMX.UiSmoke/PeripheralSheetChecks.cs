@@ -59,7 +59,7 @@ internal static partial class Program
             Wait(()=>Find(w,"Stm32ResourceSearch")?.IsEffectivelyEnabled==true&&Confirmed(),"file opened through native initialisation");
             Select("FDCAN1");
             Check(Get("Stm32PeripheralMode") is ComboBox&&Find(w,"Stm32ResourceMode-FDCAN1")==null,"single central Mode selector, no duplicate picker in resource pane");
-            Check(Fields(w).OfType<TextBlock>().Any(x=>x.Text=="Basic Parameters")&&Fields(w).OfType<TextBlock>().Any(x=>x.Text=="Bit Timings Parameters"),
+            Check(Fields(w).OfType<TextBlock>().Any(x=>x.Text=="基本参数")&&Fields(w).OfType<TextBlock>().Any(x=>x.Text=="位时序参数"),
                 "H723 FDCAN official groups visible together");
             var frame=(ComboBox)Get("Stm32Field-FDCAN1-FrameFormat");
             Check(frame.SelectedItem is Stm32OfficialChoice {Value:"FDCAN_FRAME_CLASSIC"},"IOC value uses localized choice, not a guessed default");

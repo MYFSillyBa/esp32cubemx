@@ -37,9 +37,9 @@ internal static partial class Program
                 SelectSystem("RCC");
                 var hse=(ComboBox)(Find(w,"Stm32SystemGroup-RCC-OSC")??throw new InvalidOperationException(model+": missing HSE"));
                 var lse=(ComboBox)(Find(w,"Stm32SystemGroup-RCC-OSC32")??throw new InvalidOperationException(model+": missing LSE"));
-                Check(hse.Items.OfType<object>().Any(o=>Caption(o).Contains("Crystal"))&&
-                    hse.Items.OfType<object>().Any(o=>Caption(o).Contains("BYPASS"))&&
-                    lse.Items.OfType<object>().Any(o=>Caption(o).Contains("Crystal")),
+                Check(hse.Items.OfType<object>().Any(o=>Caption(o).Contains("外部晶振"))&&
+                    hse.Items.OfType<object>().Any(o=>Caption(o).Contains("旁路"))&&
+                    lse.Items.OfType<object>().Any(o=>Caption(o).Contains("外部晶振")),
                     model+": separate HSE/LSE groups use real official labels");
                 Check(Find(w,"Stm32PeripheralMode") is null&&Find(w,"Stm32ResourceMode-RCC") is null,
                     model+": System Core no longer flattens all RCC options into one generic mode list");
@@ -69,14 +69,14 @@ internal static partial class Program
                         pending!.SetResult(new(true,p,"fixture",[]));
                         Wait(()=>Button(w,"时钟配置") is {IsEffectivelyEnabled:true},"group result returns");
                     }
-                    Submit("OSC","Crystal");Check(requests.Last()==("OSC","HSE-External-Oscillator"),"RCC HSE selects its own group");
+                    Submit("OSC","外部晶振");Check(requests.Last()==("OSC","HSE-External-Oscillator"),"RCC HSE selects its own group");
                     Confirm("HSE-External-Oscillator");
-                    Submit("OSC32","Crystal");Check(requests.Last()==("OSC32","LSE-External-Oscillator"),"RCC LSE separately selects its own group");
+                    Submit("OSC32","外部晶振");Check(requests.Last()==("OSC32","LSE-External-Oscillator"),"RCC LSE separately selects its own group");
                     Confirm("HSE-External-Oscillator","LSE-External-Oscillator");
                     Submit("OSC","Disable");Check(requests.Last()==("OSC",null),"RCC HSE disable is scoped, not entire RCC");
                     Confirm("LSE-External-Oscillator");
                     Check(Caption(((ComboBox)Find(w,"Stm32SystemGroup-RCC-OSC")!).SelectedItem).Contains("Disable")&&
-                          Caption(((ComboBox)Find(w,"Stm32SystemGroup-RCC-OSC32")!).SelectedItem).Contains("Crystal"),
+                          Caption(((ComboBox)Find(w,"Stm32SystemGroup-RCC-OSC32")!).SelectedItem).Contains("外部晶振"),
                           "HSE disable redraws its own state and preserves LSE");
                 }
                 SelectSystem("SYS");

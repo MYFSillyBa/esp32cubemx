@@ -77,7 +77,7 @@ internal sealed partial class Stm32OfficialWindow
     private string ModeSummary(Stm32OfficialIp ip, IReadOnlyList<string> modes)
     {
         int assigned=AssignedPeripheralPinCount(ip.Instance,PinAssignments);
-        string state=modes.Count>0?string.Join(" / ",modes):assigned>0?"有引脚，模式待确认":"未启用";
+        string state=modes.Count>0?string.Join(" / ",modes.Select(m=>Stm32ChineseUi.WithToken(Stm32ChineseUi.Mode(m),m))):assigned>0?"有引脚，模式待确认":"未启用";
         return state + $" · {assigned} 个引脚"+(PendingMode(ip.Instance) is {} pending?$"\n待处理：{pending}（未生效）":"");
     }
 

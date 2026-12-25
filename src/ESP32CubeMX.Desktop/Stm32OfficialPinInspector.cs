@@ -15,7 +15,7 @@ internal sealed partial class Stm32OfficialWindow
         var stack=new StackPanel{Spacing=7,Margin=new Thickness(5)};
         stack.Children.Add(Text("引脚属性",true));
         stack.Children.Add(new Border{Background=Brush.Parse("#E2EFF2"),Padding=new Thickness(12),CornerRadius=new CornerRadius(3),
-            Child=Stack(Text("PAD "+pin.Position+" · "+pin.Type),Text(pin.Name,true))});
+            Child=Stack(Text("焊盘 "+pin.Position+" · "+(pin.IsIo?"输入/输出 (I/O)":pin.Type)),Text(pin.Name,true))});
         if(project is null) return stack;
         var siblings=device?.Pins.Where(p=>!p.IsVirtual&&Stm32OfficialPackageView.SamePhysicalPosition(p.Position,pin.Position)).DistinctBy(p=>p.Name,StringComparer.OrdinalIgnoreCase).ToArray()??[];
         if(siblings.Length>1)
@@ -35,7 +35,8 @@ internal sealed partial class Stm32OfficialWindow
             return stack;
         }
         var choice=PinId(new ComboBox{ItemsSource=options,HorizontalAlignment=HorizontalAlignment.Stretch,
-            SelectedItem=options.FirstOrDefault(c=>Stm32OfficialPinEditing.Same(c.Value,old))??options[0]},"Stm32PinFunction");
+            SelectedItem=options.FirstOrDefault(c=>Stm32OfficialPinEditing.Same(c.Value,old))??options[0],
+            ItemTemplate=new Avalonia.Controls.Templates.FuncDataTemplate<Stm32PinChoice>((c,_)=>Stm32ChineseUi.Caption(c is null?"":Stm32ChineseUi.Pin(c),c?.Value??"",c?.Caption))},"Stm32PinFunction");
         var label=PinId(new TextBox{Text=Stm32OfficialPinEditing.Parameter(project,pin.Name,"GPIO_Label"), Watermark="自定义信号名称，例如 LED_STATUS"},"Stm32PinLabel");
         var locked=PinId(new CheckBox{Content="锁定引脚",IsChecked=Stm32OfficialPinEditing.Locked(project,pin.Name)},"Stm32PinLock");
         ToolTip.SetTip(locked,"防止在本工具中意外更改该引脚的功能。取消后可重新分配，不改变芯片电气参数。");
@@ -54,7 +55,7 @@ internal sealed partial class Stm32OfficialWindow
             bool assigned=c.Value.Length>0;label.IsEnabled=assigned;locked.IsEnabled=assigned||Stm32OfficialPinEditing.Locked(project,pin.Name);
             string? owner=Stm32OfficialPinEditing.OwnerOf(map,pin.Name,c);
             details.Text=owner is not null?$"此信号已由 {owner} 分配。":
-                c.Alternate is int af?$"复用功能 AF{af} · {c.Value}":assigned?$"官方信号：{c.Value}":"";
+                c.Alternate is int af?$"复用功能 AF{af} · {c.Value}":assigned?$"官方信号：{Stm32ChineseUi.Signal(c.Value)}":"";
             details.IsVisible=details.Text.Length!=0;
             if(!assigned||profile is null)return;
             var modeChoice=device is not null&&Stm32OfficialPinEditing.Same(c.Value,old)?
@@ -80,10 +81,11 @@ internal sealed partial class Stm32OfficialWindow
                     high.Click+=(_,_)=>edits[p.Name]=high.IsChecked==true?"GPIO_PIN_SET":"GPIO_PIN_RESET";fields.Children.Add(high);continue;
                 }
                 if(choices.Count<2)continue;
-                string title=p.Name.StartsWith("GPIO_Speed",StringComparison.Ordinal)?"输出速度":p.Name.Contains("EXTI",StringComparison.OrdinalIgnoreCase)?"中断触发方式":p.Name.StartsWith("GPIO_Mode",StringComparison.Ordinal)?"GPIO 模式":p.Label.Length>0?p.Label:p.Name;
-                string[] captions=choices.Select(o=>o.Label.Length>0&&o.Label!=o.Value?o.Label+" · "+o.Value:o.Value).ToArray();
-                var list=PinId(new ComboBox{ItemsSource=captions,SelectedIndex=choices.ToList().FindIndex(o=>o.Value==value),HorizontalAlignment=HorizontalAlignment.Stretch},"Stm32PinParam_"+p.Name);
-                list.SelectionChanged+=(_,_)=>{if(list.SelectedIndex>=0)edits[p.Name]=choices[list.SelectedIndex].Value;};
+                string title=p.Name.Contains("EXTI",StringComparison.OrdinalIgnoreCase)?"中断/事件触发方式":Stm32ChineseUi.Field(p.Name,p.Label);
+                var list=PinId(new ComboBox{ItemsSource=choices.ToList(),SelectedItem=choices.FirstOrDefault(o=>o.Value==value),
+                    HorizontalAlignment=HorizontalAlignment.Stretch,ItemTemplate=Stm32ChineseUi.EnumTemplate()},"Stm32PinParam_"+p.Name);
+                ToolTip.SetTip(list,p.Name+" · "+p.Label+(p.Description.Length>0?"\n"+p.Description:""));
+                list.SelectionChanged+=(_,_)=>{if(list.SelectedItem is Stm32OfficialChoice selected)edits[p.Name]=selected.Value;};
                 fields.Children.Add(Field(title,list));
             }
         }
@@ -140,7 +142,7 @@ string old=map.GetValueOrDefault(pin.Name)??"";
         if(actions.Count==0&&wasLocked==locked){SetStatus("引脚配置没有变化。");return;}
         selectedPin=pin.Name;_selectedPosition=pin.Position;_inspectorIndex=0;
         if(!EditProject(p=>{p.Actions.AddRange(actions); Stm32OfficialPinEditing.SetLocked(p,pin.Name,locked);}))return;
-        SetStatus(next.Value.Length==0?$"{pin.Name} 已取消分配。":$"已应用 {pin.Name} → {next.Caption}"+(label.Length>0?$"（{label}）":"")+"。");
+        SetStatus(next.Value.Length==0?$"{pin.Name} 已取消分配。":$"已应用 {pin.Name} → {Stm32ChineseUi.Pin(next)}"+(label.Length>0?$"（{label}）":"")+"。");
     }
 
 }

@@ -27,7 +27,7 @@ internal static partial class Program
             var picker=(ComboBox)Get("Stm32PeripheralMode");picker.SelectedItem="IN0";Pump();
             Wait(()=>Valid()&&Ioc().GetValueOrDefault("SH.ADCx_IN0.0")=="ADC1_IN0,IN0","ADC1 mode actual shared rank committed");
             var adcPin=Stm32IocDocument.ActivePins(Model().VerifiedIoc).Single(x=>x.Value=="ADCx_IN0").Key;
-            Check(ToolTip.GetTip(Get("stm32-pin-"+adcPin))?.ToString()?.Contains("ADC1_IN0")==true&&Fields(w).OfType<TextBlock>().Any(t=>t.Text=="IN0 · 1 个引脚"),"ADC diagram label and mode count use actual shared ADC1 owner");
+            Check(ToolTip.GetTip(Get("stm32-pin-"+adcPin))?.ToString()?.Contains("ADC1_IN0")==true&&Fields(w).OfType<TextBlock>().Any(t=>t.Text=="输入通道 0 · IN0 · 1 个引脚"),"ADC diagram label and mode count use actual shared ADC1 owner");
             var sampling=(ComboBox)Get("Stm32Field-ADC1-SamplingTime");Check(Get("Stm32Field-ADC1-Channel") is TextBlock&&Get("Stm32Field-ADC1-Rank") is TextBlock,"single channel/rank readonly, sampling enum directly available");
             sampling.SelectedItem=sampling.Items.OfType<Stm32OfficialChoice>().Single(c=>c.Value=="ADC_SAMPLETIME_480CYCLES");Pump();
             Check(Ioc()["ADC1.SamplingTime-0#ChannelRegularConversion"]=="ADC_SAMPLETIME_480CYCLES","sampling editor applied exact ranked IOC key");

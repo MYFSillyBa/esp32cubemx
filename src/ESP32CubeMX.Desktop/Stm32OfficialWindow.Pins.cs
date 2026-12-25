@@ -55,8 +55,8 @@ internal sealed partial class Stm32OfficialWindow
         var captions=profile.ModeGroups?.SelectMany(g=>g.Options)
             .Where(o=>!string.IsNullOrWhiteSpace(o.Label)).GroupBy(o=>o.Name,StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g=>g.Key,g=>g.First().Label,StringComparer.OrdinalIgnoreCase);
-        picker.ItemTemplate=new FuncDataTemplate<string>((name,_)=>new TextBlock{Text=captions?.GetValueOrDefault(name??"")??name,
-            TextTrimming=TextTrimming.CharacterEllipsis,FontSize=12});
+        picker.ItemTemplate=new FuncDataTemplate<string>((name,_)=>Stm32ChineseUi.Caption(
+            Stm32ChineseUi.Mode(name??"",captions?.GetValueOrDefault(name??"")),name??"",captions?.GetValueOrDefault(name??"")));
         var modeRow=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=5};
         if(modes.Count>0)modeRow.Children.Add(picker);
         else modeRow.Children.Add(Text("此实例没有可直接选择的工作模式。"));
@@ -64,7 +64,7 @@ internal sealed partial class Stm32OfficialWindow
         if(disable.IsEnabled){disable.Content="禁用";disable.Padding=new Thickness(7,2);Grid.SetColumn(disable,1);modeRow.Children.Add(disable);}
         modePanel.Children.Add(modeRow);
         ShowModeNotice(modePanel,ip);
-        stack.Children.Add(SystemSection(Queueing(ip)?"工作模式 / Mode · 批量":"工作模式 / Mode",modePanel));
+        stack.Children.Add(SystemSection(Queueing(ip)?"工作模式 · 批量":"工作模式",modePanel));
 
         var tabs=PinId(new TabControl{IsEnabled=PendingMode(ip.Instance) is null},"Stm32ConfigurationTabs");
         var factories=new (string Name,Func<Control> Build)[]{
@@ -98,14 +98,14 @@ internal sealed partial class Stm32OfficialWindow
     {
         if(project==null||device==null)return Text("尚未加载工程。");
         var panel=new StackPanel{Spacing=5};
-        if(active.Count==0&&ip.Name!="ADC"){panel.Children.Add(Text("先在 Mode 中启用外设，即可在此编辑各项参数。"));return panel;}
+        if(active.Count==0&&ip.Name!="ADC"){panel.Children.Add(Text("先在工作模式中启用外设，即可在此编辑各项参数。"));return panel;}
         var ioc=Stm32IocDocument.Parse(string.IsNullOrWhiteSpace(project.VerifiedIoc)?project.InitialIoc:project.VerifiedIoc);
         var knownAdc=ip.Name=="ADC"?Stm32NativeAdc.Project(device,profile,active,ioc):null;
         Control? sequence=ip.Name=="ADC"&&knownAdc is null?AdcSequenceReadback(ip.Instance,ioc):null;
         if(sequence is not null)panel.Children.Add(sequence);
         var search=PinId(new TextBox{Watermark="搜索参数、分组或字段名",Text=_parameterSearch.GetValueOrDefault(ip.Instance)??""},"Stm32PeripheralParamSearch");
         panel.Children.Add(search);
-        if(active.Count==0){search.IsVisible=false;panel.Children.Add(Text(sequence is null?"先在 Mode 中启用外设，即可在此编辑各项参数。":"该实例的工作模式尚未确认；以上为文件原值。"));return panel;}
+        if(active.Count==0){search.IsVisible=false;panel.Children.Add(Text(sequence is null?"先在工作模式中启用外设，即可在此编辑各项参数。":"该实例的工作模式尚未确认；以上为文件原值。"));return panel;}
         var rows=new StackPanel{Spacing=2};
         var projectAtBuild=project;
         var fields=(knownAdc??Stm32PeripheralParameters.Project(device,profile,active,ioc,project.Actions))
@@ -125,24 +125,23 @@ internal sealed partial class Stm32OfficialWindow
         {
             string query=search.Text?.Trim()??"";_parameterSearch[ip.Instance]=query;
             rows.Children.Clear();
-            foreach(var group in fields.Where(f=>query.Length==0||new[]{f.Parameter.Name,f.Parameter.Label,f.Parameter.Group,f.Parameter.Description}
-                    .Any(s=>s.Contains(query,StringComparison.OrdinalIgnoreCase))).GroupBy(f=>f.Parameter.Group))
+            foreach(var group in fields.Where(f=>Stm32ChineseUi.Matches(query,f.Parameter,f.Value)).GroupBy(f=>f.Parameter.Group))
             {
-                var heading=new TextBlock{Text=string.IsNullOrWhiteSpace(group.Key)?"通用参数":group.Key,
+                var heading=new TextBlock{Text=Stm32ChineseUi.Group(group.Key),
                     Foreground=Ui.Accent,FontSize=12,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap};
                 rows.Children.Add(new Border{Padding=new Thickness(5,4),Background=Ui.Subtle,Child=heading});
                 foreach(var f in group)
                 {
                     var p=f.Parameter;
                     var row=new Grid{ColumnDefinitions=new("0.95*,1.3*"),ColumnSpacing=6,Margin=new Thickness(2,1)};
-                    var label=new TextBlock{Text=string.IsNullOrWhiteSpace(p.Label)?p.Name:p.Label.Trim(),
+                    var label=new TextBlock{Text=Stm32ChineseUi.Field(p.Name,p.Label),
                         TextWrapping=TextWrapping.Wrap,FontSize=12,Foreground=Ui.Ink,VerticalAlignment=VerticalAlignment.Center};
-                    string tip=p.Name+(string.IsNullOrWhiteSpace(p.Description)?"":"\n"+p.Description)
+                    string tip=p.Name+(p.Label.Length>0&&p.Label!=p.Name?"\n"+p.Label:"")+(f.Value.Length>0?"\n当前原值："+f.Value:"")+(string.IsNullOrWhiteSpace(p.Description)?"":"\n"+p.Description)
                         +(p.Minimum.Length+p.Maximum.Length>0?$"\n{p.Minimum} ～ {p.Maximum} {p.Unit}":"")+(f.Reason.Length>0?"\n"+f.Reason:"");
                     ToolTip.SetTip(label,tip);row.Children.Add(label);Control editor;
                     if(!f.Editable)
                     {
-                        editor=new TextBlock{Text=string.IsNullOrWhiteSpace(f.Value)?"—":f.Value,FontSize=12,Foreground=Ui.Muted,TextWrapping=TextWrapping.Wrap,
+                        editor=new TextBlock{Text=string.IsNullOrWhiteSpace(f.Value)?"—":Stm32ChineseUi.Value(f.Value,f.Choices.FirstOrDefault(c=>c.Value==f.Value)?.Label),FontSize=12,Foreground=Ui.Muted,TextWrapping=TextWrapping.Wrap,
                             VerticalAlignment=VerticalAlignment.Center};
                     }
                     else if(p.Choices.Count>0)
@@ -151,8 +150,7 @@ internal sealed partial class Stm32OfficialWindow
                         if(f.Recorded&&f.Value.Length!=0&&choices.All(x=>x.Value!=f.Value))choices.Add(new(f.Value,f.Value+"（当前）",""));
                         var combo=new ComboBox{ItemsSource=choices,SelectedItem=choices.FirstOrDefault(x=>x.Value==f.Value),
                             HorizontalAlignment=HorizontalAlignment.Stretch,FontSize=12,MinWidth=0,MinHeight=26,Padding=new Thickness(5,2),
-                            PlaceholderText="选择",ItemTemplate=new FuncDataTemplate<Stm32OfficialChoice>((c,_)=>new TextBlock{
-                                Text=string.IsNullOrWhiteSpace(c?.Label)?c?.Value:c.Label.Trim(),TextTrimming=TextTrimming.CharacterEllipsis,FontSize=12})};
+                            PlaceholderText="选择",ItemTemplate=Stm32ChineseUi.EnumTemplate()};
                         combo.SelectionChanged+=(_,_)=>{if(combo.SelectedItem is Stm32OfficialChoice c)Submit(f,c.Value);};editor=combo;
                     } else {
                         var box=new TextBox{Text=f.Value,FontSize=12,MinWidth=0,MinHeight=26,Padding=new Thickness(5,2),
@@ -243,11 +241,11 @@ internal sealed partial class Stm32OfficialWindow
                 foreach(var field in view.Fields){
                     Control editor;
                     if(field.Choices.Count<2){
-                        var actual=new TextBlock{Text=string.IsNullOrWhiteSpace(field.Value)?"—":field.DisplayValue,FontSize=12,Foreground=Ui.Muted,TextWrapping=TextWrapping.Wrap};
+                        var actual=new TextBlock{Text=string.IsNullOrWhiteSpace(field.Value)?"—":Stm32ChineseUi.Value(field.Value,field.DisplayValue),FontSize=12,Foreground=Ui.Muted,TextWrapping=TextWrapping.Wrap};
                         ToolTip.SetTip(actual,"当前已记录值，关联规则未完整支持，保留只读。");editor=actual;
                     }else{
                         var cb=new ComboBox{ItemsSource=field.Choices,SelectedItem=field.Choices.FirstOrDefault(x=>x.Value==field.Value),HorizontalAlignment=HorizontalAlignment.Stretch,MinWidth=0,MinHeight=27,
-                            Padding=new Thickness(5,2),FontSize=12,ItemTemplate=new FuncDataTemplate<Stm32OfficialChoice>((c,_)=>new TextBlock{Text=string.IsNullOrWhiteSpace(c?.Label)?c?.Value:c.Label,TextTrimming=TextTrimming.CharacterEllipsis,FontSize=12})};
+                            Padding=new Thickness(5,2),FontSize=12,ItemTemplate=Stm32ChineseUi.EnumTemplate()};
                         bool reverting=false;
                         cb.SelectionChanged+=(_,_)=>{
                             if(reverting||cb.SelectedItem is not Stm32OfficialChoice value||value.Value==field.Value||Submitting())return;
@@ -257,7 +255,7 @@ internal sealed partial class Stm32OfficialWindow
                         };
                         editor=cb;
                     }
-                    PinId(editor,"Stm32DmaField-"+req+"-"+field.Name);var row=SettingsRow(field.Label,editor);ToolTip.SetTip(row,field.Name+" · "+field.Value);info.Children.Add(row);
+                    PinId(editor,"Stm32DmaField-"+req+"-"+field.Name);var row=SettingsRow(Stm32ChineseUi.Field(field.Name,field.Label),editor);ToolTip.SetTip(row,field.Name+" · "+field.Label+" · "+field.Value);info.Children.Add(row);
                 }
             }
             if(view.Note.Length>0)info.Children.Add(new TextBlock{Text=view.Note,TextWrapping=TextWrapping.Wrap,FontSize=12,Foreground=Ui.Muted});
@@ -287,7 +285,7 @@ internal sealed partial class Stm32OfficialWindow
             var groups=view.Groups.ToList();
             if(view.Group.Length!=0&&!groups.Any(c=>c.Value==view.Group))groups.Insert(0,new(view.Group,view.Group+"（当前）",""));
             var group=PinId(new ComboBox{ItemsSource=groups,SelectedItem=groups.FirstOrDefault(c=>c.Value==view.Group),PlaceholderText="分组未确认",IsEnabled=groups.Count>1,FontSize=12,HorizontalAlignment=HorizontalAlignment.Stretch,
-                ItemTemplate=new FuncDataTemplate<Stm32OfficialChoice>((c,_)=>new TextBlock{Text=c?.Label??c?.Value,TextWrapping=TextWrapping.Wrap,FontSize=12})},"Stm32NvicPriorityGroup");
+                ItemTemplate=Stm32ChineseUi.EnumTemplate()},"Stm32NvicPriorityGroup");
             bool rolling=false;group.SelectionChanged+=(_,_)=>{
                 if(rolling||group.SelectedItem is not Stm32OfficialChoice c||c.Value==view.Group)return;
                 if(!Commit(new(Stm32OfficialActionKind.NvicPriorityGroup,c.Value))){rolling=true;group.SelectedItem=groups.FirstOrDefault(x=>x.Value==view.Group);rolling=false;}
@@ -306,13 +304,13 @@ internal sealed partial class Stm32OfficialWindow
         void Show()
         {
             rows.Children.Clear();string q=search.Text?.Trim()??"";_nvicQuery[ip.Instance]=q;
-            var visible=items.Where(x=>x.Id.Contains(q,StringComparison.OrdinalIgnoreCase)||x.Label.Contains(q,StringComparison.OrdinalIgnoreCase)).ToList();
+            var visible=items.Where(x=>x.Id.Contains(q,StringComparison.OrdinalIgnoreCase)||x.Label.Contains(q,StringComparison.OrdinalIgnoreCase)||Stm32ChineseUi.Interrupt(x.Id,x.Label).Contains(q,StringComparison.OrdinalIgnoreCase)).ToList();
             int total=Math.Max(1,(visible.Count+size-1)/size);page=Math.Clamp(page,0,total-1);_nvicPage[ip.Instance]=page;
             counter.Text=$"{page+1} / {total}";previous.IsEnabled=page>0;next.IsEnabled=page+1<total;nav.IsVisible=total>1;
             foreach(var row in visible.Skip(page*size).Take(size)){
-                var text=string.IsNullOrWhiteSpace(row.Label)?row.Id:row.Label;
+                var text=Stm32ChineseUi.Interrupt(row.Id,row.Label);
                 var toggle=PinId(new CheckBox{Content=new TextBlock{Text=text,TextWrapping=TextWrapping.Wrap},IsChecked=row.Enabled,IsEnabled=row.CanToggle,FontSize=12,MinHeight=25},"Stm32Irq-"+row.Id);
-                ToolTip.SetTip(toggle,row.Id+(row.Reason.Length>0?"\n"+row.Reason:""));
+                ToolTip.SetTip(toggle,row.Id+"\n"+row.Label+(row.Reason.Length>0?"\n"+row.Reason:""));
                 toggle.Click+=(_,_)=>{if(!Commit(new(toggle.IsChecked==true?Stm32OfficialActionKind.NvicEnable:Stm32OfficialActionKind.NvicDisable,row.Id)))toggle.IsChecked=row.Enabled;};
                 var cell=new StackPanel{Spacing=2};cell.Children.Add(toggle);
                 if(row.Enabled){
@@ -363,12 +361,12 @@ internal sealed partial class Stm32OfficialWindow
             list.Children.Clear();
             var q=filter.Text?.Trim()??"";
             var matches=assigned.Where(x=>q.Length==0||x.Pin.DisplayLabel.Contains(q,StringComparison.OrdinalIgnoreCase)||
-                x.Pin.Position.Equals(q,StringComparison.OrdinalIgnoreCase)||x.Signal.Contains(q,StringComparison.OrdinalIgnoreCase)||
+                x.Pin.Position.Equals(q,StringComparison.OrdinalIgnoreCase)||Stm32ChineseUi.Signal(x.Signal).Contains(q,StringComparison.OrdinalIgnoreCase)||
                 x.Label.Contains(q,StringComparison.OrdinalIgnoreCase)).ToArray();
             int pages=Math.Max(1,(matches.Length+size-1)/size);page=Math.Clamp(page,0,pages-1);
             foreach(var (pin,signal,label) in matches.Skip(page*size).Take(size))
             {
-                var caption=pin.DisplayLabel+" · "+signal+(label.Length==0?"":" · "+label);
+                var caption=pin.DisplayLabel+" · "+Stm32ChineseUi.Signal(signal)+(label.Length==0?"":" · "+label);
                 var b=PinId(MakeButton(caption,()=>{_inspectAssignedPad?.Invoke(pin);return Task.CompletedTask;}),"Stm32AssignedPin-"+pin.Name+"-"+pin.Position);
                 b.HorizontalAlignment=HorizontalAlignment.Stretch;b.HorizontalContentAlignment=HorizontalAlignment.Left;
                 ToolTip.SetTip(b,caption+" · PAD "+pin.Position);list.Children.Add(b);

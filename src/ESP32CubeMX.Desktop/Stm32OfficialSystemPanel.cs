@@ -83,12 +83,12 @@ internal sealed partial class Stm32OfficialWindow
         foreach(var group in groups)
         {
             var selected=group.Options.Where(o=>active.Contains(o.Name,StringComparer.OrdinalIgnoreCase)).ToArray();
-            string groupTitle=group.Label;
+            string groupTitle=Stm32ChineseUi.Field(group.Name,group.Label);
             if(group.Exclusive)
             {
                 var options=new List<SystemModeChoice>();
-                if(group.AllowDisable)options.Add(new(null,"Disable / 禁用"));
-                options.AddRange(group.Options.Select(o=>new SystemModeChoice(o.Name,Stm32OfficialSystemModes.Caption(o))));
+                if(group.AllowDisable)options.Add(new(null,"禁用 / Disable"));
+                options.AddRange(group.Options.Select(o=>new SystemModeChoice(o.Name,Stm32ChineseUi.WithToken(Stm32ChineseUi.Mode(o.Name,o.Label),o.Name))));
                 var selectedChoice=selected.Length==1?options.FirstOrDefault(o=>o.Name==selected[0].Name):
                     selected.Length==0&&group.AllowDisable?options.FirstOrDefault(o=>o.Name is null):null;
                 var combo=PinId(new ComboBox{ItemsSource=options,SelectedItem=selectedChoice,PlaceholderText="选择模式 / Select mode",
@@ -108,7 +108,7 @@ internal sealed partial class Stm32OfficialWindow
                 {
                     bool initial=selected.Any(s=>s.Name==option.Name);
                     var toggle=PinId(new CheckBox{
-                        Content=group.Options.Count==1?group.Label:Stm32OfficialSystemModes.Caption(option),
+                        Content=group.Options.Count==1?groupTitle:Stm32ChineseUi.Mode(option.Name,option.Label),
                         IsChecked=initial,IsEnabled=!busy&&(group.AllowDisable||!initial),
                         VerticalAlignment=VerticalAlignment.Center},
                         "Stm32SystemMode-"+ip.Instance+"-"+group.Name+"-"+option.Name);
@@ -178,18 +178,17 @@ internal sealed partial class Stm32OfficialWindow
         void Fill()
         {
             rows.Children.Clear();var q=(search.Text??"").Trim();
-            var filtered=all.Where(x=>q.Length==0||x.P.Name.Contains(q,StringComparison.OrdinalIgnoreCase)||x.P.Label.Contains(q,StringComparison.OrdinalIgnoreCase)||
-                x.P.Group.Contains(q,StringComparison.OrdinalIgnoreCase)).GroupBy(x=>string.IsNullOrWhiteSpace(x.P.Group)?"General Parameters":x.P.Group);
+            var filtered=all.Where(x=>Stm32ChineseUi.Matches(q,x.P,x.Actual??x.P.DefaultValue)).GroupBy(x=>string.IsNullOrWhiteSpace(x.P.Group)?"General Parameters":x.P.Group);
             foreach(var section in filtered)
             {
                 var panel=new StackPanel{Spacing=7};
                 foreach(var x in section)
                 {
                     var p=x.P;
-                    string label=string.IsNullOrWhiteSpace(p.Label)?p.Name:p.Label;
+                    string label=Stm32ChineseUi.Field(p.Name,p.Label);
                     string val=x.Actual??p.DefaultValue;
                     var choices=p.Choices.Where(c=>!string.IsNullOrWhiteSpace(c.Value)).DistinctBy(c=>c.Value).Select(c=>new SystemValueChoice(c.Value,
-                        string.IsNullOrWhiteSpace(c.Label)?c.Value:c.Label)).ToList();
+                        Stm32ChineseUi.WithToken(Stm32ChineseUi.Value(c.Value,c.Label),c.Value))).ToList();
                     string id="Stm32SystemParameter-"+ip.Instance+"-"+p.Name;
                     Control input;
                     if(x.Editable&&choices.Count>0)
@@ -229,12 +228,13 @@ internal sealed partial class Stm32OfficialWindow
                             id);
                         ToolTip.SetTip(input,"此项由官方条件决定或自动计算，未确认可写域时只读显示。");
                     }
+                    ToolTip.SetTip(input,p.Name+" · "+p.Label+"\n原值："+val+"\n"+p.Description);
                     var line=new StackPanel{Spacing=2};
                     line.Children.Add(Field(label,input));
                     if(x.Actual is null&&val.Length>0)line.Children.Add(Text("官方参数默认值，尚未在 IOC 中明确；修改后需经本地规则确认。"));
                     panel.Children.Add(line);
                 }
-                rows.Children.Add(SystemSection(section.Key,panel));
+                rows.Children.Add(SystemSection(Stm32ChineseUi.Group(section.Key),panel));
             }
             if(rows.Children.Count==0)rows.Children.Add(Text("此模式没有公开的可配置参数。"));
         }

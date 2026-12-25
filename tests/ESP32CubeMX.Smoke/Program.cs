@@ -14,6 +14,7 @@ if(args.Any(a=>a.Contains("-official",StringComparison.Ordinal)||a.StartsWith("-
     throw new NotSupportedException("Historical live CubeMX/Java tests are retired. Use --native-transaction, static catalog and NativeClockChecks/NativeGenerationSmoke.");
 if(args.Contains("--native-mode-rules")) { Console.WriteLine($"{await Stm32NativeModeRuleChecks.Run()} native mode-rule checks passed."); return; }
 if(args.Contains("--native-project-copy")) { Console.WriteLine($"{Stm32ProjectCopyChecks.Run()} native deep-copy checks passed."); return; }
+if(args.Contains("--native-exti")) { Console.WriteLine($"{Stm32NativeExtiChecks.Run()} native EXTI checks passed."); return; }
 if(args.Contains("--native-transaction")) { Console.WriteLine($"{await Stm32NativeTransactionTests.Run()} native transaction checks passed."); return; }
 if(args.Contains("--system-group-remaining")) { Console.WriteLine($"{await Stm32SystemGroupTests.RunRemainingAsync(output)} independent system groups remaining checks passed.");return; }
 if(args.Contains("--system-group-only")) { Console.WriteLine($"{Stm32SystemGroupTests.Run()} system group logic checks passed."); return; }

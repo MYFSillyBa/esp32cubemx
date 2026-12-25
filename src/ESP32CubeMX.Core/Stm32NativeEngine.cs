@@ -9,7 +9,7 @@ namespace ESP32CubeMX.Core;
 
 /// <summary>Independent editor transaction engine. The installation supplies static catalog files only.
 /// No subprocess, vendor UI, Java, network, or unofficial API is called.</summary>
-public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
+public sealed partial class Stm32NativeEngine(Stm32OfficialDatabase db)
 {
     private static readonly StringComparer Eq=StringComparer.OrdinalIgnoreCase;
     private static readonly BoundedCache<string,XDocument> Xml=new(96,StringComparer.OrdinalIgnoreCase);
@@ -159,7 +159,7 @@ public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
         {
             var removed=Pins.GetValueOrDefault(pin);
             Pins.Remove(pin);Auto.Remove(pin);
-            if(removed is not null&&(removed.StartsWith("S_",StringComparison.Ordinal)||IsSharedAdc(removed))&&!Pins.Values.Contains(removed,Eq))
+            if(removed is not null&&(removed.StartsWith("S_",StringComparison.Ordinal)||IsSharedAdc(removed)||SimpleExtiFamily(D)&&TryExtiLine(removed,"GPXTI",out _))&&!Pins.Values.Contains(removed,Eq))
                 foreach(string shared in V.Keys.Where(k=>k.StartsWith("SH."+removed+".",StringComparison.Ordinal)).ToArray())V.Remove(shared);
             foreach(string k in V.Keys.Where(k=>k.StartsWith(pin+".",StringComparison.Ordinal)).ToArray())V.Remove(k);
         }
@@ -201,6 +201,14 @@ public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
                     }
                     continue;
                 }
+                if(SimpleExtiFamily(D)&&TryExtiLine(signal,"GPXTI",out _))
+                {
+                    if(!TryEditableExti(this,pad,signal,out _)||!signals.Add(signal))
+                        throw Reject("Invalid or duplicate EXTI line: "+name+" / "+signal);
+                    continue;
+                }
+                if(SimpleExtiFamily(D)&&signal.StartsWith("GPIO_EXTI",StringComparison.Ordinal))
+                    throw Reject("Expected a shared EXTI IOC record: "+name+" / "+signal);
                 if(signal.StartsWith("GPXTI",StringComparison.Ordinal)||signal.StartsWith("S_",StringComparison.Ordinal))
                 {
                     bool any=V.Keys.Any(k=>k.StartsWith("SH."+signal+".",StringComparison.Ordinal));
@@ -257,15 +265,21 @@ public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
                 var pad=w.Pad(a.Target);
                 if(!pad.IsIo||pad.IsVirtual||!w.PositionFree(pad))throw Reject("引脚不属于唯一可配置物理 I/O："+a.Target);
                 var current=w.Pins.GetValueOrDefault(pad.Name)??"";
+                bool simpleExti=TryEditableExti(w,pad,current,out var visibleExti);
+                if(simpleExti&&Eq.Equals(visibleExti,a.Name))return;
                 if(w.Locked(pad.Name)&&!Eq.Equals(current,a.Name))throw Reject("引脚已锁定："+pad.Name);
                 if(Eq.Equals(current,a.Name))return;
-                if(current.StartsWith("S_",StringComparison.Ordinal)||current.StartsWith("ADCx_IN",StringComparison.Ordinal)||current.StartsWith("GPXTI",StringComparison.Ordinal)||w.V.ContainsKey(pad.Name+".Mode"))throw Reject("该引脚关联已启用模式或共享功能；请先在对应外设配置中关闭/重新分配模式。");
+                if(current.StartsWith("S_",StringComparison.Ordinal)||current.StartsWith("ADCx_IN",StringComparison.Ordinal)||(current.StartsWith("GPXTI",StringComparison.Ordinal)&&!simpleExti)||w.V.ContainsKey(pad.Name+".Mode"))throw Reject("该引脚关联已启用模式或共享功能；请先在对应外设配置中关闭/重新分配模式。");
                 if(a.Name.Length==0){w.ClearPin(pad.Name);return;}
                 if(!string.IsNullOrEmpty(pad.Variant))throw Reject("该引脚需尚未实现的系统复用条件："+pad.Variant);
                 var pick=Stm32OfficialPinEditing.Choices(pad).FirstOrDefault(c=>Eq.Equals(c.Value,a.Name));
                 if(pick is null)throw Reject("引脚/信号不在设备 XML 中："+pad.Name+" / "+a.Name);
                 if(pick.Value.StartsWith("ADCx_IN",StringComparison.Ordinal)||Regex.IsMatch(pick.Value,@"^ADC1_IN\d+$")&&w.D.Peripherals.Any(i=>Stm32NativeAdc.Supports(w.D,i)))throw Reject("请从 ADC1 工作模式分配单通道，避免孤立模拟引脚。");
-                if(pick.Value.StartsWith("GPIO_EXTI",StringComparison.Ordinal))throw Reject("此 EXTI 共享 IRQ 映射尚未在原生规则中实现。");
+                if(pick.Value.StartsWith("GPIO_EXTI",StringComparison.Ordinal))
+                {
+                    SetSimpleExti(w,pad,pick);
+                    return;
+                }
                 var serialMux=Regex.Match(pick.Value,@"^(SPI|I2S)(\d+)_",RegexOptions.IgnoreCase);
                 if(serialMux.Success)
                 {
@@ -294,6 +308,7 @@ public sealed class Stm32NativeEngine(Stm32OfficialDatabase db)
             {
                 var pin=w.Pad(a.Target);
                 if(!w.Pins.TryGetValue(pin.Name,out var signal))throw Reject("不能设置未分配引脚的参数。");
+                if(TryEditableExti(w,pin,signal,out var visibleExti))signal=visibleExti;
                 if(a.Name=="GPIO_Label")
                 { if(!Stm32OfficialPinEditing.ValidLabel(a.Value))throw Reject("标签必须为合法 C 标识符。"); }
                 else

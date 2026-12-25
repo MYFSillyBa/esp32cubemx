@@ -4,6 +4,7 @@ internal static class Stm32GpioReadbackTests
 {
     public static void Run(Action<bool,string> check)
     {
+        Stm32IocParserTests.Run(check);
         Stm32OfficialAction Set(string field,string value) =>
             new(Stm32OfficialActionKind.GpioParameter,"PA9",field,value);
         var high = Set("PinState","GPIO_PIN_SET");

@@ -21,10 +21,10 @@ internal sealed class AiSettingsPage : StackPanel
     private AiConnectionSettings? listedConnection;
     private AiConnectionSettings observedConnection;
 
-    public AiSettingsPage(Action close,CancellationToken lifetime)
+    public AiSettingsPage(Action close,CancellationToken lifetime,AiConnectionSettings? initialSettings=null)
     {
         this.lifetime=lifetime;
-        var settings=AiSettingsStore.Load();
+        var settings=initialSettings??AiSettingsStore.Load();
         endpoint.Text=settings.Endpoint;model.Text=settings.Model;key.Text=settings.ApiKey;
         observedConnection=ConnectionForList();
         Margin=new Thickness(12,18,12,20);Spacing=14;

@@ -33,6 +33,8 @@ internal static class Program
         {
             window.Show(); Pump();
             Check(window.Title!.Contains("STM32 支持包管理"),"single STM32 pack manager window opened");
+            var top=Find<TextBlock>(window,"SupportPackPageTitle"); var importControl=Find<Button>(window,"SupportPackImportFile");
+            Check(top.TranslatePoint(new Point(0,0),window)!.Value.Y < importControl.TranslatePoint(new Point(0,0),window)!.Value.Y && importControl.TranslatePoint(new Point(0,0),window)!.Value.Y > window.Bounds.Height/2,"title and import controls are placed in separate visible rows");
             var tree=Find<TreeView>(window,"SupportPackTree");
             Check(Find<Button>(window,"SupportPackInstall").IsEnabled==false&&Find<Button>(window,"SupportPackUninstall").IsEnabled==false,"no version selected, mutation buttons disabled");
             var initial=mgr.Snapshot();

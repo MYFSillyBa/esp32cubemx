@@ -44,7 +44,7 @@ internal sealed class Stm32SupportPackageWindow : Window
         FontFamily = new("Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI");
         var root = new Grid { Margin = new Thickness(14), RowDefinitions = new("Auto,Auto,*,Auto,Auto"), RowSpacing = 10 };
         var intro = new StackPanel { Spacing = 3 };
-        intro.Children.Add(Text("STM32 支持包管理", true));
+        intro.Children.Add(Id(Text("STM32 支持包管理", true), "SupportPackPageTitle"));
         intro.Children.Add(Text("在同一入口管理设备资料和固件支持包。内置、外部识别包不可从此处卸载；安装状态不代表每种外设都支持代码生成。"));
         root.Children.Add(intro);
         var bar = new Grid { ColumnDefinitions = new("*,Auto,Auto,Auto,Auto"), ColumnSpacing = 8 };
@@ -67,7 +67,7 @@ internal sealed class Stm32SupportPackageWindow : Window
         var import = new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 8 };
         import.Children.Add(importFile); Grid.SetColumn(url, 1); import.Children.Add(url);
         Grid.SetColumn(importUrl, 2); import.Children.Add(importUrl);
-        Grid.SetRow(import, 3); root.Children.Add(Card(import));
+        var importCard = Card(import); Grid.SetRow(importCard, 3); root.Children.Add(importCard);
         var feedback = new Grid { ColumnDefinitions = new("*,Auto,Auto"), ColumnSpacing = 8 };
         var statusArea = new StackPanel { Spacing = 6, Children = { status, progress } }; feedback.Children.Add(statusArea);
         Grid.SetColumn(cancel, 1); feedback.Children.Add(cancel); Grid.SetColumn(close, 2); feedback.Children.Add(close);
@@ -183,7 +183,7 @@ internal sealed class Stm32SupportPackageWindow : Window
     }
     private static string Label(Stm32SupportPackageVersion row)
     {
-        if (row.Bundled) return row.Installed ? "已安装 · 只读" : "内置 · 只读";
+        if (row.Bundled) return row.State.Contains("外部", StringComparison.Ordinal) ? "外部已安装 · 只读" : "内置 · 只读";
         if (row.Installed) return "已安装";
         return row.Available ? "可安装" : "不可用";
     }
@@ -240,13 +240,20 @@ internal sealed class Stm32SupportPackageWindow : Window
         {
             heading.Text = row.Family + " · " + row.Id;
             var size = row.Size is {} n ? n.ToString("N0", CultureInfo.InvariantCulture) + " 字节" : "未报告";
-            details.Text = $"版本：{row.Version}\n状态：{Label(row)}\n类别：{row.Kind}\n大小：{size}\n来源：{row.Source}\n\n{row.Notes}\n\n管理器状态：{row.State}" +
+            details.Text = $"版本：{row.Version}\n状态：{Label(row)}\n类别：{(row.Kind == "Firmware" ? "固件支持包" : row.Kind == "DFP" ? "器件描述包（DFP）" : row.Kind)}\n大小：{size}\n来源：{(row.Source == "Local archive" ? "本地归档" : row.Source)}\n\n{NoteText(row.Notes)}\n\n管理器状态：{row.State}" +
                 (row.Bundled ? "\n该包由软件或外部官方安装提供，本窗口不修改该包。" : "");
         }
         else { heading.Text = "选择一个支持包版本"; details.Text = "展开 STM32 系列，查看版本、来源和安装状态。"; }
         SetEnabled();
     }
 
+    private static string NoteText(string notes) => notes
+        .Replace("ST official full firmware archive; MD5 from ST release metadata (integrity, not signature). Generation is checked separately for the selected MCU.", "ST 官方完整固件包；按 ST 发布资料的 MD5 校验完整性（不是数字签名）。具体芯片的生成支持另行确认。")
+        .Replace("External complete SDK; read-only in SECubemx.", "已发现外部完整 SDK；SECubemx 仅读取。")
+        .Replace("Built-in verified data; not removable.", "内置并经校验的器件资料，不可卸载。")
+        .Replace("Verified official descriptor hashes and exact compatible pack version.", "已核对官方器件描述符哈希及兼容的准确包版本。")
+        .Replace("User-selected local SDK; layout and manifest validated, vendor checksum not confirmed.", "用户选择的本地 SDK；布局及清单已验证，但未确认厂商校验和。")
+        .Replace("Official archive MD5 matched; SHA256 recorded; generation coverage depends on MCU.", "官方归档 MD5 已匹配，已记录 SHA256；生成覆盖范围取决于芯片。");
     private async Task ExecuteAsync(string starting, Func<IProgress<Stm32SupportPackageProgress>, CancellationToken, Task> action, string completed)
     {
         if (operation is not null || confirming || closed) return;

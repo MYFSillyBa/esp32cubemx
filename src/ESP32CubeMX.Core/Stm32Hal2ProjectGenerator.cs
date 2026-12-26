@@ -17,7 +17,7 @@ public static class Stm32Hal2ProjectGenerator
     {
         ArgumentNullException.ThrowIfNull(configuration);
         if(!IsSupported(configuration.Entry.ReferenceName,configuration.OrderCode,configuration.Context))
-            throw new NotSupportedException("该订购型号或安全上下文未验证，不能生成 HAL2 工程。");
+            throw new NotSupportedException("该订购型号或安全上下文未验证，不能生成 STM32 工程。");
         var t=Targets.Single(x=>x.Order==configuration.OrderCode);
         if(configuration.Routes.Count==0) throw new InvalidDataException("请先分配普通 GPIO 并设置输入或输出。");
         var setup=new StringBuilder();var ports=new SortedSet<char>();var used=new HashSet<string>();
@@ -87,9 +87,9 @@ public static class Stm32Hal2ProjectGenerator
             cmake=cmake.Replace("@ORDER@",t.Order).Replace("@FLAGS@",t.Flags).Replace("@DEVICE@",t.Device)
                 .Replace("@FAMILY@",t.Family).Replace("@DEFINE@",t.Define).Replace("@LINKER@",t.Linker);
             File.WriteAllText(Path.Combine(stage,"CMakeLists.txt"),cmake+"\n");
-            configuration.Save(Path.Combine(stage,t.Order+".stm2mx"));
+            configuration.Save(Path.Combine(stage,t.Order+".stmx"));
             File.WriteAllText(Path.Combine(stage,"README.md"),$"""
-                # {t.Order} · SECubemx HAL2 工程
+                # {t.Order} · SECubemx STM32 工程
                 由当前 GPIO 设置生成，不是板卡示例。固件不改变安全域（NoTZ），使用官方 SystemInit 的默认时钟。
                 源码 Core/Src/main.c 包含每个引脚的上下拉，以及输出引脚的初始电平。未生成复用外设、DMA、中断或自定义时钟。
                 随工程提供所需官方 HAL2、DFP 与 CMSIS 源码，不需另外安装芯片包、CubeMX 或 Java。

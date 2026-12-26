@@ -50,7 +50,7 @@ public sealed partial class Stm32Hal2Catalog
             try {return Open(configured);} catch(Exception ex) when(IsUnreadableSource(ex)) { }
         }
         return OpenInstalled(Path.Combine(AppContext.BaseDirectory,"data","stm32-hal2"),
-            Stm32SupportPackageManager.GetManagedRoots("DFP"));
+            Stm32SupportPackageManager.GetManagedRoots("DFP"), Stm32SupportPackageManager.GetExternalRoots("DFP"));
     }
 
     public static Stm32Hal2Catalog Open(string root)

@@ -241,7 +241,7 @@ public static partial class Stm32NativeProjectGenerator
             var path=Environment.GetEnvironmentVariable(env);
             if(!string.IsNullOrWhiteSpace(path) && IsSdk(spec,path))return Path.GetFullPath(path);
         }
-        foreach(var managed in Stm32SupportPackageManager.GetManagedRoots("Firmware","STM32"+spec.Family))
+        foreach(var managed in Stm32SupportPackageManager.GetManagedRoots("Firmware","STM32"+spec.Family).Concat(Stm32SupportPackageManager.GetExternalRoots("Firmware","STM32"+spec.Family)))
             if(IsSdk(spec,managed))return managed;
         foreach(var root in new[]{Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"STM32Cube","Repository"),
                                   @"C:\STM32Cube_FW",@"D:\STM32Cube_FW"})

@@ -62,5 +62,12 @@ if(args.Length==2)
     C(overlay.ResolveDescriptor(saved!,"pinout")==catalog.ResolveDescriptor(family,"pinout"),"original saved device resolves original pack files");
     var noManaged=Stm32Hal2Catalog.OpenInstalled(Path.GetFullPath(args[0]),[])!;
     C(noManaged.ResolveEntry(latest.Id) is null && noManaged.Entries.Single(e=>e.ReferenceName==family.ReferenceName).Id==family.Id,"removing a pack restores defaults without reinterpreting saved IDs");
+    // Simulate a separately installed exact copy of the official H7P pack.
+    // A directory pointer passed here is already verified by the package manager.
+    File.Copy(Directory.GetFiles(bundled,"*.pdsc").Single(),pdsc,true);
+    var external=Stm32Hal2Catalog.OpenInstalled(Path.GetFullPath(args[0]),[],[managed])!;
+    C(external.Entries.Count==383 && external.ResolveEntry(family.Id)!=null,"external pack is part of the same catalog, with no duplicate device rows");
+    C(external.ResolveDescriptor(family,"pinout")!.StartsWith(managed+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase),"identical verified external descriptor is reused without copying");
+    C(Directory.Exists(bundled)&&Directory.Exists(managed),"source and standalone fixture remain untouched");
     Console.WriteLine("PASS installed-pack routing: one unified list, verified versions stay pinned and uninstall restores bundled defaults.");
 }

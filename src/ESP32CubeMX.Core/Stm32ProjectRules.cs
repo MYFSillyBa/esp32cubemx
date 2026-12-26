@@ -27,7 +27,7 @@ public static class Stm32ProjectRules
                 else candidates.Add(value);
             }
         }
-        var managed=Stm32SupportPackageManager.GetManagedRoots("Firmware","STM32F4").FirstOrDefault(IsCubeF4Path);
+        var managed=Stm32SupportPackageManager.GetManagedRoots("Firmware","STM32F4").Concat(Stm32SupportPackageManager.GetExternalRoots("Firmware","STM32F4")).FirstOrDefault(IsCubeF4Path);
         if(managed is not null && !candidates.Any(IsCubeF4Path))return managed;
         foreach(string root in new[]{@"C:\STM32Cube_FW",@"D:\STM32Cube_FW",Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"STM32Cube","Repository")})
             if(Directory.Exists(root))candidates.AddRange(Directory.GetDirectories(root,"STM32Cube_FW_F4_*"));

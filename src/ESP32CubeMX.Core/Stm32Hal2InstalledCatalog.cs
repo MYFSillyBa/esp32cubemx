@@ -12,10 +12,10 @@ public sealed partial class Stm32Hal2Catalog
     public Stm32Hal2DeviceEntry? ResolveEntry(string id) => byId.GetValueOrDefault(id);
     private static bool IsUnreadableSource(Exception ex) => ex is IOException or UnauthorizedAccessException
         or InvalidDataException or JsonException or XmlException or FormatException;
-    public static Stm32Hal2Catalog? OpenInstalled(string bundledRoot,IEnumerable<string> installedRoots)
+    public static Stm32Hal2Catalog? OpenInstalled(string bundledRoot,IEnumerable<string> installedRoots,IEnumerable<string>? verifiedExternalRoots=null)
     {
         List<Stm32Hal2Catalog> sources=[]; List<string> errors=[];
-        foreach(var path in new[]{bundledRoot}.Concat(installedRoots).Where(Directory.Exists).Distinct(Eq))
+        foreach(var path in (verifiedExternalRoots??[]).Concat(new[]{bundledRoot}).Concat(installedRoots).Where(Directory.Exists).Distinct(Eq))
         {
             try{sources.Add(Open(path));}
             catch(Exception ex) when(IsUnreadableSource(ex))
@@ -30,7 +30,7 @@ public sealed partial class Stm32Hal2Catalog
             var models=series.ToArray();string v=models[0].PackVersion;
             if(!Version.TryParse(v,out var version)||models.Any(x=>!x.Complete||x.PackVersion!=v))
             {errors.Add($"器件包版本或描述数据不完整：{series.Key} {v}");continue;}
-            // Fixed built-in bytes stay authoritative for equal identities.
+            // A previously verified external pack can be reused read-only; bundled files remain the fallback.
             editions.TryAdd(series.Key+"@"+v,(source,models,version));
         }
         if(editions.Count==0)return null;

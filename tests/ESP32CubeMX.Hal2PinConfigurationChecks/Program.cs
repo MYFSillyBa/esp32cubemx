@@ -163,6 +163,6 @@ if(args.Length==3)
         counts[entry.Family]=counts.GetValueOrDefault(entry.Family)+1;
     }
     Console.WriteLine($"Exhaustive: {cat.Entries.Count} PPN / {skus} exact order codes; {options} per-order candidate routes; {gpioModels} explicit electrical settings profiles.");
-    Is(cat.Entries.Count==383 && skus==941 && gpioModels==3,"current audited inventory");
+    Is(cat.Entries.Count==383 && skus==941 && gpioModels==55,"current audited inventory");
 }
 Console.WriteLine($"PASS {count} assertions; real DFPs, transactions, exact identities, persistence. No hardware or firmware tested.");

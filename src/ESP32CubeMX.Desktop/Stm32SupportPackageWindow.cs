@@ -78,7 +78,7 @@ internal sealed class Stm32SupportPackageWindow : Window
         filter.SelectionChanged += (_, _) => Rebuild();
         refresh.Click += async (_, _) => await ExecuteAsync("正在刷新支持包…", async (_, ct) =>
         {
-            rows = await manager.RefreshAsync(ct);
+            rows = await this.manager.RefreshAsync(ct);
         }, "支持包已刷新");
         expand.Click += (_, _) => SetExpanded(true);
         collapse.Click += (_, _) => SetExpanded(false);
@@ -90,7 +90,7 @@ internal sealed class Stm32SupportPackageWindow : Window
         {
             if (selected is not { Available: true, Installed: false, Bundled: false } row) return;
             await ExecuteAsync("正在安装 " + row.Id + " " + row.Version + "…",
-                (p, ct) => manager.InstallAsync(row, p, ct), "安装已完成");
+                (p, ct) => this.manager.InstallAsync(row, p, ct), "安装已完成");
         };
         remove.Click += async (_, _) =>
         {
@@ -101,7 +101,7 @@ internal sealed class Stm32SupportPackageWindow : Window
             finally { confirming = false; SetEnabled(); }
             if (accepted && !closed)
                 await ExecuteAsync("正在卸载 " + row.Id + " " + row.Version + "…",
-                    (_, ct) => manager.UninstallAsync(row.Id, row.Version, ct), "卸载已完成");
+                    (_, ct) => this.manager.UninstallAsync(row.Id, row.Version, ct), "卸载已完成");
         };
         importFile.Click += async (_, _) =>
         {
@@ -124,14 +124,14 @@ internal sealed class Stm32SupportPackageWindow : Window
             catch (Exception ex) { SetStatus("打开文件失败：" + ex.Message, true); }
             finally { confirming = false; SetEnabled(); }
             if (!string.IsNullOrWhiteSpace(file))
-                await ExecuteAsync("正在校验并导入文件…", (p, ct) => manager.ImportFileAsync(file, p, ct), "本地支持包已导入");
+                await ExecuteAsync("正在校验并导入文件…", (p, ct) => this.manager.ImportFileAsync(file, p, ct), "本地支持包已导入");
         };
         importUrl.Click += async (_, _) =>
         {
             if (!Uri.TryCreate(url.Text?.Trim(), UriKind.Absolute, out var address) || address.Scheme != Uri.UriSchemeHttps || !string.IsNullOrEmpty(address.UserInfo))
             { SetStatus("请输入有效的 HTTPS 支持包下载地址。", true); return; }
             await ExecuteAsync("正在校验并导入下载包…",
-                (p, ct) => manager.ImportUrlAsync(address.AbsoluteUri, p, ct), "URL 支持包已导入");
+                (p, ct) => this.manager.ImportUrlAsync(address.AbsoluteUri, p, ct), "URL 支持包已导入");
         };
         url.TextChanged += (_, _) => SetEnabled();
         cancel.Click += (_, _) => { operation?.Cancel(); SetStatus("正在取消，等待包管理器结束操作…"); SetEnabled(); };
@@ -199,7 +199,6 @@ internal sealed class Stm32SupportPackageWindow : Window
             selected = null;
             TreeViewItem? selectedNode = null;
             var visible = rows.Where(Matches).ToArray();
-            TreeViewItem? firstPackage = null;
             foreach (var f in visible.GroupBy(x => x.Family, StringComparer.OrdinalIgnoreCase).OrderBy(x => x.Key, StringComparer.OrdinalIgnoreCase))
             {
                 var family = new TreeViewItem { Header = $"{f.Key}  ·  {f.Count(x => x.Installed || x.Bundled)}/{f.Count()} 个版本", IsExpanded = true };
@@ -212,7 +211,6 @@ internal sealed class Stm32SupportPackageWindow : Window
                     {
                         var version = new TreeViewItem { Header = row.Version + "   " + Label(row), Tag = row };
                         pack.Items.Add(version);
-                        firstPackage ??= version;
                         if (previous is not null && row.Id == previous.Id && row.Version == previous.Version)
                         { selectedNode = version; pack.IsExpanded = true; }
                     }
@@ -285,7 +283,7 @@ internal sealed class Stm32SupportPackageWindow : Window
         controls.Children.Add(Text("卸载 " + row.Id + " " + row.Version + "？", true));
         controls.Children.Add(Text("仅移除 SECubemx 管理的这个支持包版本。不会删除工程、其他版本或 STM32CubeMX 的官方安装。依赖该版本的工程可能需要重新安装。"));
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8 };
-        var no = Action("取消", "SupportPackRemoveCancel"), yes = Action("确认卸载", "SupportPackRemoveConfirm", true);
+        var no = Action("取消", "SupportPackRemoveCancel"); var yes = Action("确认卸载", "SupportPackRemoveConfirm", true);
         no.Click += (_, _) => dialog.Close(false); yes.Click += (_, _) => dialog.Close(true); buttons.Children.Add(no); buttons.Children.Add(yes);
         controls.Children.Add(buttons); dialog.Content = controls;
         return await dialog.ShowDialog<bool>(this);

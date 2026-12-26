@@ -15,7 +15,7 @@ public sealed record Stm32SupportPackageProgress(string Message,long BytesReceiv
 
 /// <summary>Manages only SECubemx-owned packages. Official external repositories and bundled
 /// descriptor packs are discovered read-only. No vendor executable is launched.</summary>
-public sealed class Stm32SupportPackageManager
+public sealed partial class Stm32SupportPackageManager
 {
     private const string FirmwareUrl="https://sw-center.st.com/packs/resource/firmware/";
     private const long MaxDownload=3L*1024*1024*1024,MaxExpanded=10L*1024*1024*1024;
@@ -35,9 +35,6 @@ public sealed class Stm32SupportPackageManager
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"SECubemx","SupportPackages"));
     }
     private static string[] DfpRoots() => new[]{Environment.GetEnvironmentVariable("SECUBEMX_HAL2_DFP_PATH"),Path.Combine(AppContext.BaseDirectory,"data","stm32-hal2")}
-        .Where(p=>!string.IsNullOrWhiteSpace(p)&&Directory.Exists(p)).Select(p=>Path.GetFullPath(p!)).Distinct(Eq).ToArray();
-    private static string[] ExternalRepositories() => new[]{Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"STM32Cube","Repository"),
-        Environment.GetEnvironmentVariable("STM32CUBE_F4_REPOSITORY"),@"C:\STM32Cube_FW",@"D:\STM32Cube_FW"}
         .Where(p=>!string.IsNullOrWhiteSpace(p)&&Directory.Exists(p)).Select(p=>Path.GetFullPath(p!)).Distinct(Eq).ToArray();
     private static string FamilyName(string family)=>family.StartsWith("STM32",StringComparison.OrdinalIgnoreCase)?family.ToUpperInvariant():"STM32"+family.ToUpperInvariant();
     private static bool Reparse(string p)=>(File.GetAttributes(p)&FileAttributes.ReparsePoint)!=0;
@@ -247,19 +244,12 @@ FW.WL3.1.4.0|34e22238714776095ccf52dc4d930cac|43 MB
         var rows=Offers().ToDictionary(o=>(o.Row.Id,o.Row.Version),o=>
             probes.TryGetValue((o.Row.Id,o.Row.Version),out var p)?
                 o.Row with {Available=p.Available, State=p.State, Size=p.Bytes??o.Row.Size}:o.Row);
-        foreach(var dir in ExternalRepositories())
-        foreach(var p in Directory.EnumerateDirectories(dir,"STM32Cube_FW_*",SearchOption.TopDirectoryOnly))
-        {
-            try
-            {
-                var z=FirmwareInfo(p);
-                rows[(z.Id,z.Version)]=Row(z.Family,z.Id,z.Version,"Firmware",true,true,false,p,null,"电脑上已有的完整 SDK，软件只读使用，不会卸载或修改。","外部已安装");
-            }
-            catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or InvalidDataException or XmlException or InvalidOperationException){}
-        }
+        foreach(var item in ExternalFirmware().Concat(ExternalCmsis()))
+            rows[(item.Value.Id,item.Value.Version)]=item.Value;
         foreach(var spec in Specs())
         foreach(var dir in DfpRoots())
         {
+            if(rows.TryGetValue((spec.Id,spec.Version),out var installed)&&installed.Installed)break;
             var p=Path.Combine(dir,spec.Id);if(!Directory.Exists(p))continue;
             try
             {

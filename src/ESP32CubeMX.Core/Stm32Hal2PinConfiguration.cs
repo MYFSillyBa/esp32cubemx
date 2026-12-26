@@ -41,7 +41,7 @@ public sealed class Stm32Hal2PinConfiguration
     private Stm32Hal2PinConfiguration(Stm32Hal2Catalog catalog, Stm32Hal2DeviceEntry selected, string order, string context)
     {
         this.catalog=catalog;
-        Entry = catalog.Entries.SingleOrDefault(e => e.Id == selected.Id)
+        Entry = catalog.ResolveEntry(selected.Id)
             ?? throw new InvalidDataException("所选器件不属于当前 HAL2 数据包。");
         if (!Entry.OrderCodes.Contains(order, StringComparer.Ordinal))
             throw new InvalidDataException("必须选择此器件的完整订购型号。");
@@ -228,7 +228,7 @@ public sealed class Stm32Hal2PinConfiguration
     public static Stm32Hal2PinConfiguration Load(Stm32Hal2Catalog catalog, string path)
     {
         var doc=ReadDocument(FullPath(path,true));
-        var device=catalog.Entries.SingleOrDefault(x=>x.Id==doc.Device)
+        var device=catalog.ResolveEntry(doc.Device)
             ?? throw new InvalidDataException("当前目录不包含工程指定的器件和数据包版本。");
         var result=Create(catalog,device,doc.OrderCode,doc.Context);
         if(doc.Package!=device.Package || doc.Die!=device.DieName || doc.DescriptorFingerprint!=result.fingerprint)

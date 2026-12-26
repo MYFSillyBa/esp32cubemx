@@ -19,7 +19,7 @@ public sealed record Stm32Hal2DeviceEntry(string Id,string ReferenceName,string 
     public bool Complete=>new[]{"pinout","clock","peripherals","DMA","NVIC","EXTI"}
         .All(k=>Descriptors.TryGetValue(k,out var d)&&d.Available);
 }
-public sealed class Stm32Hal2Catalog
+public sealed partial class Stm32Hal2Catalog
 {
     private static readonly StringComparer Eq=StringComparer.OrdinalIgnoreCase;
     private static readonly HashSet<string> SupportedPacks=new(Eq)
@@ -42,18 +42,15 @@ public sealed class Stm32Hal2Catalog
 
     public static Stm32Hal2Catalog? Discover()
     {
-        // Only a deliberately selected data pack or the redistributable bundled
-        // static descriptors are read; no executable/code supplied by ST is run.
+        // The explicit development-data override is still honored. Normal users
+        // get the embedded catalog plus their software-managed, verified packs.
         var configured=Environment.GetEnvironmentVariable("SECUBEMX_HAL2_DFP_PATH");
-        var paths=new[]{configured,Path.Combine(AppContext.BaseDirectory,"data","stm32-hal2")};
-        foreach(var root in paths.Where(p=>!string.IsNullOrWhiteSpace(p)).Distinct(Eq))
+        if(!string.IsNullOrWhiteSpace(configured) && Directory.Exists(configured))
         {
-            if(!Directory.Exists(root))continue;
-            try{var catalog=Open(root!);if(catalog.Entries.Count>0)return catalog;}
-            catch(InvalidDataException){ /* try a distinct data source, never synthesize entries */ }
-            catch(IOException){ }
+            try {return Open(configured);} catch(Exception ex) when(IsUnreadableSource(ex)) { }
         }
-        return null;
+        return OpenInstalled(Path.Combine(AppContext.BaseDirectory,"data","stm32-hal2"),
+            Stm32SupportPackageManager.GetManagedRoots("DFP"));
     }
 
     public static Stm32Hal2Catalog Open(string root)
@@ -255,6 +252,7 @@ public sealed class Stm32Hal2Catalog
 
     public string? ResolveDescriptor(Stm32Hal2DeviceEntry entry,string kind)
     {
+        if(owners.TryGetValue(entry.Id,out var owner))return owner.ResolveDescriptor(entry,kind);
         if(!byId.TryGetValue(entry.Id,out var actual)||!actual.Descriptors.TryGetValue(kind,out var d)||!d.Available)return null;
         return roots.TryGetValue(actual.PackName,out var pack)?SafePath(pack,d.RelativePath):null;
     }

@@ -34,3 +34,33 @@ C(catalog.Diagnostics.Count==10&&catalog.Diagnostics.All(x=>x.Contains("Known up
 C(catalog.Entries.All(e=>e.Descriptors.Values.Where(d=>d.Available).All(d=>d.ActualVersion==d.Version)),"actual descriptor data versions");
 foreach(var d in catalog.Diagnostics)Console.WriteLine(d);
 Console.WriteLine($"{n} HAL2 catalog checks passed; total={timer.ElapsedMilliseconds} ms");
+
+if(args.Length==2)
+{
+    // Use a modified *fixture* pack version in an isolated new directory; do
+    // not edit the bundled official manifests, or label this a real ST release.
+    var family=catalog.Entries.First(e=>e.Family.Contains("C5",StringComparison.Ordinal));
+    var bundled=Path.GetDirectoryName(Directory.GetFiles(Path.Combine(Path.GetFullPath(args[0]),"stm32c5xx-dfp"),"*.pdsc").Single())!;
+    var managed=Path.Combine(Path.GetFullPath(args[1]),"overlay-"+Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(managed);
+    foreach(var file in Directory.EnumerateFiles(bundled,"*",SearchOption.AllDirectories))
+    {
+        var to=Path.Combine(managed,Path.GetRelativePath(bundled,file));
+        Directory.CreateDirectory(Path.GetDirectoryName(to)!);File.Copy(file,to,overwrite:false);
+    }
+    var pdsc=Directory.GetFiles(managed,"*.pdsc").Single();
+    var xml=System.Xml.Linq.XDocument.Load(pdsc);
+    xml.Descendants().First(x=>x.Name.LocalName=="releases").Elements().First(x=>x.Name.LocalName=="release").SetAttributeValue("version","999.0.1");
+    xml.Save(pdsc);
+    var overlay=Stm32Hal2Catalog.OpenInstalled(Path.GetFullPath(args[0]),[managed])!;
+    C(overlay.Entries.Count==catalog.Entries.Count,"one selectable row per actual device, not per installed version");
+    var latest=overlay.Entries.Single(e=>e.ReferenceName==family.ReferenceName);
+    C(latest.PackVersion=="999.0.1","new projects use the newer installed pack");
+    var saved=overlay.ResolveEntry(family.Id)!;
+    C(saved!=null && saved.PackVersion==family.PackVersion,"saved project still resolves exact original version");
+    C(overlay.ResolveDescriptor(latest,"pinout")!.StartsWith(managed+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase),"new device resolves correct installed version files");
+    C(overlay.ResolveDescriptor(saved!,"pinout")==catalog.ResolveDescriptor(family,"pinout"),"original saved device resolves original pack files");
+    var noManaged=Stm32Hal2Catalog.OpenInstalled(Path.GetFullPath(args[0]),[])!;
+    C(noManaged.ResolveEntry(latest.Id) is null && noManaged.Entries.Single(e=>e.ReferenceName==family.ReferenceName).Id==family.Id,"removing a pack restores defaults without reinterpreting saved IDs");
+    Console.WriteLine("PASS installed-pack routing: one unified list, verified versions stay pinned and uninstall restores bundled defaults.");
+}

@@ -65,7 +65,7 @@ internal static class Program
                 Wait(()=>Find<Button>(window,"SupportPackImportFile").IsEnabled,"finish archive import");
                 Check(Find<TextBlock>(window,"SupportPackStatus").Text!.Contains("已导入"),"package import confirmed by core manager");
                 var after=mgr.Snapshot();
-                var newRow=after.Single(x=>x.Installed&&!x.Bundled&&!initial.Any(a=>a.Id==x.Id&&a.Version==x.Version&&a.Installed));
+                var newRow=after.Single(x=>x.Installed&&!x.Bundled&&!initial.Any(a=>a.Id==x.Id&&a.Version==x.Version&&a.Installed&&!a.Bundled));
                 Check(newRow.Installed,"new managed version exists");
                 ChooseRow(window,tree,newRow.Id,newRow.Version);
                 Check(Find<Button>(window,"SupportPackUninstall").IsEnabled,"managed version permits uninstall");
@@ -75,13 +75,13 @@ internal static class Program
                 var confirm=window.OwnedWindows.OfType<Window>().Single(x=>x.Title=="卸载支持包");
                 Click(confirm,Find<Button>(confirm,"SupportPackRemoveCancel"));
                 Wait(()=>Find<Button>(window,"SupportPackUninstall").IsEnabled,"return after cancel");
-                Check(mgr.Snapshot().Any(x=>x.Id==newRow.Id&&x.Version==newRow.Version&&x.Installed),"cancel preserves package");
+                Check(mgr.Snapshot().Any(x=>x.Id==newRow.Id&&x.Version==newRow.Version&&x.Installed&&!x.Bundled),"cancel preserves package");
                 Click(window,Find<Button>(window,"SupportPackUninstall"));
                 Wait(()=>window.OwnedWindows.OfType<Window>().Any(x=>x.Title=="卸载支持包"),"uninstall second confirmation");
                 confirm=window.OwnedWindows.OfType<Window>().Single(x=>x.Title=="卸载支持包");
                 Click(confirm,Find<Button>(confirm,"SupportPackRemoveConfirm"));
                 Wait(()=>Find<Button>(window,"SupportPackImportFile").IsEnabled,"finish removal");
-                Check(!mgr.Snapshot().Any(x=>x.Id==newRow.Id&&x.Version==newRow.Version&&x.Installed),"confirmed uninstall removes only selected version");
+                Check(!mgr.Snapshot().Any(x=>x.Id==newRow.Id&&x.Version==newRow.Version&&x.Installed&&!x.Bundled),"confirmed uninstall removes only selected version");
                 Check(initial.Where(x=>x.Bundled||x.Installed).All(x=>mgr.Snapshot().Any(y=>y.Id==x.Id&&y.Version==x.Version&&y.Installed==x.Installed&&y.Bundled==x.Bundled)),"initial packages retained");
                 Capture(window,"support-pack-uninstalled");
             }

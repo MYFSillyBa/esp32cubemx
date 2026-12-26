@@ -24,6 +24,8 @@ public sealed class Stm32SupportPackageManager
     private static readonly Regex Segment=new(@"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",RegexOptions.CultureInvariant);
     private static readonly HttpClient Http=new(new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false}){Timeout=TimeSpan.FromMinutes(15)};
     private readonly string root;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(string Id,string Version),(bool Available,string State,long? Bytes)> probes=new();
+    private const string TrustedDfpManifestSha="45ACE600A046B7AD5A0E865D84E0EF69292117D1B5E16F6F1AAFBE06DCC1798D";
     private sealed record Offer(Stm32SupportPackageVersion Row,string? Md5,string? Commit);
     private sealed record Receipt(int Schema,string Family,string Id,string Version,string Kind,string Source,string Sha256,string RootName,string Notes);
     private sealed record DfpSpec(string Id,string Family,string Version,string Commit,IReadOnlyDictionary<string,string> Files);
@@ -65,7 +67,10 @@ public sealed class Stm32SupportPackageManager
         {
             string path=Path.Combine(dir,"source-manifest.json");
             if(!File.Exists(path))continue;
-            using var json=JsonDocument.Parse(File.ReadAllBytes(path));
+            var bytes=File.ReadAllBytes(path);
+            // A user-configured search path is not a new source of trusted fingerprints.
+            if(!Eq.Equals(Convert.ToHexString(SHA256.HashData(bytes)),TrustedDfpManifestSha))continue;
+            using var json=JsonDocument.Parse(bytes);
             foreach(var p in json.RootElement.EnumerateObject())
             {
                 string family=p.Name switch {"stm32c5xx-dfp"=>"STM32C5","stm32g5xx-dfp"=>"STM32G5","stm32h7pxx-dfp"=>"STM32H7P",_=>""};
@@ -92,7 +97,7 @@ public sealed class Stm32SupportPackageManager
         long? bytes=null;var sz=Regex.Match(size??"",@"^([0-9.]+)\s*MB$",RegexOptions.IgnoreCase);
         if(sz.Success&&decimal.TryParse(sz.Groups[1].Value,NumberStyles.Number,CultureInfo.InvariantCulture,out var n))bytes=(long)(n*1024*1024);
         return new(Row(FamilyName(fam),"STM32Cube_FW_"+fam,version,"Firmware",false,false,true,url,bytes,
-            "ST official full firmware archive; MD5 from ST release metadata (integrity, not signature). Generation is checked separately for the selected MCU.","可安装"),md5,null);
+            "ST 官方完整固件包；发布目录 MD5 用于完整性校验，不是签名。具体型号的工程生成能力需另行验证。","可安装"),md5,null);
     }
     // Small factual fallback inventory: released base versions and published archive checksums
     // observed in the ST updater index; no license/firmware/archive content is redistributed.
@@ -134,16 +139,21 @@ FW.WL3.1.4.0|34e22238714776095ccf52dc4d930cac|43 MB
         var index=Path.Combine(programFiles,"STMicroelectronics","STM32Cube","STM32CubeMX","db","plugins","updater","STMUpdaterDefinitions.xml");
         if(File.Exists(index))
         {
-            var x=Xml(index);var entries=x.Root?.Element("Firmwares")?.Descendants("PackDescription")??[];
-            foreach(var e in entries)
-                if(FirmwareOffer((string?)e.Attribute("Release")??"",(string?)e.Attribute("ReleaseMD5"),(string?)e.Attribute("ReleaseSize")) is {} o)
-                    known[(o.Row.Id,o.Row.Version)]=o;
+            try
+            {
+                var x=Xml(index);var entries=x.Root?.Element("Firmwares")?.Descendants("PackDescription")??[];
+                foreach(var e in entries)
+                    if(FirmwareOffer((string?)e.Attribute("Release")??"",(string?)e.Attribute("ReleaseMD5"),(string?)e.Attribute("ReleaseSize")) is {} o)
+                        known[(o.Row.Id,o.Row.Version)]=o;
+            }
+            catch(Exception ex)when(ex is IOException or UnauthorizedAccessException or XmlException or InvalidDataException)
+            { /* Offline release seed remains available; external index is optional. */ }
         }
         foreach(var d in Specs())
         {
             string url="https://codeload.github.com/STMicroelectronics/"+d.Id+"/zip/"+d.Commit;
             var o=new Offer(Row(d.Family,d.Id,d.Version,"DFP",false,false,true,url,null,
-                "Official descriptor snapshot; all required descriptor bytes checked with SHA256, pinned compatible version.","可安装"),null,d.Commit);
+                "官方器件描述数据，固定已验证版本并核对所需文件的 SHA256。","可安装"),null,d.Commit);
             known[(d.Id,d.Version)]=o;
         }
         return known.Values;
@@ -151,7 +161,7 @@ FW.WL3.1.4.0|34e22238714776095ccf52dc4d930cac|43 MB
     private static (string Family,string Id,string Version) FirmwareInfo(string dir)
     {
         CheckLinks(dir);
-        var path=Path.Combine(dir,"package.xml"); if(!File.Exists(path))throw new InvalidDataException("Firmware archive lacks its official package.xml.");
+        var path=Path.Combine(dir,"package.xml"); if(!File.Exists(path))throw new InvalidDataException("固件包缺少官方 package.xml 清单。");
         var x=Xml(path); var p=x.Descendants("PackDescription").SingleOrDefault()??throw new InvalidDataException("Invalid firmware manifest.");
         string token=(string?)p.Attribute("Patch")??(string?)p.Attribute("Release")??"";
         var m=FirmwareToken.Match(token);
@@ -169,7 +179,7 @@ FW.WL3.1.4.0|34e22238714776095ccf52dc4d930cac|43 MB
         }
         if(!Directory.Exists(Path.Combine(drivers,"CMSIS","Include"))||
             !Directory.EnumerateFiles(Path.Combine(drivers,"CMSIS","Include"),"core_cm*.h").Any())
-            throw new InvalidDataException("Incomplete native CMSIS core.");
+            throw new InvalidDataException("缺少完整 CMSIS Core。");
         return (FamilyName(fam),"STM32Cube_FW_"+fam,v);
     }
     private static DfpSpec VerifyDfp(string dir)
@@ -179,7 +189,7 @@ FW.WL3.1.4.0|34e22238714776095ccf52dc4d930cac|43 MB
         var x=Xml(pdsc);string name=(string?)x.Root?.Element("name")??"",vendor=(string?)x.Root?.Element("vendor")??"";
         string version=(string?)x.Root?.Element("releases")?.Element("release")?.Attribute("version")??"";
         var spec=Specs().SingleOrDefault(s=>s.Id.Replace('-','_')==name&&s.Version==version&&vendor=="STMicroelectronics")
-            ??throw new InvalidDataException("DFP version is not verified for this application.");
+            ??throw new InvalidDataException("此器件支持包版本尚未验证与本软件兼容。");
         foreach(var (relative,expected) in spec.Files)
         {
             var p=SafeArchivePath(dir,relative);
@@ -192,7 +202,7 @@ FW.WL3.1.4.0|34e22238714776095ccf52dc4d930cac|43 MB
         return spec;
     }
     private string Location(string id,string version)=>Child(Child(root,id),version);
-    private IEnumerable<(Receipt Record,string Data)> Managed()
+    private IEnumerable<(Receipt Record,string Data)> Managed(string? kind=null,string? family=null,string? id=null,string? version=null)
     {
         if(!Directory.Exists(root))yield break;
         CheckLinks(root);
@@ -207,6 +217,8 @@ FW.WL3.1.4.0|34e22238714776095ccf52dc4d930cac|43 MB
                 record=JsonSerializer.Deserialize<Receipt>(File.ReadAllText(marker));
                 if(record?.Schema!=1||!Eq.Equals(Location(record.Id,record.Version),versionFolder)||record.RootName!="data"||
                     !Regex.IsMatch(record.Sha256??"","^[A-Fa-f0-9]{64}$"))continue;
+                if(kind!=null&&record.Kind!=kind||family!=null&&record.Family!=FamilyName(family)||
+                    id!=null&&record.Id!=id||version!=null&&record.Version!=version)continue;
                 data=Path.Combine(versionFolder,"data");if(!Directory.Exists(data)||Reparse(data))continue;
                 if(record.Kind=="Firmware")
                 {
@@ -224,20 +236,24 @@ FW.WL3.1.4.0|34e22238714776095ccf52dc4d930cac|43 MB
             yield return(record!,data!);
         }
     }
-    public string? GetInstalledRoot(string id,string version)=>Managed().FirstOrDefault(m=>m.Record.Id==id&&m.Record.Version==version).Data;
-    public static IReadOnlyList<string> GetManagedRoots(string kind,string? family=null)=>new Stm32SupportPackageManager().Managed()
-        .Where(m=>m.Record.Kind==kind&&(family==null||m.Record.Family==FamilyName(family)))
-        .OrderByDescending(m=>Version.Parse(m.Record.Version)).Select(m=>m.Data).ToArray();
+    public string? GetInstalledRoot(string id,string version)=>Managed(id:id,version:version).FirstOrDefault().Data;
+    public static IReadOnlyList<string> GetManagedRoots(string kind,string? family=null)
+    {
+        try { return new Stm32SupportPackageManager().Managed(kind,family).OrderByDescending(m=>Version.Parse(m.Record.Version)).Select(m=>m.Data).ToArray(); }
+        catch(Exception ex)when(ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException){return [];}
+    }
     public IReadOnlyList<Stm32SupportPackageVersion> Snapshot()
     {
-        var rows=Offers().ToDictionary(o=>(o.Row.Id,o.Row.Version),o=>o.Row);
+        var rows=Offers().ToDictionary(o=>(o.Row.Id,o.Row.Version),o=>
+            probes.TryGetValue((o.Row.Id,o.Row.Version),out var p)?
+                o.Row with {Available=p.Available, State=p.State, Size=p.Bytes??o.Row.Size}:o.Row);
         foreach(var dir in ExternalRepositories())
         foreach(var p in Directory.EnumerateDirectories(dir,"STM32Cube_FW_*",SearchOption.TopDirectoryOnly))
         {
             try
             {
                 var z=FirmwareInfo(p);
-                rows[(z.Id,z.Version)]=Row(z.Family,z.Id,z.Version,"Firmware",true,true,false,p,null,"External complete SDK; read-only in SECubemx.","外部已安装");
+                rows[(z.Id,z.Version)]=Row(z.Family,z.Id,z.Version,"Firmware",true,true,false,p,null,"电脑上已有的完整 SDK，软件只读使用，不会卸载或修改。","外部已安装");
             }
             catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or InvalidDataException or XmlException or InvalidOperationException){}
         }
@@ -248,7 +264,7 @@ FW.WL3.1.4.0|34e22238714776095ccf52dc4d930cac|43 MB
             try
             {
                 _=VerifyDfp(p);
-                rows[(spec.Id,spec.Version)]=Row(spec.Family,spec.Id,spec.Version,"DFP",true,true,false,p,null,"Built-in verified data; not removable.","内置");
+                rows[(spec.Id,spec.Version)]=Row(spec.Family,spec.Id,spec.Version,"DFP",true,true,false,p,null,"内置已核验器件数据，不可卸载。","内置");
                 break;
             }
             catch(Exception ex) when(ex is IOException or InvalidDataException or UnauthorizedAccessException or XmlException or JsonException or InvalidOperationException){}
@@ -257,16 +273,41 @@ FW.WL3.1.4.0|34e22238714776095ccf52dc4d930cac|43 MB
             rows[(m.Id,m.Version)]=Row(m.Family,m.Id,m.Version,m.Kind,true,false,false,m.Source,null,m.Notes+"；SHA256="+m.Sha256,"已安装");
         return rows.Values.OrderBy(r=>r.Family,Eq).ThenBy(r=>r.Kind,Eq).ThenByDescending(r=>Version.TryParse(r.Version,out var v)?v:new Version()).ToArray();
     }
-    public Task<IReadOnlyList<Stm32SupportPackageVersion>> RefreshAsync(CancellationToken cancellationToken=default)
-        =>Task.Run(()=>{cancellationToken.ThrowIfCancellationRequested();return Snapshot();},cancellationToken);
+    public async Task<IReadOnlyList<Stm32SupportPackageVersion>> RefreshAsync(CancellationToken cancellationToken=default)
+    {
+        var offers=await Task.Run(()=>Offers().Where(o=>o.Row.Kind=="Firmware")
+            .GroupBy(o=>o.Row.Id).Select(g=>g.OrderByDescending(o=>Version.Parse(o.Row.Version)).First()).ToArray(),cancellationToken).ConfigureAwait(false);
+        // ST's public release index URL has not been verified. Re-scan the local
+        // vendor index/known release inventory and probe only the newest known base
+        // archive per series. Never call that the newest version available from ST.
+        await Parallel.ForEachAsync(offers,new ParallelOptions{MaxDegreeOfParallelism=8,CancellationToken=cancellationToken},async (o,ct)=>
+        {
+            using var limited=CancellationTokenSource.CreateLinkedTokenSource(ct);limited.CancelAfter(TimeSpan.FromSeconds(6));
+            try
+            {
+                using var request=new HttpRequestMessage(HttpMethod.Head,AllowedUrl(o.Row.Source));
+                using var response=await Http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,limited.Token).ConfigureAwait(false);
+                string? media=response.Content.Headers.ContentType?.MediaType;
+                bool zip=response.IsSuccessStatusCode&&media is ("application/x-zip-compressed" or "application/zip" or "application/octet-stream");
+                if((int)response.StatusCode is >=300 and <400)
+                    probes[(o.Row.Id,o.Row.Version)]=(true,"官方重定向（安装时校验）",null);
+                else probes[(o.Row.Id,o.Row.Version)]=(zip,zip?"在线可下载":"官方链接当前不可用",zip?response.Content.Headers.ContentLength:null);
+            }
+            catch(Exception ex)when(!ct.IsCancellationRequested&&ex is (HttpRequestException or OperationCanceledException))
+            {
+                probes[(o.Row.Id,o.Row.Version)]=(true,"离线索引（未验证连接）",null);
+            }
+        }).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();return Snapshot();
+    }
 
     private static string SafeArchivePath(string dest,string relative)
     {
         if(string.IsNullOrWhiteSpace(relative)||Path.IsPathRooted(relative)||relative.Contains(':')||relative.Contains('\\'))
-            throw new InvalidDataException("Unsafe archive entry.");
-        var parts=relative.Split('/');if(parts.Any(p=>p.Length==0||p is "." or ".."||p.EndsWith('.')||p.EndsWith(' ')||
+            throw new InvalidDataException("压缩包内存在不安全路径。");
+        var parts=relative.Split('/');if(parts.Any(p=>p.Length==0||p is "." or ".."||p.StartsWith(' ')||p.EndsWith('.')||p.EndsWith(' ')||
             p.Any(c=>c<32||"<>:\"|?*".Contains(c))||
-            Regex.IsMatch(p,@"^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)",RegexOptions.IgnoreCase)))
+            Regex.IsMatch(p,@"^(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9¹²³]|LPT[1-9¹²³])(?:\s*\.|\s*$)",RegexOptions.IgnoreCase)))
             throw new InvalidDataException("Unsafe archive entry path: "+relative);
         string p=Path.GetFullPath(Path.Combine(dest,Path.Combine(parts)));
         if(!p.StartsWith(Path.GetFullPath(dest).TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar)+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))
@@ -277,7 +318,7 @@ FW.WL3.1.4.0|34e22238714776095ccf52dc4d930cac|43 MB
     {
         using var fs=File.OpenRead(zip); if(fs.Length>MaxDownload)throw new InvalidDataException("Archive exceeds supported size.");
         using var arc=new ZipArchive(fs,ZipArchiveMode.Read);
-        if(arc.Entries.Count==0||arc.Entries.Count>250000)throw new InvalidDataException("Invalid archive entry count.");
+        if(arc.Entries.Count==0||arc.Entries.Count>250000)throw new InvalidDataException("压缩包条目数量不正确。");
         var paths=new HashSet<string>(Eq);long total=0;
         foreach(var e in arc.Entries)
         {
@@ -287,7 +328,7 @@ FW.WL3.1.4.0|34e22238714776095ccf52dc4d930cac|43 MB
             int unix=(e.ExternalAttributes>>16)&0xf000;
             if(unix!=0&&unix!=0x8000&&unix!=0x4000||(e.ExternalAttributes&(int)FileAttributes.ReparsePoint)!=0)
                 throw new InvalidDataException("Archive contains symbolic link or special device.");
-            total=checked(total+e.Length);if(total>MaxExpanded)throw new InvalidDataException("Archive expands beyond supported storage limit.");
+            total=checked(total+e.Length);if(total>MaxExpanded)throw new InvalidDataException("解包大小超过支持上限。");
         }
         long written=0;byte[] buf=new byte[128*1024];
         foreach(var e in arc.Entries)
@@ -311,9 +352,9 @@ FW.WL3.1.4.0|34e22238714776095ccf52dc4d930cac|43 MB
     {
         if(!Uri.TryCreate(value,UriKind.Absolute,out var uri)||uri.Scheme!="https"||!uri.IsDefaultPort||uri.UserInfo.Length!=0||
             uri.Host is not ("sw-center.st.com" or "www.st.com" or "developer.st.com" or "codeload.github.com" or "github.com"))
-            throw new InvalidDataException("Only official HTTPS STM32 package sources are allowed.");
+            throw new InvalidDataException("URL 仅允许 STM32 官方 HTTPS 来源。");
         if((uri.Host is "github.com" or "codeload.github.com")&&!uri.AbsolutePath.StartsWith("/STMicroelectronics/",StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("Only STMicroelectronics' official repositories are permitted.");
+            throw new InvalidDataException("GitHub URL 仅允许 STMicroelectronics 官方仓库。");
         return uri;
     }
     private static async Task Download(string source,string path,IProgress<Stm32SupportPackageProgress>? progress,CancellationToken ct)
@@ -365,8 +406,16 @@ FW.WL3.1.4.0|34e22238714776095ccf52dc4d930cac|43 MB
         Directory.CreateDirectory(staging);
         try
         {
-            ct.ThrowIfCancellationRequested();string zip=local??Path.Combine(staging,"download.zip");
+            ct.ThrowIfCancellationRequested();string zip=Path.Combine(staging,"archive.zip");
             if(local==null)await Download(url!,zip,progress,ct).ConfigureAwait(false);
+            else
+            {
+                // Keep the exact same immutable staged bytes for checksums and extraction.
+                using var input=new FileStream(local,FileMode.Open,FileAccess.Read,FileShare.Read,128*1024,true);
+                if(input.Length>MaxDownload)throw new InvalidDataException("支持包超过大小限制。");
+                using var copy=new FileStream(zip,FileMode.CreateNew,FileAccess.Write,FileShare.None,128*1024,true);
+                await input.CopyToAsync(copy,ct).ConfigureAwait(false);
+            }
             string sha,md5;
             using(var fs=File.OpenRead(zip))
             {
@@ -374,30 +423,30 @@ FW.WL3.1.4.0|34e22238714776095ccf52dc4d930cac|43 MB
                 sha=Convert.ToHexString(await SHA256.HashDataAsync(fs,ct).ConfigureAwait(false));fs.Position=0;
                 md5=Convert.ToHexString(await MD5.HashDataAsync(fs,ct).ConfigureAwait(false));
             }
-            if(expected?.Md5 is {} digest&&!Eq.Equals(digest,md5))throw new InvalidDataException("Official archive MD5 does not match; package not installed.");
+            if(expected?.Md5 is {} digest&&!Eq.Equals(digest,md5))throw new InvalidDataException("官方 MD5 校验不匹配，未安装支持包。");
             Directory.CreateDirectory(data);await Extract(zip,data,progress,ct).ConfigureAwait(false);ct.ThrowIfCancellationRequested();
             bool IsDfp(string dir)=>Directory.EnumerateFiles(dir,"*.pdsc",SearchOption.TopDirectoryOnly).Any(p=>Path.GetFileName(p).Contains("_dfp",StringComparison.OrdinalIgnoreCase));
             bool Identity(string dir)=>File.Exists(Path.Combine(dir,"package.xml"))||IsDfp(dir);
             var roots=new[]{data}.Concat(Directory.EnumerateDirectories(data)).Where(Identity).ToArray();
-            if(roots.Length!=1)throw new InvalidDataException("Expected exactly one full firmware or verified DFP root.");
+            if(roots.Length!=1)throw new InvalidDataException("支持包应含一个完整固件或已核验器件包根目录。");
             string found=roots[0];string family,id,version,kind,notes;
             if(IsDfp(found))
             {
                 var spec=VerifyDfp(found);(family,id,version,kind)=(spec.Family,spec.Id,spec.Version,"DFP");
-                notes="Verified official descriptor hashes and exact compatible pack version.";
+                notes="官方器件描述哈希和精确兼容版本均已核验。";
             }
             else
             {
                 (family,id,version)=FirmwareInfo(found);kind="Firmware";
                 var known=Offers().FirstOrDefault(o=>o.Row.Id==id&&o.Row.Version==version&&Eq.Equals(o.Md5,md5));
-                if(url!=null&&known is null)throw new InvalidDataException("Online firmware archive has no matching official checksum.");
-                notes=known is null?"User-selected local SDK; layout and manifest validated, vendor checksum not confirmed.":
-                    "Official archive MD5 matched; SHA256 recorded; generation coverage depends on MCU.";
+                if(url!=null&&known is null)throw new InvalidDataException("在线固件包没有匹配的官方校验值。");
+                notes=known is null?"用户选择的本地 SDK；结构和版本已验证，未确认官方校验值。":
+                    "官方包 MD5 已匹配，并记录 SHA256；工程生成取决于具体芯片。";
             }
             if(expected!=null&&(expected.Row.Id,expected.Row.Version,expected.Row.Kind)!=(id,version,kind))
-                throw new InvalidDataException("Downloaded package identity differs from selected package.");
+                throw new InvalidDataException("下载包与选择的版本或系列不一致。");
             string dest=Location(id,version);CheckLinks(dest);
-            if(Directory.Exists(dest)||File.Exists(dest))throw new IOException("This managed package version is already installed.");
+            if(Directory.Exists(dest)||File.Exists(dest))throw new IOException("该版本已在软件管理的仓库中安装。");
             string install=Path.Combine(staging,"install");Directory.CreateDirectory(install);
             Directory.Move(found,Path.Combine(install,"data"));
             File.WriteAllText(Path.Combine(install,"manifest.json"),JsonSerializer.Serialize(new Receipt(1,family,id,version,kind,url??"Local archive",sha,"data",notes)));
@@ -410,13 +459,13 @@ FW.WL3.1.4.0|34e22238714776095ccf52dc4d930cac|43 MB
     public Task InstallAsync(Stm32SupportPackageVersion row,IProgress<Stm32SupportPackageProgress>? progress=null,CancellationToken cancellationToken=default)
     {
         var offer=Offers().SingleOrDefault(o=>o.Row.Id==row.Id&&o.Row.Version==row.Version&&o.Row.Kind==row.Kind&&o.Row.Available)
-            ??throw new InvalidDataException("Unknown official package selection.");
+            ??throw new InvalidDataException("未识别到官方支持包选项。");
         return Task.Run(()=>InstallArchive(null,offer.Row.Source,offer,progress,cancellationToken),cancellationToken);
     }
     public Task ImportFileAsync(string path,IProgress<Stm32SupportPackageProgress>? progress=null,CancellationToken cancellationToken=default)
     {
         string file=Path.GetFullPath(path);
-        if(!File.Exists(file)||Path.GetExtension(file).ToLowerInvariant() is not (".zip" or ".pack"))throw new InvalidDataException("Select a complete STM32 ZIP or DFP .pack archive.");
+        if(!File.Exists(file)||Path.GetExtension(file).ToLowerInvariant() is not (".zip" or ".pack"))throw new InvalidDataException("请选择完整 STM32 ZIP 或 DFP .pack 包。");
         return Task.Run(()=>InstallArchive(file,null,null,progress,cancellationToken),cancellationToken);
     }
     public Task ImportUrlAsync(string url,IProgress<Stm32SupportPackageProgress>? progress=null,CancellationToken cancellationToken=default)
@@ -428,7 +477,7 @@ FW.WL3.1.4.0|34e22238714776095ccf52dc4d930cac|43 MB
     public Task UninstallAsync(string id,string version,CancellationToken cancellationToken=default)=>Task.Run(()=>
     {
         cancellationToken.ThrowIfCancellationRequested();string dir=Location(id,version);CheckLinks(dir);
-        if(!Managed().Any(m=>m.Record.Id==id&&m.Record.Version==version))throw new InvalidDataException("Only a valid SECubemx-owned package may be removed.");
+        if(!Managed(id:id,version:version).Any())throw new InvalidDataException("只能卸载由 SECubemx 自主管理且身份验证通过的包。");
         string trash=Child(root,"removed-"+Guid.NewGuid().ToString("N"));
         // An atomic rename removes it from the active set before cleanup. If cleanup
         // fails, the remaining files stay in the owned quarantine, never elsewhere.

@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Content Include="../../data/stm32-hal2/**/*" Link="data/stm32-hal2/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../../src/ESP32CubeMX.Core/ESP32CubeMX.Core.csproj" />
   </ItemGroup>
 </Project>

@@ -69,5 +69,29 @@ if(args.Length==2)
     C(external.Entries.Count==383 && external.ResolveEntry(family.Id)!=null,"external pack is part of the same catalog, with no duplicate device rows");
     C(external.ResolveDescriptor(family,"pinout")!.StartsWith(managed+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase),"identical verified external descriptor is reused without copying");
     C(Directory.Exists(bundled)&&Directory.Exists(managed),"source and standalone fixture remain untouched");
+    // Exercise the application's normal Discover() path against an external CMSIS
+    // pack. No copying/installing by the app, no managed-package writes and no
+    // treating the separate test-data override as the actual discovery mechanism.
+    string cmsis=Path.Combine(Path.GetFullPath(args[1]),"cmsis-"+Guid.NewGuid().ToString("N"));
+    string extPack=Path.Combine(cmsis,"STMicroelectronics",family.PackName,family.PackVersion);
+    Directory.CreateDirectory(Path.GetDirectoryName(extPack)!);Directory.Move(managed,extPack);
+    string? savedCmsis=Environment.GetEnvironmentVariable("CMSIS_PACK_ROOT"),
+        savedOverride=Environment.GetEnvironmentVariable("SECUBEMX_HAL2_DFP_PATH");
+    try
+    {
+        Environment.SetEnvironmentVariable("CMSIS_PACK_ROOT",cmsis);
+        Environment.SetEnvironmentVariable("SECUBEMX_HAL2_DFP_PATH",null);
+        var automatic=Stm32Hal2Catalog.Discover()!;
+        C(automatic.Entries.Count==383,"app discovers an external exact pack automatically without duplicate devices");
+        var path=automatic.ResolveDescriptor(family,"pinout")!;
+        C(path.StartsWith(extPack+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase),"app reads H7P pinout from external CMSIS root without import");
+        var document=Stm32Hal2PinConfiguration.Create(automatic,automatic.ResolveEntry(family.Id)!,family.OrderCodes[0],"NoTZ");
+        C(document.Entry.Id==family.Id,"native configuration opens directly from external support pack");
+    }
+    finally
+    {
+        Environment.SetEnvironmentVariable("CMSIS_PACK_ROOT",savedCmsis);
+        Environment.SetEnvironmentVariable("SECUBEMX_HAL2_DFP_PATH",savedOverride);
+    }
     Console.WriteLine("PASS installed-pack routing: one unified list, verified versions stay pinned and uninstall restores bundled defaults.");
 }

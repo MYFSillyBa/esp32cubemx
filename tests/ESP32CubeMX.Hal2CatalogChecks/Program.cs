@@ -39,8 +39,8 @@ if(args.Length==2)
 {
     // Use a modified *fixture* pack version in an isolated new directory; do
     // not edit the bundled official manifests, or label this a real ST release.
-    var family=catalog.Entries.First(e=>e.Family.Contains("C5",StringComparison.Ordinal));
-    var bundled=Path.GetDirectoryName(Directory.GetFiles(Path.Combine(Path.GetFullPath(args[0]),"stm32c5xx-dfp"),"*.pdsc").Single())!;
+    var family=catalog.Entries.First(e=>e.Family.Contains("H7P",StringComparison.Ordinal));
+    var bundled=Path.GetDirectoryName(Directory.GetFiles(Path.Combine(Path.GetFullPath(args[0]),"stm32h7pxx-dfp"),"*.pdsc").Single())!;
     var managed=Path.Combine(Path.GetFullPath(args[1]),"overlay-"+Guid.NewGuid().ToString("N"));
     Directory.CreateDirectory(managed);
     foreach(var file in Directory.EnumerateFiles(bundled,"*",SearchOption.AllDirectories))
@@ -50,7 +50,7 @@ if(args.Length==2)
     }
     var pdsc=Directory.GetFiles(managed,"*.pdsc").Single();
     var xml=System.Xml.Linq.XDocument.Load(pdsc);
-    xml.Descendants().First(x=>x.Name.LocalName=="releases").Elements().First(x=>x.Name.LocalName=="release").SetAttributeValue("version","999.0.1");
+    xml.Root!.Elements().Single(x=>x.Name.LocalName=="releases").Elements().First(x=>x.Name.LocalName=="release").SetAttributeValue("version","999.0.1");
     xml.Save(pdsc);
     var overlay=Stm32Hal2Catalog.OpenInstalled(Path.GetFullPath(args[0]),[managed])!;
     C(overlay.Entries.Count==catalog.Entries.Count,"one selectable row per actual device, not per installed version");

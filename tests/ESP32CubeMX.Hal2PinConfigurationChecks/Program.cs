@@ -50,13 +50,13 @@ foreach(var pack in new[]{"stm32c5xx_dfp","stm32g5xx_dfp","stm32h7pxx_dfp"})
     trial.Assign(first);Reject(()=>trial.Assign(second),"duplicate AF signal");Is(trial.Routes.Count==1&&!trial.Routes.Contains(second),"duplicate atomic");
     Is(cfg.Undo()&&cfg.Routes.Contains(gpio),"undo restore GPIO");
     Is(cfg.Remove(other.Position)&&!cfg.Routes.Contains(other)&&cfg.Undo()&&cfg.Routes.Contains(other),"clear undo");
-    string file=Path.Combine(scratch,entry.ReferenceName+".stm2mx");
+    string file=Path.Combine(scratch,entry.ReferenceName+".stmx");
     cfg.Save(file);cfg.Save(file);
     var read=Stm32Hal2PinConfiguration.Load(cat,file);
     Is(read.Entry.Id==entry.Id&&read.OrderCode==sku&&read.Context=="NoTZ"&&read.Routes.SequenceEqual(cfg.Routes)&&!read.CanUndo,"round trip");
     Reject(()=>cfg.Save(Path.Combine(scratch,"do-not-touch.ioc")),"old format");
     var json=JsonNode.Parse(File.ReadAllText(file))!.AsObject();
-    var bad=Path.Combine(scratch,"tampered.stm2mx");
+    var bad=Path.Combine(scratch,"tampered.stmx");
     foreach(string key in new[]{"DescriptorFingerprint","Die","Package","Device","OrderCode","Context","Format"})
     {
         var copy=json.DeepClone();copy[key]="WRONG";File.WriteAllText(bad,copy.ToJsonString());
@@ -93,16 +93,52 @@ foreach(var sku in new[]{"STM32C531CBT6","STM32G553CBT6","STM32H7P4VGT6"})
     cfg.Remove(pa9);Is(cfg.GetGpio(pa9)==null&&cfg.Undo()&&cfg.GetGpio(pa9)==expected,"remove/undo electrical state");
     cfg.Assign(uart);cfg.Assign(gpio);Is(cfg.GetGpio(pa9)==null,"fresh GPIO not inferred from history");
     cfg.SetGpio(pa9,expected);
-    string path=Path.Combine(scratch,sku+".stm2mx");cfg.Save(path);
+    string path=Path.Combine(scratch,sku+".stmx");cfg.Save(path);
     var read=Stm32Hal2PinConfiguration.Load(cat,path);
     Is(!read.CanUndo&&read.Routes.SequenceEqual(cfg.Routes)&&read.GetGpio(pa9)==expected,"roundtrip electrical state");
     var json=JsonNode.Parse(File.ReadAllText(path))!;
     json["Gpio"]![pa9]!["Mode"]="unsupported";File.WriteAllText(path,json.ToJsonString());
     Reject(()=>Stm32Hal2PinConfiguration.Load(cat,path),"tampered electrical state");
-    cfg.Save(path);json=JsonNode.Parse(File.ReadAllText(path))!;json.AsObject().Remove("Gpio");File.WriteAllText(path,json.ToJsonString());
+    Reject(()=>cfg.Save(path),"tampered HAL2 file cannot be overwritten"); path=Path.Combine(scratch,sku+"-copy.stmx"); cfg.Save(path);json=JsonNode.Parse(File.ReadAllText(path))!;json.AsObject().Remove("Gpio");File.WriteAllText(path,json.ToJsonString());
     Is(Stm32Hal2PinConfiguration.Load(cat,path).GetGpio(pa9)==null,"legacy routes have no implicit settings");
     Console.WriteLine($"{sku}/{entry.Package}: exact explicit electrical GPIO profiles pass");
 }
+var testEntry=cat.Entries.First(e=>e.PackName=="stm32c5xx_dfp");
+var testCfg=Stm32Hal2PinConfiguration.Create(cat,testEntry,testEntry.OrderCodes[0],"NoTZ");
+string unified=Path.Combine(scratch,"hal2.stmx"), legacy=Path.Combine(scratch,"legacy.stmx"), official=Path.Combine(scratch,"official.stmx"), old=Path.Combine(scratch,"old.stm2mx");
+testCfg.Save(unified);
+File.Copy(unified,old);
+Is(Stm32Hal2PinConfiguration.Load(cat,old).Entry.Id==testEntry.Id,"old internal extension remains readable");
+Reject(()=>testCfg.Save(old),"old extension not saved");
+var l=new Stm32ProjectConfig();
+var o=new Stm32OfficialProject{DeviceId="STM32H723VGT6",ReferenceName="STM32H723VGT6"};
+Stm32ProjectStore.Save(l,legacy); Stm32OfficialProjectStore.Save(o,official);
+Is(Stm32ProjectFileFormat.Detect(unified)==Stm32ProjectFormat.Hal2,"HAL2 routed by content");
+Is(Stm32ProjectFileFormat.Detect(legacy)==Stm32ProjectFormat.Legacy,"legacy routed by content");
+Is(Stm32ProjectFileFormat.Detect(official)==Stm32ProjectFormat.Official,"official routed by content");
+var allFiles=new[]{unified,legacy,official};
+var before=allFiles.ToDictionary(p=>p,File.ReadAllText);
+Reject(()=>Stm32ProjectStore.Save(l,unified),"legacy cannot overwrite HAL2");
+Reject(()=>Stm32ProjectStore.Save(l,official),"legacy cannot overwrite official");
+Reject(()=>Stm32OfficialProjectStore.Save(o,unified),"official cannot overwrite HAL2");
+Reject(()=>Stm32OfficialProjectStore.Save(o,legacy),"official cannot overwrite legacy");
+Reject(()=>testCfg.Save(legacy),"HAL2 cannot overwrite legacy");
+Reject(()=>testCfg.Save(official),"HAL2 cannot overwrite official");
+foreach(var p in allFiles)Is(File.ReadAllText(p)==before[p],"cross-format failures preserve files");
+Reject(()=>Stm32ProjectStore.Load(unified),"legacy cannot load HAL2");
+Reject(()=>Stm32OfficialProjectStore.Load(unified),"official cannot load HAL2");
+string malformed=Path.Combine(scratch,"unsupported.stmx");
+foreach(string raw in new[]{"{", "{}", "{\"FormatVersion\":100}", "{\"Format\":\"SECubemx.HAL2.PinRouting/2\"}", "{\"FormatVersion\":2,\"formatversion\":1}"})
+{
+    File.WriteAllText(malformed,raw);
+    Reject(()=>testCfg.Save(malformed),"HAL2 protects unrecognized content");
+    Reject(()=>Stm32ProjectStore.Save(l,malformed),"legacy protects unrecognized content");
+    Reject(()=>Stm32OfficialProjectStore.Save(o,malformed),"official protects unrecognized content");
+    Is(File.ReadAllText(malformed)==raw,"unrecognized content unchanged");
+}
+Stm32ProjectStore.Save(l,legacy);Stm32OfficialProjectStore.Save(o,official);testCfg.Save(unified);
+Is(Stm32ProjectStore.Load(legacy).Target==l.Target&&Stm32OfficialProjectStore.Load(official).DeviceId==o.DeviceId,"normal same-format update");
+
 if(args.Length==3)
 {
     int skus=0, options=0, gpioModels=0; var counts=new Dictionary<string,int>();

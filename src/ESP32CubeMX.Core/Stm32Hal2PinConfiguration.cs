@@ -6,7 +6,11 @@ using System.Text.Json.Serialization;
 
 namespace ESP32CubeMX.Core;
 
-/// <summary>Versioned pin-routing intent, NOT a HAL project, pin electrical configuration,
+/// <summary>Explicit electrical intent. OutputPushPull is always low speed in this
+/// profile; InitialHigh is mandatory for output and must be absent on input.</summary>
+public sealed record Stm32Hal2GpioSettings(string Mode,string Pull,bool? InitialHigh);
+
+/// <summary>Versioned pin-routing intent, NOT a full HAL project,
 /// peripheral mode, or register/firmware generator. Reject routes not witnessed on this SKU.</summary>
 public sealed class Stm32Hal2PinConfiguration
 {
@@ -18,10 +22,12 @@ public sealed class Stm32Hal2PinConfiguration
         RespectRequiredConstructorParameters = true, RespectNullableAnnotations = true
     };
     private sealed record Document(string Format, string Device, string OrderCode, string Context,
-        string Package, string Die, string DescriptorFingerprint, Stm32Hal2Route[] Routes);
+        string Package, string Die, string DescriptorFingerprint, Stm32Hal2Route[] Routes, Dictionary<string,Stm32Hal2GpioSettings>? Gpio = null);
     private readonly IReadOnlyDictionary<string,Stm32Hal2Route[]> candidates;
     private List<Stm32Hal2Route> routes = [];
-    private readonly LinkedList<List<Stm32Hal2Route>> history = new();
+    private Dictionary<string,Stm32Hal2GpioSettings> gpio = new(StringComparer.Ordinal);
+    private sealed record State(List<Stm32Hal2Route> Routes, Dictionary<string,Stm32Hal2GpioSettings> Gpio);
+    private readonly LinkedList<State> history = new();
     private readonly string fingerprint;
     public Stm32Hal2DeviceEntry Entry { get; }
     public string OrderCode { get; }
@@ -133,11 +139,37 @@ public sealed class Stm32Hal2PinConfiguration
                 throw new InvalidDataException("该复用信号已由另一个引脚使用："+route.Signal);
         }
     }
+    // These exact PPN/RPN/package triples were compiled against their native HAL2 SDKs.
+    // No global default: even supported routes do not gain settings until explicitly set.
+    private bool ElectricalProfile => (Entry.Ppn,OrderCode,Entry.Package) is
+        ("STM32C531CBTx","STM32C531CBT6","LQFP48") or
+        ("STM32G553CBTx","STM32G553CBT6","LQFP48") or
+        ("STM32H7P4VGTx","STM32H7P4VGT6","LQFP100");
+    public bool SupportsGpioSettings(string position) => ElectricalProfile &&
+        routes.Any(r=>r.Position==position && r.Signal=="GPIO" && r.Alternate==null);
+    public Stm32Hal2GpioSettings? GetGpio(string position) => gpio.GetValueOrDefault(position);
+    public void SetGpio(string position, Stm32Hal2GpioSettings settings)
+    {
+        if (!SupportsGpioSettings(position) || settings==null || settings.Pull is not ("None" or "Up" or "Down") ||
+            !(settings.Mode=="Input" && settings.InitialHigh==null ||
+              settings.Mode=="OutputPushPull" && settings.InitialHigh.HasValue))
+            throw new InvalidDataException("此订购型号、引脚路径或显式 GPIO 电气参数组合未得到确认。");
+        if (GetGpio(position)==settings) return;
+        var next=new Dictionary<string,Stm32Hal2GpioSettings>(gpio,StringComparer.Ordinal){ [position]=settings };
+        Remember(); gpio=next;
+    }
+    private void Remember()
+    {
+        if (history.Count>=64) history.RemoveFirst();
+        history.AddLast(new State(routes,gpio));
+    }
     private void Replace(List<Stm32Hal2Route> next)
     {
         Check(next);
-        if (history.Count>=64) history.RemoveFirst();
-        history.AddLast(routes); routes=next;
+        Remember();
+        gpio=next.Where(r=>r.Signal=="GPIO" && r.Alternate==null && gpio.ContainsKey(r.Position))
+            .ToDictionary(r=>r.Position,r=>gpio[r.Position],StringComparer.Ordinal);
+        routes=next;
     }
     public void Assign(Stm32Hal2Route route)
     {
@@ -154,7 +186,7 @@ public sealed class Stm32Hal2PinConfiguration
     public bool Undo()
     {
         if (history.Last is not {} last) return false;
-        routes=last.Value; history.RemoveLast(); return true;
+        routes=last.Value.Routes; gpio=last.Value.Gpio; history.RemoveLast(); return true;
     }
     private static string FullPath(string path)
     {
@@ -181,7 +213,7 @@ public sealed class Stm32Hal2PinConfiguration
         var full=FullPath(path);
         bool exists=File.Exists(full);
         if (exists && ReadDocument(full).Format!=Format) throw new InvalidDataException("不覆盖其他格式的文件。");
-        var doc=new Document(Format,Entry.Id,OrderCode,Context,Entry.Package,Entry.DieName,fingerprint,routes.ToArray());
+        var doc=new Document(Format,Entry.Id,OrderCode,Context,Entry.Package,Entry.DieName,fingerprint,routes.ToArray(),gpio);
         string tmp=Path.Combine(Path.GetDirectoryName(full)!,"."+Guid.NewGuid().ToString("N")+".tmp");
         using (var fs=new FileStream(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None))
         {
@@ -199,6 +231,12 @@ public sealed class Stm32Hal2PinConfiguration
         if(doc.Package!=device.Package || doc.Die!=device.DieName || doc.DescriptorFingerprint!=result.fingerprint)
             throw new InvalidDataException("工程记录的封装、数据包或描述指纹不匹配。");
         result.Check(doc.Routes); result.routes=doc.Routes.ToList();
+        if (doc.Gpio is {} settings)
+        {
+            if(settings.Count>doc.Routes.Length) throw new InvalidDataException("GPIO 设置与工程引脚数量不一致。");
+            foreach(var pair in settings) result.SetGpio(pair.Key,pair.Value);
+            result.history.Clear();
+        }
         return result;
     }
 }

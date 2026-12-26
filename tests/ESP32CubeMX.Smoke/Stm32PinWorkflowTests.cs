@@ -118,7 +118,7 @@ internal static class Stm32PinWorkflowTests
             Stm32IocDocument.ActivePins("Mcu.PinsNb=unknown\n"+rawPins).Count==2&&
             Stm32IocDocument.ActivePins("Mcu.PinsNb=-1\n"+rawPins).Count==2,
             "legacy IOC files without a usable active pin count retain their actual listed pins");
-        var project=new Stm32OfficialProject{InitialIoc="Mcu.Pin0=PA9\nPA9.Signal=GPXTI9\nSH.GPXTI9.0=GPIO_EXTI9\nSH.GPXTI9.ConfNb=1\nPA9.GPIO_Label=OLD\n"};
+        var project=new Stm32OfficialProject{DeviceId="STM32F407VGTx",ReferenceName="STM32F407VGTx",InitialIoc="Mcu.Pin0=PA9\nPA9.Signal=GPXTI9\nSH.GPXTI9.0=GPIO_EXTI9\nSH.GPXTI9.ConfNb=1\nPA9.GPIO_Label=OLD\n"};
         Check(Stm32OfficialPinEditing.Assignments(project)["PA9"]=="GPIO_EXTI9"&&Stm32OfficialPinEditing.Labels(project)["PA9"]=="OLD","imported IOC pin selection and label visible before official validation");
         project.Actions.Add(new(Stm32OfficialActionKind.Pin,"PA9","GPIO_Output"));
         project.Actions.Add(new(Stm32OfficialActionKind.GpioParameter,"PA9","GPIO_Label","STATUS"));

@@ -130,6 +130,8 @@ public static class Stm32OfficialProjectStore
     {
         ArgumentNullException.ThrowIfNull(project);
         if (string.IsNullOrWhiteSpace(file)) throw new ArgumentException("Project file is required.", nameof(file));
+        if(string.IsNullOrWhiteSpace(project.DeviceId)||string.IsNullOrWhiteSpace(project.ReferenceName))
+            throw new InvalidDataException("工程缺少精确的 STM32 器件身份，未写入文件。");
         if(File.Exists(file)) _=Load(file);
         project.FormatVersion = CurrentFormatVersion;
         project.Actions ??= [];

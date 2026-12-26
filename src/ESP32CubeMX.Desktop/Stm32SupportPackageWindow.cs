@@ -145,7 +145,7 @@ internal sealed class Stm32SupportPackageWindow : Window
             }
         };
         Closed += (_, _) => { closed = true; operation?.Cancel(); };
-        Reload("已读取本机及随软件提供的支持包。");
+        Reload("已读取本机及随软件提供的支持包索引；已列出的可安装版本仍需验证实际下载。");
     }
 
     private static T Id<T>(T control, string name) where T : Control { AutomationProperties.SetAutomationId(control, name); return control; }

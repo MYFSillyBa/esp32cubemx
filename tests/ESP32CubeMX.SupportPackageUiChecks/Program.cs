@@ -45,6 +45,14 @@ internal static class Program
             Check(tree.Items.Count==0&&Find<TextBlock>(window,"SupportPackSummary").Text!.Contains("无匹配"),"search shows empty result");
             search.Text="";Pump();
             Check(tree.Items.Count>0,"clearing search restores packs");
+            var filter=Find<ComboBox>(window,"SupportPackFilter");
+            filter.SelectedIndex=1;Pump();
+            Check(tree.Items.OfType<TreeViewItem>().SelectMany(f=>f.Items.OfType<TreeViewItem>()).SelectMany(p=>p.Items.OfType<TreeViewItem>()).All(x=>x.Tag is Stm32SupportPackageVersion v&&(v.Installed||v.Bundled)),"installed filter excludes available-only rows");
+            filter.SelectedIndex=0;Pump();
+            Click(window,Find<Button>(window,"SupportPackRefresh"));
+            Wait(()=>Find<Button>(window,"SupportPackRefresh").IsEnabled,"finish supported index refresh");
+            Check(Find<TextBlock>(window,"SupportPackStatus").Text!.Contains("已刷新"),"refresh really ran through manager and returned inventory");
+
             Click(window,Find<Button>(window,"SupportPackCollapse"));
             Check(tree.Items.OfType<TreeViewItem>().All(x=>!x.IsExpanded),"collapse series");
             Click(window,Find<Button>(window,"SupportPackExpand"));

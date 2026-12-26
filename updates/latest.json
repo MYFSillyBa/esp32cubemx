@@ -1,7 +1,7 @@
 {
-  "tag": "v1.4.9",
-  "size": 42256429,
-  "sha256": "b790cc3eccaf91310fd5ad5ac062b6ec4e3cc9c4634e4919e0c3865b981a904c",
-  "notes": "SECubemx v1.4.9 正式版（Windows x64），使用原安装目录、设置和非强制自动更新；保持 v1.4.8 原生 C# 配置引擎，无 Java。\n\n- STM32 单引脚功能、GPIO 电气属性、外设工作模式和常用配置参数中文化，包括推挽/开漏、上下拉、速度、初始电平、外部事件/中断等。\n- 常用外设参数分组、枚举显示中文，保留官方信号和硬件编号，支持中英文查询及原始技术字段提示。暂未覆盖的官方术语保留原文，不猜测含义。\n- 仅改变界面显示，不改变实际设计、IOC配置、HAL枚举及原生代码生成。真实 H723 单引脚、FDCAN、USART 选择/保存回读测试与独立翻译语义回归通过。\n- 安装器未做 Authenticode 签名。安装器：ESP32CubeMX-Setup.exe（42256429 字节），SHA256：b790cc3eccaf91310fd5ad5ac062b6ec4e3cc9c4634e4919e0c3865b981a904c\n\n源码：e65ba74bcda8ddb8cf54c9f5ff8fcf11c75782f7",
+  "tag": "v1.5.0",
+  "size": 43947340,
+  "sha256": "d44da24ede8728c77d014983c5dfb7024a12437af6f23cc8a34992a7f12b45f3",
+  "notes": "SECubemx 1.5.0 正式版（Windows x64）。新增 STM32C5/G5/H7P 共 383 个封装型号、941 个订货号。软件内统一选型、引脚配置、时钟查看及支持包管理；自动识别兼容的已装 STM32Cube、CMSIS 与 Keil 包。55 个订货号的普通 GPIO 工程已由 Arm GCC 编译验证；新系列时钟只读。保留经典 STM32 .ioc 和统一 .stmx 工程，老版本可非强制升级。本安装器未作 Authenticode 签名。源码：db5b6322b5355a39fd5d60f909692a3bfd566720",
   "force_update": false
 }

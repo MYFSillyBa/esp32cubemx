@@ -64,6 +64,7 @@ public static class Stm32ProjectStore
 {
     public static Stm32ProjectConfig Load(string file)
     {
+        Stm32ProjectFileFormat.Require(file,Stm32ProjectFormat.Legacy);
         var project = JsonSerializer.Deserialize<Stm32ProjectConfig>(File.ReadAllText(file), ProjectStore.Json)
             ?? throw new InvalidDataException("STM32 工程文件内容为空。");
         if (project.FormatVersion != 1) throw new InvalidDataException("STM32 工程文件格式版本不受支持。");
@@ -74,7 +75,13 @@ public static class Stm32ProjectStore
         return project;
     }
 
-    public static void Save(Stm32ProjectConfig project, string file) => ProjectStore.WriteAtomically(file,JsonSerializer.Serialize(project,ProjectStore.Json));
+    public static void Save(Stm32ProjectConfig project, string file)
+    {
+        if(project.FormatVersion!=1)throw new InvalidDataException("Unsupported STM32 project version.");
+        _=Stm32Catalog.Get(project.Target);
+        if(File.Exists(file)) _=Load(file);
+        ProjectStore.WriteAtomically(file,JsonSerializer.Serialize(project,ProjectStore.Json));
+    }
 
     public static Stm32ProjectConfig Clone(Stm32ProjectConfig project)=>JsonSerializer.Deserialize<Stm32ProjectConfig>(JsonSerializer.Serialize(project,ProjectStore.Json),ProjectStore.Json)!;
 }

@@ -14,7 +14,7 @@ public sealed record Stm32Hal2GpioSettings(string Mode,string Pull,bool? Initial
 /// peripheral mode, or register/firmware generator. Reject routes not witnessed on this SKU.</summary>
 public sealed class Stm32Hal2PinConfiguration
 {
-    private const string Format = "SECubemx.HAL2.PinRouting/1";
+    private const string Format = Stm32ProjectFileFormat.Hal2Format;
     private const int MaxBytes = 1024 * 1024;
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -29,6 +29,7 @@ public sealed class Stm32Hal2PinConfiguration
     private sealed record State(List<Stm32Hal2Route> Routes, Dictionary<string,Stm32Hal2GpioSettings> Gpio);
     private readonly LinkedList<State> history = new();
     private readonly string fingerprint;
+    private readonly Stm32Hal2Catalog catalog;
     public Stm32Hal2DeviceEntry Entry { get; }
     public string OrderCode { get; }
     public string Context { get; }
@@ -39,6 +40,7 @@ public sealed class Stm32Hal2PinConfiguration
         string orderCode, string context) => new(catalog, entry, orderCode, context);
     private Stm32Hal2PinConfiguration(Stm32Hal2Catalog catalog, Stm32Hal2DeviceEntry selected, string order, string context)
     {
+        this.catalog=catalog;
         Entry = catalog.Entries.SingleOrDefault(e => e.Id == selected.Id)
             ?? throw new InvalidDataException("所选器件不属于当前 HAL2 数据包。");
         if (!Entry.OrderCodes.Contains(order, StringComparer.Ordinal))
@@ -188,15 +190,16 @@ public sealed class Stm32Hal2PinConfiguration
         if (history.Last is not {} last) return false;
         routes=last.Value.Routes; gpio=last.Value.Gpio; history.RemoveLast(); return true;
     }
-    private static string FullPath(string path)
+    private static string FullPath(string path,bool read=false)
     {
         var full=Path.GetFullPath(path);
-        if (!Path.GetExtension(full).Equals(".stm2mx",StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("HAL2 引脚工程必须使用独立的 .stm2mx 扩展名。");
+        if (!Path.GetExtension(full).Equals(".stmx",StringComparison.OrdinalIgnoreCase) && !(read && Path.GetExtension(full).Equals(".stm2mx",StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidDataException("请使用 STM32 工程扩展名 .stmx。旧 .stm2mx 仅可读取。");
         return full;
     }
     private static Document ReadDocument(string path)
     {
+        Stm32ProjectFileFormat.Require(path,Stm32ProjectFormat.Hal2);
         using var fs=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read);
         if (fs.Length>MaxBytes) throw new InvalidDataException("HAL2 引脚工程过大。");
         try
@@ -212,7 +215,7 @@ public sealed class Stm32Hal2PinConfiguration
     {
         var full=FullPath(path);
         bool exists=File.Exists(full);
-        if (exists && ReadDocument(full).Format!=Format) throw new InvalidDataException("不覆盖其他格式的文件。");
+        if (exists) _=Load(catalog,full);
         var doc=new Document(Format,Entry.Id,OrderCode,Context,Entry.Package,Entry.DieName,fingerprint,routes.ToArray(),gpio);
         string tmp=Path.Combine(Path.GetDirectoryName(full)!,"."+Guid.NewGuid().ToString("N")+".tmp");
         using (var fs=new FileStream(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None))
@@ -224,7 +227,7 @@ public sealed class Stm32Hal2PinConfiguration
     }
     public static Stm32Hal2PinConfiguration Load(Stm32Hal2Catalog catalog, string path)
     {
-        var doc=ReadDocument(FullPath(path));
+        var doc=ReadDocument(FullPath(path,true));
         var device=catalog.Entries.SingleOrDefault(x=>x.Id==doc.Device)
             ?? throw new InvalidDataException("当前目录不包含工程指定的器件和数据包版本。");
         var result=Create(catalog,device,doc.OrderCode,doc.Context);

@@ -117,6 +117,7 @@ public static class Stm32OfficialProjectStore
     public static Stm32OfficialProject Load(string file)
     {
         if (string.IsNullOrWhiteSpace(file)) throw new ArgumentException("Project file is required.", nameof(file));
+        Stm32ProjectFileFormat.Require(file,Stm32ProjectFormat.Official);
         var project = JsonSerializer.Deserialize<Stm32OfficialProject>(File.ReadAllText(file), Json)
             ?? throw new InvalidDataException("STM32 project file is empty.");
         if (project.FormatVersion != CurrentFormatVersion)
@@ -129,6 +130,7 @@ public static class Stm32OfficialProjectStore
     {
         ArgumentNullException.ThrowIfNull(project);
         if (string.IsNullOrWhiteSpace(file)) throw new ArgumentException("Project file is required.", nameof(file));
+        if(File.Exists(file)) _=Load(file);
         project.FormatVersion = CurrentFormatVersion;
         project.Actions ??= [];
         ProjectStore.WriteAtomically(file, JsonSerializer.Serialize(project, Json));

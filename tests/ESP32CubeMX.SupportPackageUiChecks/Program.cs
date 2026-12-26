@@ -51,7 +51,7 @@ internal static class Program
             filter.SelectedIndex=0;Pump();
             Click(window,Find<Button>(window,"SupportPackRefresh"));
             Wait(()=>Find<Button>(window,"SupportPackRefresh").IsEnabled,"finish supported index refresh");
-            Check(Find<TextBlock>(window,"SupportPackStatus").Text!.Contains("已刷新"),"refresh really ran through manager and returned inventory");
+            Check(Find<TextBlock>(window,"SupportPackStatus").Text!.Contains("目录已刷新"),"refresh really ran through manager and returned inventory");
 
             Click(window,Find<Button>(window,"SupportPackCollapse"));
             Check(tree.Items.OfType<TreeViewItem>().All(x=>!x.IsExpanded),"collapse series");

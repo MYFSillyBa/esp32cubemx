@@ -16,7 +16,7 @@ internal sealed class Stm32SupportPackageWindow : Window
     private readonly TreeView tree = Id(new TreeView { MinHeight = 220 }, "SupportPackTree");
     private readonly TextBox search = Id(new TextBox { Watermark = "搜索系列、支持包、版本…" }, "SupportPackSearch");
     private readonly ComboBox filter = Id(new ComboBox { ItemsSource = new[] { "全部", "已安装 / 内置", "可安装", "其他" }, SelectedIndex = 0, MinWidth = 144 }, "SupportPackFilter");
-    private readonly Button refresh = Action("刷新", "SupportPackRefresh"), install = Action("安装选中版本", "SupportPackInstall", true),
+    private readonly Button refresh = Action("刷新 / 检测链接", "SupportPackRefresh"), install = Action("安装选中版本", "SupportPackInstall", true),
         remove = Action("卸载选中版本", "SupportPackUninstall"), importFile = Action("从本地文件导入…", "SupportPackImportFile"),
         importUrl = Action("通过 URL 导入", "SupportPackImportUrl"), cancel = Action("取消操作", "SupportPackCancel"),
         close = Action("关闭", "SupportPackClose"), expand = Action("全部展开", "SupportPackExpand"), collapse = Action("全部折叠", "SupportPackCollapse");
@@ -76,10 +76,10 @@ internal sealed class Stm32SupportPackageWindow : Window
 
         search.TextChanged += (_, _) => Rebuild();
         filter.SelectionChanged += (_, _) => Rebuild();
-        refresh.Click += async (_, _) => await ExecuteAsync("正在刷新支持包…", async (_, ct) =>
+        refresh.Click += async (_, _) => await ExecuteAsync("正在重扫目录并检查官方链接…", async (_, ct) =>
         {
             rows = await this.manager.RefreshAsync(ct);
-        }, "支持包已刷新");
+        }, "支持包目录已刷新。链接状态仅代表本次检测，目录不是实时最新版本保证。", true);
         expand.Click += (_, _) => SetExpanded(true);
         collapse.Click += (_, _) => SetExpanded(false);
         tree.SelectionChanged += (_, _) =>
@@ -185,7 +185,7 @@ internal sealed class Stm32SupportPackageWindow : Window
     {
         if (row.Bundled) return row.State.Contains("外部", StringComparison.Ordinal) ? "外部已安装 · 只读" : "内置 · 只读";
         if (row.Installed) return "已安装";
-        return row.Available ? "可安装" : "不可用";
+        return row.State switch { "在线可下载" => "在线可下载", "官方链接当前不可用" => "链接不可用", _ => row.Available ? "可安装" : "不可用" };
     }
     private static Version? NumericVersion(string version) => Version.TryParse(version.TrimStart('v', 'V'), out var parsed) ? parsed : null;
     private void Rebuild()
@@ -249,12 +249,13 @@ internal sealed class Stm32SupportPackageWindow : Window
 
     private static string NoteText(string notes) => notes
         .Replace("ST official full firmware archive; MD5 from ST release metadata (integrity, not signature). Generation is checked separately for the selected MCU.", "ST 官方完整固件包；按 ST 发布资料的 MD5 校验完整性（不是数字签名）。具体芯片的生成支持另行确认。")
+        .Replace("Official descriptor snapshot; all required descriptor bytes checked with SHA256, pinned compatible version.", "官方器件描述符快照；按 SHA256 检查所需文件，限定兼容版本。")
         .Replace("External complete SDK; read-only in SECubemx.", "已发现外部完整 SDK；SECubemx 仅读取。")
         .Replace("Built-in verified data; not removable.", "内置并经校验的器件资料，不可卸载。")
         .Replace("Verified official descriptor hashes and exact compatible pack version.", "已核对官方器件描述符哈希及兼容的准确包版本。")
         .Replace("User-selected local SDK; layout and manifest validated, vendor checksum not confirmed.", "用户选择的本地 SDK；布局及清单已验证，但未确认厂商校验和。")
         .Replace("Official archive MD5 matched; SHA256 recorded; generation coverage depends on MCU.", "官方归档 MD5 已匹配，已记录 SHA256；生成覆盖范围取决于芯片。");
-    private async Task ExecuteAsync(string starting, Func<IProgress<Stm32SupportPackageProgress>, CancellationToken, Task> action, string completed)
+    private async Task ExecuteAsync(string starting, Func<IProgress<Stm32SupportPackageProgress>, CancellationToken, Task> action, string completed, bool refreshedRows = false)
     {
         if (operation is not null || confirming || closed) return;
         using var lifetime = new CancellationTokenSource();
@@ -266,7 +267,7 @@ internal sealed class Stm32SupportPackageWindow : Window
             if (p.TotalBytes is > 0) progress.Value = Math.Clamp(100.0 * p.BytesReceived / p.TotalBytes.Value, 0, 100);
             SetStatus(p.Message + (p.TotalBytes is > 0 ? $" · {p.BytesReceived:N0} / {p.TotalBytes:N0} 字节" : ""));
         });
-        try { await action(reporter, lifetime.Token); Reload(completed); }
+        try { await action(reporter, lifetime.Token); if (refreshedRows) { Rebuild(); SetStatus(completed); } else Reload(completed); }
         catch (OperationCanceledException) { Reload("操作已取消。已重新读取实际安装状态。"); }
         catch (Exception ex)
         {

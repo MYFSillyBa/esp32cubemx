@@ -143,10 +143,7 @@ public sealed class Stm32Hal2PinConfiguration
     }
     // These exact PPN/RPN/package triples were compiled against their native HAL2 SDKs.
     // No global default: even supported routes do not gain settings until explicitly set.
-    private bool ElectricalProfile => (Entry.Ppn,OrderCode,Entry.Package) is
-        ("STM32C531CBTx","STM32C531CBT6","LQFP48") or
-        ("STM32G553CBTx","STM32G553CBT6","LQFP48") or
-        ("STM32H7P4VGTx","STM32H7P4VGT6","LQFP100");
+    private bool ElectricalProfile => Stm32Hal2GpioTargets.Matches(Entry,OrderCode,Context);
     public bool SupportsGpioSettings(string position) => ElectricalProfile &&
         routes.Any(r=>r.Position==position && r.Signal=="GPIO" && r.Alternate==null);
     public Stm32Hal2GpioSettings? GetGpio(string position) => gpio.GetValueOrDefault(position);

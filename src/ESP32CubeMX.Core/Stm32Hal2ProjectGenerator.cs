@@ -12,13 +12,15 @@ public static class Stm32Hal2ProjectGenerator
         new("STM32G553CBTx","STM32G553CBT6","stm32g5xx","stm32g553xx","STM32G553xx","stm32g553xb_flash","-mcpu=cortex-m33 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=hard"),
         new("STM32H7P4VGTx","STM32H7P4VGT6","stm32h7pxx","stm32h7p4xx","STM32H7P4xx","stm32h7p4xg_flash","-mcpu=cortex-m7 -mthumb -mfpu=fpv5-d16 -mfloat-abi=hard")];
     public static bool IsSupported(string ppn,string orderCode,string context)=>
-        context=="NoTZ" && Targets.Any(t=>t.Ref==ppn && t.Order==orderCode);
+        Stm32Hal2GpioTargets.Template(ppn,orderCode,context)!=null;
     public static void Generate(Stm32Hal2PinConfiguration configuration,string outputDirectory)
     {
         ArgumentNullException.ThrowIfNull(configuration);
         if(!IsSupported(configuration.Entry.ReferenceName,configuration.OrderCode,configuration.Context))
             throw new NotSupportedException("该订购型号或安全上下文未验证，不能生成 STM32 工程。");
-        var t=Targets.Single(x=>x.Order==configuration.OrderCode);
+        if(!Stm32Hal2GpioTargets.Matches(configuration.Entry,configuration.OrderCode,configuration.Context)) throw new InvalidDataException("芯片包与已验证配置不匹配。");
+        var template=Stm32Hal2GpioTargets.Template(configuration.Entry.ReferenceName,configuration.OrderCode,configuration.Context);
+        var t=Targets.Single(x=>x.Order==template) with { Order=configuration.OrderCode };
         if(configuration.Routes.Count==0) throw new InvalidDataException("请先分配普通 GPIO 并设置输入或输出。");
         var setup=new StringBuilder();var ports=new SortedSet<char>();var used=new HashSet<string>();
         foreach(var route in configuration.Routes)

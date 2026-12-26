@@ -1,0 +1,497 @@
+[
+  {
+    "die": "44F",
+    "order": "STM32C531CBT3",
+    "pack": "stm32c5xx_dfp",
+    "package": "LQFP48",
+    "ppn": "STM32C531CBTx",
+    "template": "STM32C531CBT6",
+    "version": "2.2.0"
+  },
+  {
+    "die": "44F",
+    "order": "STM32C531CBT3TR",
+    "pack": "stm32c5xx_dfp",
+    "package": "LQFP48",
+    "ppn": "STM32C531CBTx",
+    "template": "STM32C531CBT6",
+    "version": "2.2.0"
+  },
+  {
+    "die": "44F",
+    "order": "STM32C531CBT6",
+    "pack": "stm32c5xx_dfp",
+    "package": "LQFP48",
+    "ppn": "STM32C531CBTx",
+    "template": "STM32C531CBT6",
+    "version": "2.2.0"
+  },
+  {
+    "die": "44F",
+    "order": "STM32C531CBT6TR",
+    "pack": "stm32c5xx_dfp",
+    "package": "LQFP48",
+    "ppn": "STM32C531CBTx",
+    "template": "STM32C531CBT6",
+    "version": "2.2.0"
+  },
+  {
+    "die": "44F",
+    "order": "STM32C531CBU3",
+    "pack": "stm32c5xx_dfp",
+    "package": "UFQFPN48",
+    "ppn": "STM32C531CBUx",
+    "template": "STM32C531CBT6",
+    "version": "2.2.0"
+  },
+  {
+    "die": "44F",
+    "order": "STM32C531CBU3TR",
+    "pack": "stm32c5xx_dfp",
+    "package": "UFQFPN48",
+    "ppn": "STM32C531CBUx",
+    "template": "STM32C531CBT6",
+    "version": "2.2.0"
+  },
+  {
+    "die": "44F",
+    "order": "STM32C531CBU6",
+    "pack": "stm32c5xx_dfp",
+    "package": "UFQFPN48",
+    "ppn": "STM32C531CBUx",
+    "template": "STM32C531CBT6",
+    "version": "2.2.0"
+  },
+  {
+    "die": "44F",
+    "order": "STM32C531CBU6TR",
+    "pack": "stm32c5xx_dfp",
+    "package": "UFQFPN48",
+    "ppn": "STM32C531CBUx",
+    "template": "STM32C531CBT6",
+    "version": "2.2.0"
+  },
+  {
+    "die": "44F",
+    "order": "STM32C531KBT3",
+    "pack": "stm32c5xx_dfp",
+    "package": "LQFP32",
+    "ppn": "STM32C531KBTx",
+    "template": "STM32C531CBT6",
+    "version": "2.2.0"
+  },
+  {
+    "die": "44F",
+    "order": "STM32C531KBT3TR",
+    "pack": "stm32c5xx_dfp",
+    "package": "LQFP32",
+    "ppn": "STM32C531KBTx",
+    "template": "STM32C531CBT6",
+    "version": "2.2.0"
+  },
+  {
+    "die": "44F",
+    "order": "STM32C531KBT6",
+    "pack": "stm32c5xx_dfp",
+    "package": "LQFP32",
+    "ppn": "STM32C531KBTx",
+    "template": "STM32C531CBT6",
+    "version": "2.2.0"
+  },
+  {
+    "die": "44F",
+    "order": "STM32C531KBT6TR",
+    "pack": "stm32c5xx_dfp",
+    "package": "LQFP32",
+    "ppn": "STM32C531KBTx",
+    "template": "STM32C531CBT6",
+    "version": "2.2.0"
+  },
+  {
+    "die": "44F",
+    "order": "STM32C531KBU3",
+    "pack": "stm32c5xx_dfp",
+    "package": "UFQFPN32",
+    "ppn": "STM32C531KBUx",
+    "template": "STM32C531CBT6",
+    "version": "2.2.0"
+  },
+  {
+    "die": "44F",
+    "order": "STM32C531KBU3TR",
+    "pack": "stm32c5xx_dfp",
+    "package": "UFQFPN32",
+    "ppn": "STM32C531KBUx",
+    "template": "STM32C531CBT6",
+    "version": "2.2.0"
+  },
+  {
+    "die": "44F",
+    "order": "STM32C531KBU6",
+    "pack": "stm32c5xx_dfp",
+    "package": "UFQFPN32",
+    "ppn": "STM32C531KBUx",
+    "template": "STM32C531CBT6",
+    "version": "2.2.0"
+  },
+  {
+    "die": "44F",
+    "order": "STM32C531KBU6TR",
+    "pack": "stm32c5xx_dfp",
+    "package": "UFQFPN32",
+    "ppn": "STM32C531KBUx",
+    "template": "STM32C531CBT6",
+    "version": "2.2.0"
+  },
+  {
+    "die": "44F",
+    "order": "STM32C531RBT3",
+    "pack": "stm32c5xx_dfp",
+    "package": "LQFP64",
+    "ppn": "STM32C531RBTx",
+    "template": "STM32C531CBT6",
+    "version": "2.2.0"
+  },
+  {
+    "die": "44F",
+    "order": "STM32C531RBT3TR",
+    "pack": "stm32c5xx_dfp",
+    "package": "LQFP64",
+    "ppn": "STM32C531RBTx",
+    "template": "STM32C531CBT6",
+    "version": "2.2.0"
+  },
+  {
+    "die": "44F",
+    "order": "STM32C531RBT6",
+    "pack": "stm32c5xx_dfp",
+    "package": "LQFP64",
+    "ppn": "STM32C531RBTx",
+    "template": "STM32C531CBT6",
+    "version": "2.2.0"
+  },
+  {
+    "die": "44F",
+    "order": "STM32C531RBT6TR",
+    "pack": "stm32c5xx_dfp",
+    "package": "LQFP64",
+    "ppn": "STM32C531RBTx",
+    "template": "STM32C531CBT6",
+    "version": "2.2.0"
+  },
+  {
+    "die": "44A",
+    "order": "STM32G553CBT3",
+    "pack": "stm32g5xx_dfp",
+    "package": "LQFP48",
+    "ppn": "STM32G553CBTx",
+    "template": "STM32G553CBT6",
+    "version": "2.0.0"
+  },
+  {
+    "die": "44A",
+    "order": "STM32G553CBT6",
+    "pack": "stm32g5xx_dfp",
+    "package": "LQFP48",
+    "ppn": "STM32G553CBTx",
+    "template": "STM32G553CBT6",
+    "version": "2.0.0"
+  },
+  {
+    "die": "44A",
+    "order": "STM32G553CBT7",
+    "pack": "stm32g5xx_dfp",
+    "package": "LQFP48",
+    "ppn": "STM32G553CBTx",
+    "template": "STM32G553CBT6",
+    "version": "2.0.0"
+  },
+  {
+    "die": "44A",
+    "order": "STM32G553CBU3",
+    "pack": "stm32g5xx_dfp",
+    "package": "UFQFPN48",
+    "ppn": "STM32G553CBUx",
+    "template": "STM32G553CBT6",
+    "version": "2.0.0"
+  },
+  {
+    "die": "44A",
+    "order": "STM32G553CBU6",
+    "pack": "stm32g5xx_dfp",
+    "package": "UFQFPN48",
+    "ppn": "STM32G553CBUx",
+    "template": "STM32G553CBT6",
+    "version": "2.0.0"
+  },
+  {
+    "die": "44A",
+    "order": "STM32G553CBU7",
+    "pack": "stm32g5xx_dfp",
+    "package": "UFQFPN48",
+    "ppn": "STM32G553CBUx",
+    "template": "STM32G553CBT6",
+    "version": "2.0.0"
+  },
+  {
+    "die": "44A",
+    "order": "STM32G553CBZ3",
+    "pack": "stm32g5xx_dfp",
+    "package": "TQFP48-EP",
+    "ppn": "STM32G553CBZx",
+    "template": "STM32G553CBT6",
+    "version": "2.0.0"
+  },
+  {
+    "die": "44A",
+    "order": "STM32G553HBU3",
+    "pack": "stm32g5xx_dfp",
+    "package": "UFQFPN40",
+    "ppn": "STM32G553HBUx",
+    "template": "STM32G553CBT6",
+    "version": "2.0.0"
+  },
+  {
+    "die": "44A",
+    "order": "STM32G553HBU6",
+    "pack": "stm32g5xx_dfp",
+    "package": "UFQFPN40",
+    "ppn": "STM32G553HBUx",
+    "template": "STM32G553CBT6",
+    "version": "2.0.0"
+  },
+  {
+    "die": "44A",
+    "order": "STM32G553HBU7",
+    "pack": "stm32g5xx_dfp",
+    "package": "UFQFPN40",
+    "ppn": "STM32G553HBUx",
+    "template": "STM32G553CBT6",
+    "version": "2.0.0"
+  },
+  {
+    "die": "44A",
+    "order": "STM32G553MBT3",
+    "pack": "stm32g5xx_dfp",
+    "package": "LQFP80",
+    "ppn": "STM32G553MBTx",
+    "template": "STM32G553CBT6",
+    "version": "2.0.0"
+  },
+  {
+    "die": "44A",
+    "order": "STM32G553MBT6",
+    "pack": "stm32g5xx_dfp",
+    "package": "LQFP80",
+    "ppn": "STM32G553MBTx",
+    "template": "STM32G553CBT6",
+    "version": "2.0.0"
+  },
+  {
+    "die": "44A",
+    "order": "STM32G553MBT7",
+    "pack": "stm32g5xx_dfp",
+    "package": "LQFP80",
+    "ppn": "STM32G553MBTx",
+    "template": "STM32G553CBT6",
+    "version": "2.0.0"
+  },
+  {
+    "die": "44A",
+    "order": "STM32G553MBZ3",
+    "pack": "stm32g5xx_dfp",
+    "package": "LQFP80-EP",
+    "ppn": "STM32G553MBZx",
+    "template": "STM32G553CBT6",
+    "version": "2.0.0"
+  },
+  {
+    "die": "44A",
+    "order": "STM32G553PBI3",
+    "pack": "stm32g5xx_dfp",
+    "package": "UFBGA121",
+    "ppn": "STM32G553PBIx",
+    "template": "STM32G553CBT6",
+    "version": "2.0.0"
+  },
+  {
+    "die": "44A",
+    "order": "STM32G553PBI6",
+    "pack": "stm32g5xx_dfp",
+    "package": "UFBGA121",
+    "ppn": "STM32G553PBIx",
+    "template": "STM32G553CBT6",
+    "version": "2.0.0"
+  },
+  {
+    "die": "44A",
+    "order": "STM32G553PBI7",
+    "pack": "stm32g5xx_dfp",
+    "package": "UFBGA121",
+    "ppn": "STM32G553PBIx",
+    "template": "STM32G553CBT6",
+    "version": "2.0.0"
+  },
+  {
+    "die": "44A",
+    "order": "STM32G553QBT3",
+    "pack": "stm32g5xx_dfp",
+    "package": "LQFP128",
+    "ppn": "STM32G553QBTx",
+    "template": "STM32G553CBT6",
+    "version": "2.0.0"
+  },
+  {
+    "die": "44A",
+    "order": "STM32G553QBT6",
+    "pack": "stm32g5xx_dfp",
+    "package": "LQFP128",
+    "ppn": "STM32G553QBTx",
+    "template": "STM32G553CBT6",
+    "version": "2.0.0"
+  },
+  {
+    "die": "44A",
+    "order": "STM32G553QBT7",
+    "pack": "stm32g5xx_dfp",
+    "package": "LQFP128",
+    "ppn": "STM32G553QBTx",
+    "template": "STM32G553CBT6",
+    "version": "2.0.0"
+  },
+  {
+    "die": "44A",
+    "order": "STM32G553QBZ3",
+    "pack": "stm32g5xx_dfp",
+    "package": "LQFP128-EP",
+    "ppn": "STM32G553QBZx",
+    "template": "STM32G553CBT6",
+    "version": "2.0.0"
+  },
+  {
+    "die": "44A",
+    "order": "STM32G553RBT3",
+    "pack": "stm32g5xx_dfp",
+    "package": "LQFP64",
+    "ppn": "STM32G553RBTx",
+    "template": "STM32G553CBT6",
+    "version": "2.0.0"
+  },
+  {
+    "die": "44A",
+    "order": "STM32G553RBT6",
+    "pack": "stm32g5xx_dfp",
+    "package": "LQFP64",
+    "ppn": "STM32G553RBTx",
+    "template": "STM32G553CBT6",
+    "version": "2.0.0"
+  },
+  {
+    "die": "44A",
+    "order": "STM32G553RBT7",
+    "pack": "stm32g5xx_dfp",
+    "package": "LQFP64",
+    "ppn": "STM32G553RBTx",
+    "template": "STM32G553CBT6",
+    "version": "2.0.0"
+  },
+  {
+    "die": "44A",
+    "order": "STM32G553RBZ3",
+    "pack": "stm32g5xx_dfp",
+    "package": "TQFP64-EP",
+    "ppn": "STM32G553RBZx",
+    "template": "STM32G553CBT6",
+    "version": "2.0.0"
+  },
+  {
+    "die": "44A",
+    "order": "STM32G553VBT3",
+    "pack": "stm32g5xx_dfp",
+    "package": "LQFP100",
+    "ppn": "STM32G553VBTx",
+    "template": "STM32G553CBT6",
+    "version": "2.0.0"
+  },
+  {
+    "die": "44A",
+    "order": "STM32G553VBT6",
+    "pack": "stm32g5xx_dfp",
+    "package": "LQFP100",
+    "ppn": "STM32G553VBTx",
+    "template": "STM32G553CBT6",
+    "version": "2.0.0"
+  },
+  {
+    "die": "44A",
+    "order": "STM32G553VBT7",
+    "pack": "stm32g5xx_dfp",
+    "package": "LQFP100",
+    "ppn": "STM32G553VBTx",
+    "template": "STM32G553CBT6",
+    "version": "2.0.0"
+  },
+  {
+    "die": "44A",
+    "order": "STM32G553VBZ3",
+    "pack": "stm32g5xx_dfp",
+    "package": "LQFP100-EP",
+    "ppn": "STM32G553VBZx",
+    "template": "STM32G553CBT6",
+    "version": "2.0.0"
+  },
+  {
+    "die": "47B",
+    "order": "STM32H7P4IGK6",
+    "pack": "stm32h7pxx_dfp",
+    "package": "UFBGA176 +25",
+    "ppn": "STM32H7P4IGKx",
+    "template": "STM32H7P4VGT6",
+    "version": "2.0.0"
+  },
+  {
+    "die": "47B",
+    "order": "STM32H7P4IGT6",
+    "pack": "stm32h7pxx_dfp",
+    "package": "LQFP176",
+    "ppn": "STM32H7P4IGTx",
+    "template": "STM32H7P4VGT6",
+    "version": "2.0.0"
+  },
+  {
+    "die": "47B",
+    "order": "STM32H7P4QGT6",
+    "pack": "stm32h7pxx_dfp",
+    "package": "LQFP128",
+    "ppn": "STM32H7P4QGTx",
+    "template": "STM32H7P4VGT6",
+    "version": "2.0.0"
+  },
+  {
+    "die": "47B",
+    "order": "STM32H7P4VGH6",
+    "pack": "stm32h7pxx_dfp",
+    "package": "TFBGA100",
+    "ppn": "STM32H7P4VGHx",
+    "template": "STM32H7P4VGT6",
+    "version": "2.0.0"
+  },
+  {
+    "die": "47B",
+    "order": "STM32H7P4VGT6",
+    "pack": "stm32h7pxx_dfp",
+    "package": "LQFP100",
+    "ppn": "STM32H7P4VGTx",
+    "template": "STM32H7P4VGT6",
+    "version": "2.0.0"
+  },
+  {
+    "die": "47B",
+    "order": "STM32H7P4ZGT6",
+    "pack": "stm32h7pxx_dfp",
+    "package": "LQFP144",
+    "ppn": "STM32H7P4ZGTx",
+    "template": "STM32H7P4VGT6",
+    "version": "2.0.0"
+  }
+]

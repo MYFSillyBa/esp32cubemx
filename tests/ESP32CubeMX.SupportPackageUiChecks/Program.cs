@@ -95,7 +95,7 @@ internal static class Program
     {
         var row=tree.Items.OfType<TreeViewItem>().SelectMany(f=>f.Items.OfType<TreeViewItem>())
             .SelectMany(p=>p.Items.OfType<TreeViewItem>()).First(item=>item.Tag is Stm32SupportPackageVersion r&&r.Id==id&&r.Version==version);
-        tree.SelectedItem=row;Pump();
+        Click(w,row);Pump();
         Check(Find<TextBlock>(w,"SupportPackHeading").Text!.Contains(id),"select version "+id+" "+version);
     }
     private static void Check(bool ok,string desc){if(!ok)throw new InvalidDataException(desc);checks++;Console.WriteLine("PASS "+desc);}

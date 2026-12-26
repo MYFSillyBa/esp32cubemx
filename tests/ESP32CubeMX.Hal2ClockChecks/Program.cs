@@ -36,6 +36,16 @@ Check(snapshot.Diagnostics.Any(x=>x.Code=="DeclaredFrequencyConflict")&&snapshot
 using var inlineDoc=JsonDocument.Parse(fixture.Replace("\"outputTargets\":[\"mult\"]},\n{\"id\":\"frac\"","\"outputTargets\":[\"frac\"]},\n{\"id\":\"frac\""));
 var inline=Stm32Hal2Clock.Parse(inlineDoc.RootElement).Nodes.ToDictionary(x=>x.Id);
 Check(inline["frac"].Fraction==0.5m&&inline["frac"].ComputedHz==8_000_000m&&inline["pllOut"].ComputedHz==84_000_000m,"HAL2 inline M -> FRACN -> N carries input frequency and exact fraction");
+var actionFixture = n["muxOut"] with {
+    ComputedHz=32000m, DeclaredHz=32768m, RecordedHz=32768m, Maximum=33000m,
+    Actions=[new("enable","$get('peripheral.isBound','DAC1')||$get('peripheral.isBound','DAC2')","Original source note",[])],
+    ClockedInstances=["DAC1SH"]};
+var detail=ESP32CubeMX.Desktop.Stm32Hal2ClockUiText.Describe(actionFixture);
+Check(detail.Contains("32 kHz（32000 Hz）")&&detail.Contains("32.768 kHz（32768 Hz）")&&detail.Contains("资料频率范围")&&detail.Contains("上限 33 kHz"),"desktop clock detail separates computed/declared/limits and shows unit");
+Check(detail.Contains("绑定DAC1 或 DAC2")&&detail.Contains("未判定是否满足")&&detail.Contains("$get(")&&detail.Contains("具体订货号可能裁剪"),"desktop clock detail describes guard without declaring active");
+var complex=actionFixture with{Actions=[new("enable","notEvaluated() && opaque()","",[])]};
+Check(ESP32CubeMX.Desktop.Stm32Hal2ClockUiText.Describe(complex).Contains("条件原文：notEvaluated() && opaque()")&&!ESP32CubeMX.Desktop.Stm32Hal2ClockUiText.Describe(complex).Contains("先在外设配置中绑定"),"opaque guard remains uninterpreted");
+Check(ESP32CubeMX.Desktop.Stm32Hal2ClockUiText.Diagnostic(new("X","DeclaredLimitConflict","raw")).Contains("名义频率超出资料声明的上下限。 [DeclaredLimitConflict]"),"Chinese diagnostic retains underlying identifier");
 Console.WriteLine($"Synthetic HAL2 checks: {checks} passed");
 
 if(args.Length==0)return 0;

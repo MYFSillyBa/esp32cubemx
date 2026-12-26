@@ -8,11 +8,12 @@
 
 SECubemx 由 ESP32CubeMX 演进而来，既有工程格式、安装位置、更新资产名和嘉立创连接器协议继续兼容。开源交付：中文安装、运行与复现说明见本页；验收目标、验证方法和结果见 [目标验收表](docs/目标验收表.md)。
 
-## v1.4.7 正式版 · 原生配置快速开始
+## 配置 STM32 芯片（v1.5.0）
 
-1. 从本仓库的正式版发布下载 Windows x64 安装器 ESP32CubeMX-Setup.exe 和同名 SHA-256 文件。可直接由 v1.4.6 覆盖升级，保留软件设置；亦可从软件设置中检查更新。可用 PowerShell 的 `Get-FileHash` 核对安装器。以前独立安装的 Native Preview 可继续保留，但不是正式更新来源。
-2. 打开 **新建 STM32 工程** 并选择具体型号。STM32 模式/时钟需要本地已安装的官方器件数据；代码生成还需要适配的官方开发包。选择支持的工作模式即可看到分配的引脚；未实现的组合会说明原因，不改变原配置。旧引擎工程及导入 IOC 需另存为新的工程文件，原文件不被覆盖。
-3. 从源码复现原生模式测试：`dotnet run --project tests/ESP32CubeMX.Smoke -c Release -- --native-mode-rules`。该入口是纯 C#，不需要运行 CubeMX 或 Java。
+1. 从正式版发布页下载 Windows x64 安装器 `ESP32CubeMX-Setup.exe` 和同名 SHA-256 文件，用 PowerShell 的 `Get-FileHash` 核对。已安装正式版也可从「设置 → 检查更新」升级，无需卸载或删除已有工程。
+2. 新建 STM32 工程，选择与芯片封装一致的型号。经典 STM32 型号读取本机官方静态器件库，旧工程和 IOC 的读写规则不变。新增 **STM32C5、STM32G5、STM32H7P** 从安装包自带的 STM32CubeMX2 / HAL2 数据读取，不需要安装或启动 CubeMX2；可按具体订货号区分同封装型号。
+3. 新目录含 **383 个具体封装型号、941 个订货号**，不是 941 种独立芯片。型号目录给出真实封装、可用信号以及按执行上下文区分的数据。HAL2 时钟图按器件包的默认控制值计算名义频率；它不会写 RCC、推测安全域，或把数据与名义计算的差异当成可用的硬件配置。
+4. 上游来源、版本、文件指纹和许可列在 [HAL2 器件数据目录](data/stm32-hal2/README.md)。查看目录不代表所有外设都可自动配置或生成固件；具体操作范围见[发行说明](ReleaseNotes.md)。经典原生模式测试：`dotnet run --project tests/ESP32CubeMX.Smoke -c Release -- --native-mode-rules`。
 
 <details>
 <summary>v1.4.5 至 v1.4.0 历史开发记录（旧 Java 后端已被替换）</summary>

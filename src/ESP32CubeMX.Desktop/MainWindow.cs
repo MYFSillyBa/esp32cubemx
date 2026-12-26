@@ -1120,7 +1120,7 @@ public sealed partial class MainWindow : Window
                 var fallback=new Button{Content="打开 F407 快速配置（无本机官方目录）",Margin=new Avalonia.Thickness(12,2,12,8)};
                 fallback.Click+=async(_,_)=>await new Stm32Window(null).ShowDialog(chooser);DockPanel.SetDock(fallback,Dock.Bottom);layout.Children.Add(fallback);
                 layout.Children.Add(new Stm32CatalogPicker(null,hal2,_=>Task.CompletedTask,
-                    async entry=>await new Stm32Hal2DeviceWindow(hal2,entry).ShowDialog(chooser)));
+                    async (source,entry)=>await new Stm32Hal2DeviceWindow(source,entry).ShowDialog(chooser)));
                 chooser.Content=layout;await chooser.ShowDialog(this);
             }
             else

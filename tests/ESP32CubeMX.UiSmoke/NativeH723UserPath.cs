@@ -64,6 +64,23 @@ internal static partial class Program
             Wait(()=>File.Exists(path),"save user native edits");
             var back=Stm32OfficialProjectStore.Load(path);var pins=Stm32IocDocument.ActivePins(back.VerifiedIoc);
             Check(assigned!.All(k=>pins.GetValueOrDefault(k.Key)==k.Value)&&back.VerifiedFingerprint==Stm32OfficialProjectStore.Fingerprint(back),"fresh saved/reopened readback kept FDCAN and clock state");
+            var sourceBytes=File.ReadAllBytes(path);
+            ClickButton(w,"另存为…");Wait(()=>w.OwnedWindows.Any(x=>Find(x,"Stm32SaveIoc")!=null),"H723 save-format dialog");
+            var fmt=w.OwnedWindows.OfType<Window>().Single();var iocChoice=(RadioButton)Find(fmt,"Stm32SaveIoc")!;
+            Check(iocChoice.IsEnabled,"verified H723 supports real IOC save");Click(fmt,iocChoice);Pump();
+            Check(((TextBlock)Find(fmt,"Stm32SaveNote")!).Text!.Contains("专有"),"choosing IOC explains app-only preferences are not stored");
+            string iocPath=Path.Combine(output,"H723-verified-copy.ioc");((TextBox)Find(fmt,"Stm32SavePath")!).Text=iocPath;
+            Pump();Click(fmt,Find(fmt,"Stm32SaveSubmit")!);Wait(()=>File.Exists(iocPath),"real H723 IOC written");
+            var savedIoc=File.ReadAllText(iocPath);var actual=Stm32IocDocument.ActivePins(savedIoc);
+            Check(File.ReadAllBytes(path).SequenceEqual(sourceBytes)&&!savedIoc.TrimStart().StartsWith('{')&&assigned!.All(k=>actual.GetValueOrDefault(k.Key)==k.Value),"Save As IOC writes real hardware keys and leaves source .stmx untouched");
+            var main=new ESP32CubeMX.Desktop.MainWindow();main.Show();Pump();var reopened=main.OpenStm32Async(iocPath);
+            Wait(()=>main.OwnedWindows.OfType<Window>().Any(x=>x.GetType()==type&&type.GetProperty("IsVerified",f)?.GetValue(x) is true),"reopen exported H723 IOC through app",TimeSpan.FromSeconds(40));
+            var opened=main.OwnedWindows.OfType<Window>().Single();var reopenedProject=(Stm32OfficialProject)type.GetField("project",f)!.GetValue(opened)!;
+            var importedPins=Stm32IocDocument.ActivePins(reopenedProject.VerifiedIoc);
+            Check(assigned!.All(k=>importedPins.GetValueOrDefault(k.Key)==k.Value)&&Stm32ClockReadback.Raw(Stm32ClockReadback.Fields(reopenedProject.VerifiedIoc),"FDCANFreq_Value")==fdHz,"app re-import kept FDCAN RX/TX and FDCAN clock");
+            opened.Close();Pump();var discard=opened.OwnedWindows.OfType<Window>().FirstOrDefault(x=>Button(x,"不保存")!=null);
+            if(discard!=null){ClickButton(discard,"不保存");Pump();}
+            Wait(()=>reopened.IsCompleted,"IOC reopened editor closed");main.Close();Pump();
             Console.WriteLine($"H723_NATIVE_USER_PATH coldPickToReadyMs={first:F1} fdcanModeToBothPaintedMs={assignedMs:F1} clockEnterToDownstreamPaintedMs={clk:F1} pins={string.Join(",",assigned!.Select(k=>k.Key+":"+k.Value))} headless=true");
         }finally{type.GetField("dirty",f)?.SetValue(w,false);w.Close();Pump();}
     }

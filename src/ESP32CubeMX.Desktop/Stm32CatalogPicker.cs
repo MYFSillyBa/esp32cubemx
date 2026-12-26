@@ -24,12 +24,13 @@ internal sealed class Stm32CatalogPicker : UserControl
     private static string Package(object entry)=>entry is Stm32Hal2DeviceEntry h?h.Package:((Stm32DeviceEntry)entry).Package;
 
     public Stm32CatalogPicker(Stm32OfficialDatabase? legacy,Stm32Hal2Catalog? hal2,
-        Func<Stm32DeviceEntry,Task> createLegacy,Func<Stm32Hal2DeviceEntry,Task> showHal2,string? hal2Error=null)
+        Func<Stm32DeviceEntry,Task> createLegacy,Func<Stm32Hal2Catalog,Stm32Hal2DeviceEntry,Task> showHal2,string? hal2Error=null,Action<Stm32Hal2Catalog>? catalogChanged=null)
     {
-        object[] all=(legacy?.Entries.Cast<object>()??[]).Concat(hal2?.Entries.Cast<object>()??[])
+        object[] ReadEntries()=>(legacy?.Entries.Cast<object>()??[]).Concat(hal2?.Entries.Cast<object>()??[])
             .OrderBy(DeviceName,StringComparer.OrdinalIgnoreCase).ThenBy(Source,StringComparer.Ordinal).ToArray();
-        string[] families=["全部系列",..all.Select(Family).Where(x=>x.Length>0).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x=>x)];
-        var family=Id(new ComboBox{ItemsSource=families,SelectedIndex=0,MinWidth=165},"Stm32CatalogFamily");
+        var all=ReadEntries();
+        string[] Families()=>["全部系列",..all.Select(Family).Where(x=>x.Length>0).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x=>x)];
+        var family=Id(new ComboBox{ItemsSource=Families(),SelectedIndex=0,MinWidth=165},"Stm32CatalogFamily");
         var search=Id(new TextBox{Watermark="搜索型号 / 封装 / 系列 / 订货号",MinWidth=220},"Stm32CatalogSearch");
         ListBox list=Id(new ListBox{ItemTemplate=new FuncDataTemplate<object>((item,_)=>new TextBlock{Text=item is null?"":$"{DeviceName(item)} · {Package(item)} · {Family(item)}",
                 FontSize=12.5,Foreground=Ui.Ink,TextTrimming=TextTrimming.CharacterEllipsis})},"Stm32CatalogResults");
@@ -74,19 +75,40 @@ internal sealed class Stm32CatalogPicker : UserControl
         };
         action.Click+=async(_,_)=>{
             if(opening||list.SelectedItem is not {} entry)return;opening=true;action.IsEnabled=false;
-            try{if(entry is Stm32Hal2DeviceEntry h)await showHal2(h);else await createLegacy((Stm32DeviceEntry)entry);}
+            try{if(entry is Stm32Hal2DeviceEntry h)await showHal2(hal2!,h);else await createLegacy((Stm32DeviceEntry)entry);}
             catch(Exception ex){preview.Content=Message("无法打开此型号："+ex.Message);}
             finally{opening=false;action.IsEnabled=list.SelectedItem is not null;}
         };
         Filter();
         var header=new StackPanel{Spacing=5};header.Children.Add(Message("选择精确的 STM32 型号",true));
-        header.Children.Add(Message($"共 {all.Length} 个型号记录，按芯片型号、封装或订货号搜索。"));
+        var overview=Message($"共 {all.Length} 个型号记录，按芯片型号、封装或订货号搜索。");
+        header.Children.Add(overview);
         if(hal2 is null)header.Children.Add(Message("未发现内置芯片资料"+(string.IsNullOrWhiteSpace(hal2Error)?"。":("："+hal2Error))));
         var filters=new WrapPanel{Children={family,search}};foreach(Control c in filters.Children)c.Margin=new Thickness(0,0,7,4);
         header.Children.Add(filters);header.Children.Add(count);
         var body=new Grid{ColumnDefinitions=new("*,8,390")};body.Children.Add(Card(list));var side=Card(preview);Grid.SetColumn(side,2);body.Children.Add(side);
         var panel=new Grid{Margin=new Thickness(12),RowDefinitions=new("Auto,*,Auto"),RowSpacing=8};
-        panel.Children.Add(header);Grid.SetRow(body,1);panel.Children.Add(body);Grid.SetRow(action,2);panel.Children.Add(action);
+        var footer=new Grid{ColumnDefinitions=new("*,Auto")};
+        var manage=Id(new Button{Content="芯片包管理",HorizontalAlignment=HorizontalAlignment.Left},"SupportPacksFromPicker");
+        manage.Click+=async(_,_)=>{
+            if(TopLevel.GetTopLevel(this) is not Window owner)return;
+            try{
+                manage.IsEnabled=false;await new Stm32SupportPackageWindow().ShowDialog(owner);
+                // Firmware packs alone do not imply new chips. Ask the same device catalog provider again.
+                var available=await Task.Run(Stm32Hal2Catalog.Discover);
+                if(available!=null){
+                    ++generation;var selectedFamily=family.SelectedItem as string;
+                    var previous=list.SelectedItem;hal2=available;catalogChanged?.Invoke(available);all=ReadEntries();family.ItemsSource=Families();
+                    family.SelectedItem=(selectedFamily!=null&&Families().Contains(selectedFamily))?selectedFamily:"全部系列";
+                    Filter();overview.Text=$"共 {all.Length} 个型号记录，按芯片型号、封装或订货号搜索。";
+                    if(previous!=null)list.SelectedItem=list.Items.OfType<object>().FirstOrDefault(x=>Source(x)==Source(previous)&&DeviceName(x)==DeviceName(previous)&&Package(x)==Package(previous));
+                }
+            }
+            catch(Exception ex){preview.Content=Message("无法打开芯片包管理或刷新型号："+ex.Message);}
+            finally{manage.IsEnabled=true;}
+        };
+        footer.Children.Add(manage);Grid.SetColumn(action,1);footer.Children.Add(action);
+        panel.Children.Add(header);Grid.SetRow(body,1);panel.Children.Add(body);Grid.SetRow(footer,2);panel.Children.Add(footer);
         Content=panel;
     }
 }

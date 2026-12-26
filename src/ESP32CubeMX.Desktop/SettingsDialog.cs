@@ -100,6 +100,12 @@ internal sealed class SettingsDialog : Window
             update.Children.Add(scheduled);
         }
         root.Children.Add(Card(update));
+        var packRow=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=12};
+        var packNote=new TextBlock{Text="查看已安装的 STM32 支持包，按需安装或更新。",Foreground=Muted,FontSize=12,TextWrapping=TextWrapping.Wrap};
+        packRow.Children.Add(new StackPanel{Spacing=4,Children={SectionTitle("芯片支持包"),packNote}});
+        var packages=SecondaryButton("芯片包管理");Avalonia.Automation.AutomationProperties.SetAutomationId(packages,"SupportPacksFromSettings");
+        packages.Click+=async(_,_)=>{try{await new Stm32SupportPackageWindow().ShowDialog(this);}catch(Exception ex){packNote.Text="无法打开芯片包管理："+ex.Message;}};
+        Grid.SetColumn(packages,1);packRow.Children.Add(packages);root.Children.Add(Card(packRow));
 
         if (mainWindow.HasProject)
         {

@@ -16,6 +16,7 @@ internal sealed partial class Stm32Hal2DeviceWindow
     private readonly Button generate=Id(new Button{Content="生成工程"},"Hal2Generate");
     private readonly Button undoEdit=Id(new Button{Content="撤销"},"Hal2Undo");
     private readonly Button saveEdit=Id(new Button{Content="保存工程"},"Hal2Save");
+    private readonly Button saveAs=Id(new Button{Content="另存为…"},"Hal2SaveAs");
     private readonly StackPanel exportPanel=new(){Spacing=4,IsVisible=false};
     private readonly TextBox exportPath=Id(new TextBox{Watermark="新工程目录的完整路径（不会覆盖现有目录）",MinWidth=280},"Hal2GeneratePath");
     private readonly TextBlock statusNote=Id(Text(""),"Hal2EditorStatus");
@@ -44,14 +45,14 @@ internal sealed partial class Stm32Hal2DeviceWindow
             catch(Exception ex){statusNote.Text="该订货号或上下文暂不可配置："+ex.Message;}
         };
         undoEdit.Click+=(_,_)=>Change(()=>config!.Undo(),"已撤销上一步。");
-        saveEdit.Click+=async(_,_)=>await SaveAsync();
+        saveEdit.Click+=async(_,_)=>await SaveAsync();saveAs.Click+=async(_,_)=>await SaveAsync(true);
         generate.Click+=(_,_)=>{
             if(exportPath.Text is not {Length:>0}&&projectPath!=null)exportPath.Text=Path.Combine(Path.GetDirectoryName(Path.GetFullPath(projectPath))!,config!.OrderCode+"-CMake");
             exportPanel.IsVisible=true;exportPath.Focus();
         };
         if(opened!=null){orderCodes.SelectedItem=opened.OrderCode;code=opened.OrderCode;statusNote.Text="已读取工程："+projectPath;}
         var bar=new WrapPanel();
-        foreach(var c in new Control[]{Text("订货号"),orderCodes,startEdit,undoEdit,saveEdit,generate})
+        foreach(var c in new Control[]{Text("订货号"),orderCodes,startEdit,undoEdit,saveEdit,saveAs,generate})
         {c.Margin=new Thickness(0,0,8,3);bar.Children.Add(c);}
         return bar;
     }
@@ -61,7 +62,7 @@ internal sealed partial class Stm32Hal2DeviceWindow
         startEdit.IsVisible=config is null;
         startEdit.IsEnabled=config is null&&code is not null;
         undoEdit.IsEnabled=config?.CanUndo==true&&!saving;
-        saveEdit.IsEnabled=config!=null&&!saving;
+        saveEdit.IsEnabled=saveAs.IsEnabled=config!=null&&!saving;
         var supported=config is not null&&Stm32Hal2ProjectGenerator.IsSupported(entry.Ppn,config.OrderCode,config.Context);
         generate.IsEnabled=supported&&!saving&&config!.Routes.Count>0&&config.Routes.All(r=>r.Signal=="GPIO"&&config.GetGpio(r.Position)!=null);
         ToolTip.SetTip(generate,!supported?"当前具体订货号或上下文尚未验证工程生成。":!generate.IsEnabled?"请先分配至少一个 GPIO 并填写每个引脚的电气属性；已分配的 AF 暂不能生成。":"从当前引脚配置直接生成含设备支持文件的 CMake 工程。");
@@ -108,17 +109,15 @@ internal sealed partial class Stm32Hal2DeviceWindow
         catch(Exception ex){statusNote.Text="未能生成工程："+ex.Message;}
         finally{exportPanel.IsEnabled=true;saving=false;UpdateToolbar();}
     }
-    private async Task SaveAsync()
+    private async Task SaveAsync(bool saveAsCopy=false)
     {
         if(config is null||saving)return;saving=true;UpdateToolbar();
         try
         {
-            string? path=projectPath?.EndsWith(".stmx",StringComparison.OrdinalIgnoreCase)==true?projectPath:null;
+            string? path=!saveAsCopy&&projectPath?.EndsWith(".stmx",StringComparison.OrdinalIgnoreCase)==true?projectPath:null;
             if(path is null)
             {
-                var file=await StorageProvider.SaveFilePickerAsync(new(){Title="保存 STM32 工程",SuggestedFileName=config.OrderCode+".stmx",
-                    DefaultExtension="stmx",FileTypeChoices=[new("SECubemx STM32 工程"){Patterns=["*.stmx"]}]});
-                path=file?.TryGetLocalPath();
+                path=await new Stm32SaveFormatDialog(config.OrderCode,projectPath,Stm32SaveFormatDialog.NewDeviceReason).ShowDialog<string?>(this);
             }
             if(path is null)return;
             config.Save(path);projectPath=path;dirty=false;unsaved.IsVisible=false;statusNote.Text="工程已保存："+path;

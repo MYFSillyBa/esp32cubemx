@@ -60,6 +60,11 @@ internal static partial class Program
                 BaselineCheck(Clean(s)&&Button(s,"检查更新")?.IsEffectivelyEnabled==true,"settings shows enabled stable Check Update button");
                 Check(Shows(s,"当前版本 "+version.ToString(3)),"settings displays installed assembly version");
                 Capture(s,"settings-stable");
+                Click(s,Find(s,"SupportPacksFromSettings")??throw new Exception("missing settings support packages entry"));
+                Wait(()=>s.OwnedWindows.Any(x=>Find(x,"SupportPackTree")!=null),"settings package manager");
+                var manager=s.OwnedWindows.OfType<Window>().Single();
+                Check(Find(manager,"SupportPackClose")!=null,"settings opens the same in-app support package tree");
+                Click(manager,Find(manager,"SupportPackClose")!);Pump();
                 if(failures.Count>0)throw new InvalidOperationException(string.Join("; ",failures));
 
                 // Real SettingsDialog -> same CheckAsync method as AppIntegration uses,

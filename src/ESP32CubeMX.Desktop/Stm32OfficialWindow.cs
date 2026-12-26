@@ -16,7 +16,7 @@ namespace ESP32CubeMX.Desktop;
 internal sealed partial class Stm32OfficialWindow : Window
 {
     private readonly Stm32OfficialDatabase database;
-    private readonly Stm32Hal2Catalog? hal2Catalog;
+    private Stm32Hal2Catalog? hal2Catalog;
     private readonly Stm32NativeEngine engine;
     private Stm32OfficialProject? project;
     private Stm32OfficialDevice? device;
@@ -114,7 +114,7 @@ internal sealed partial class Stm32OfficialWindow : Window
         void Add(Button b) { b.Margin = new Thickness(0, 0, 6, 0); toolbarButtons.Add(b); actions.Children.Add(b); }
         Add(MakeButton("新建", NewProjectAsync));
         Add(MakeButton("打开", OpenProjectAsync));
-        Add(MakeButton("保存", SaveProjectAsync));
+        Add(MakeButton("保存", SaveProjectAsync)); Add(MakeButton("另存为…",async()=>{await SaveProjectAsAsync(true); }));
         Add(MakeButton("撤销", UndoAsync));
         Add(MakeButton("重做", RedoAsync));
         Add(MakeButton("校验", ValidateAsync, true));
@@ -242,7 +242,7 @@ internal sealed partial class Stm32OfficialWindow : Window
     }
 
     private Control BuildPicker()=>new Stm32CatalogPicker(database,hal2Catalog,CreateProjectAsync,
-        async entry=>{if(hal2Catalog is not null)await new Stm32Hal2DeviceWindow(hal2Catalog,entry).ShowDialog(this);});
+        async (source,entry)=>await new Stm32Hal2DeviceWindow(source,entry).ShowDialog(this),catalogChanged:source=>hal2Catalog=source);
     private async Task CreateProjectAsync(Stm32DeviceEntry entry)
     {
         try
@@ -283,7 +283,7 @@ internal sealed partial class Stm32OfficialWindow : Window
             if(!Stm32ProjectRouting.IsIoc(path))
             {
                 var format=Stm32ProjectRouting.Detect(path);
-                if(format==Stm32ProjectFormat.Hal2){await Stm32Hal2DeviceWindow.OpenSavedAsync(this,path,hal2Catalog);return;}
+                if(format==Stm32ProjectFormat.Hal2){await Stm32Hal2DeviceWindow.OpenSavedAsync(this,path);return;}
                 if(format==Stm32ProjectFormat.Legacy){await new Stm32Window(path).ShowDialog(this);return;}
             }
             Stm32OfficialProject loaded = Stm32OfficialProjectStore.IsOfficialProject(path)
@@ -300,25 +300,26 @@ internal sealed partial class Stm32OfficialWindow : Window
         catch (Exception ex) { await MessageAsync("打开工程失败", ex.Message); }
     }
 
-    private async Task<bool> SaveProjectAsync()
+    private Task<bool> SaveProjectAsync()=>SaveProjectAsAsync(false);
+    private async Task<bool> SaveProjectAsAsync(bool choosePath,bool export=false)
     {
         if (busy||GuardPendingModes("保存工程")||project is null) return false;
         var path = projectFile;
-        if (string.IsNullOrWhiteSpace(path))
+        if (choosePath||string.IsNullOrWhiteSpace(path))
         {
-            var picker = await StorageProvider.SaveFilePickerAsync(new()
-            {
-                Title = "保存 STM32 工程", SuggestedFileName = project.Name + Stm32OfficialProjectStore.Extension,
-                DefaultExtension = "stmx", FileTypeChoices = [new("STM32 工程") { Patterns = ["*.stmx"] }]
-            });
-            path = picker?.TryGetLocalPath();
+            string? unavailable=IsVerified?null:"当前配置尚未通过校验，不能保存 .ioc。可先保存 .stmx。";
+            if(export&&unavailable!=null){await MessageAsync("无法导出",unavailable);return false;}
+            path=await new Stm32SaveFormatDialog(project.Name,projectFile,unavailable,export).ShowDialog<string?>(this);
             if (string.IsNullOrWhiteSpace(path)) return false;
         }
         try
         {
             if(previewOriginalFile is not null && string.Equals(Path.GetFullPath(path),Path.GetFullPath(previewOriginalFile),StringComparison.OrdinalIgnoreCase)){await MessageAsync("保护原工程","为避免原工程信息丢失，旧引擎工程和导入的 IOC 必须另存。请选择不同文件名。");return false;}
             if(File.Exists(path)&&InManagedGenerationDirectory(path)){await MessageAsync("保护生成快照","请选择生成目录之外或一个新的文件名。普通保存不能覆盖生成器管理的快照。");return false;}
-            Stm32OfficialProjectStore.Save(project, path);
+            bool ioc=Stm32ProjectRouting.IsIoc(path);
+            if(ioc)Stm32OfficialIocStore.SaveVerified(path,project,allowSameDeviceOverwrite:true);
+            else Stm32OfficialProjectStore.Save(project, path);
+            if(export){SetStatus("已导出："+path+"；源工程保持不变。");return true;}
             projectFile = path; dirty = false;
             RefreshWorkspace();
             SetStatus("工程已保存：" + path);
@@ -469,26 +470,7 @@ internal sealed partial class Stm32OfficialWindow : Window
         finally{operation=null;SetBusy(false);}
     }
 
-    private async Task ExportIocAsync()
-    {
-        if(busy||GuardPendingModes("导出 IOC"))return;
-        if (project is null || !IsVerified)
-        {
-            await MessageAsync("无法导出", "仅可导出当前已通过校验的 IOC。请先执行校验。");
-            return;
-        }
-        var picker = await StorageProvider.SaveFilePickerAsync(new()
-        {
-            Title = "导出 IOC", SuggestedFileName = project.Name + ".ioc", DefaultExtension = "ioc",
-            FileTypeChoices = [new("STM32 IOC") { Patterns = ["*.ioc"] }]
-        });
-        var path = picker?.TryGetLocalPath();
-        if (string.IsNullOrWhiteSpace(path)) return;
-        if(previewOriginalFile is not null&&string.Equals(Path.GetFullPath(path),Path.GetFullPath(previewOriginalFile),StringComparison.OrdinalIgnoreCase)){await MessageAsync("保护原工程","请选择与原始工程不同的导出文件名。");return;}
-        if(File.Exists(path)&&InManagedGenerationDirectory(path)){await MessageAsync("保护生成快照","请导出至其它新文件；不能覆盖生成器管理的快照。");return;}
-        try { await File.WriteAllTextAsync(path, project.VerifiedIoc, new UTF8Encoding(false)); SetStatus("已导出 IOC：" + path); }
-        catch (Exception ex) { await MessageAsync("导出失败", ex.Message); }
-    }
+    private async Task ExportIocAsync(){await SaveProjectAsAsync(true,true);}
 
     private async Task QueryAsync(string kind, string target)
     {

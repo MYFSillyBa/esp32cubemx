@@ -20,6 +20,11 @@ internal static partial class Program
         var search=Need<TextBox>(chooser,"Stm32CatalogSearch");
         var list=Need<ListBox>(chooser,"Stm32CatalogResults");
         Check(Find(chooser,"Stm32CatalogSource")==null,"no separate HAL/source selector");
+        Click(chooser,Need<Button>(chooser,"SupportPacksFromPicker"));
+        Wait(()=>chooser.OwnedWindows.Any(x=>Find(x,"SupportPackTree")!=null),"package manager opened inside chip chooser");
+        var manager=chooser.OwnedWindows.OfType<Window>().Single();
+        Check(Find(manager,"SupportPackClose")!=null,"chip selector opens the integrated support-package tree");
+        Click(manager,Need<Button>(manager,"SupportPackClose"));Wait(()=>Need<Button>(chooser,"SupportPacksFromPicker").IsEnabled,"chooser refresh completed");currentWindow=chooser;
         Check(list.Items.OfType<Stm32Hal2DeviceEntry>().Count()==383,"383 new devices present in same chip chooser");
         foreach(string sku in new[]{"STM32C531CBT6","STM32G553CBT6","STM32H7P4VGT6"})
         {
@@ -58,6 +63,13 @@ internal static partial class Program
         Click(editor,Need<Button>(editor,"Hal2ApplyGpio"));
         Check(Need<TextBlock>(editor,"Hal2GpioSummary").Text!.Contains("推挽输出"),"explicit electrical settings applied");
         Click(editor,Need<Button>(editor,"Hal2Save"));Check(!editor.Title!.EndsWith("*"),"save clicked with existing .stmx path");
+        Click(editor,Need<Button>(editor,"Hal2SaveAs"));Wait(()=>editor.OwnedWindows.Any(x=>Find(x,"Stm32SavePath")!=null),"format choice opened from current project");
+        var fm=editor.OwnedWindows.OfType<Window>().Single();
+        Check(Need<RadioButton>(fm,"Stm32SaveStmx").IsChecked==true&&!Need<RadioButton>(fm,"Stm32SaveIoc").IsEnabled&&Need<TextBlock>(fm,"Stm32SaveNote").Text!.Contains(".ioc2"),"unsupported traditional IOC shown disabled with real IOC2 format reason");
+        string fakeIoc=Path.Combine(output,"not-real.ioc");Need<TextBox>(fm,"Stm32SavePath").Text=fakeIoc;Pump();Click(fm,Need<Button>(fm,"Stm32SaveSubmit"));Pump();
+        Check(!File.Exists(fakeIoc)&&fm.IsVisible&&Need<TextBlock>(fm,"Stm32SaveWarning").Text!.Contains("后缀"),"JSON cannot masquerade as IOC by typing its extension");
+        var copy=Path.Combine(output,"RoundtripCopy.stmx");Need<TextBox>(fm,"Stm32SavePath").Text=copy;Pump();Click(fm,Need<Button>(fm,"Stm32SaveSubmit"));Wait(()=>File.Exists(copy),"save-as new current format");
+        Check(Stm32Hal2PinConfiguration.Load(cat,copy).OrderCode=="STM32C531CBT6","save-as .stmx is a genuinely reopenable project");
         var stored=Stm32Hal2PinConfiguration.Load(cat,path);var single=stored.Routes.Single();
         Check(single.DiePad=="PA0"&&stored.GetGpio(single.Position)==new Stm32Hal2GpioSettings("OutputPushPull","None",false),"user's exact GPIO intent stored and reloadable");
         var gen=Need<Button>(editor,"Hal2Generate");Check(gen.IsEnabled,"validated current configuration exposes unified generate button");Click(editor,gen);

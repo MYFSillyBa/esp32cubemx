@@ -60,7 +60,7 @@ internal sealed class Stm32Window : Window
         var toolbar=new Grid{ColumnDefinitions=new("*,Auto"),Margin=new Thickness(10,7)};
         var actions=new WrapPanel{Orientation=Orientation.Horizontal};
         void Add(Control control){control.Margin=new Thickness(0,0,6,0);actions.Children.Add(control);}
-        Add(ToolbarButton("新建",NewProjectAsync));Add(ToolbarButton("打开",OpenProjectAsync));Add(ToolbarButton("保存",SaveProjectAsync));Add(ToolbarButton("生成代码",GenerateAsync));
+        Add(ToolbarButton("新建",NewProjectAsync));Add(ToolbarButton("打开",OpenProjectAsync));Add(ToolbarButton("保存",SaveProjectAsync));Add(ToolbarButton("另存为…",async()=>{await SaveProjectAsAsync(true);}));Add(ToolbarButton("生成代码",GenerateAsync));
         toolbar.Children.Add(actions);
         var typeLabel=new Border{Background=Brush.Parse("#EAF6FA"),BorderBrush=Ui.Accent,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(7),Padding=new Thickness(10,4),Child=new TextBlock{Text="STM32F407VG · LQFP100",Foreground=Ui.Accent,FontSize=12,FontWeight=FontWeight.SemiBold}};
         Grid.SetColumn(typeLabel,1);toolbar.Children.Add(typeLabel);
@@ -316,15 +316,17 @@ internal sealed class Stm32Window : Window
             }
             var loaded=Stm32ProjectStore.Load(path);project=loaded;projectFile=path;dirty=false;selectedPin=project.Pins.FirstOrDefault()?.Pin??"PA9";pinNotice=clockNotice=peripheralNotice=projectNotice="";RefreshAll();SetStatus("已打开 STM32 工程："+path);}catch(Exception ex){await MessageAsync("打开 STM32 工程失败",ex.Message);}
     }
-    private async Task<bool> SaveProjectAsync()
+    private Task<bool> SaveProjectAsync()=>SaveProjectAsAsync(false);
+    private async Task<bool> SaveProjectAsAsync(bool choosePath)
     {
         string? path=projectFile;
-        if(path is null)
+        if(path is null||choosePath)
         {
-            var picker=await StorageProvider.SaveFilePickerAsync(new(){Title="保存 STM32 工程",SuggestedFileName=project.Name+".stmx",DefaultExtension="stmx",FileTypeChoices=[new("STM32 工程"){Patterns=["*.stmx"]}]});
-            path=picker?.TryGetLocalPath();if(path is null)return false;
+            path=await new Stm32SaveFormatDialog(project.Name,path,"此旧工程的专用配置尚未验证到 .ioc 的完整映射，请保存为 .stmx。").ShowDialog<string?>(this);
+            if(path is null)return false;
         }
-        Stm32ProjectStore.Save(project,path);projectFile=path;dirty=false;RefreshTitle();SetStatus("STM32 工程已保存："+path);return true;
+        try{Stm32ProjectStore.Save(project,path);projectFile=path;dirty=false;RefreshTitle();SetStatus("STM32 工程已保存："+path);return true;}
+        catch(Exception ex){await MessageAsync("保存失败",ex.Message);return false;}
     }
     private async Task GenerateAsync()
     {

@@ -33,7 +33,10 @@ Check(n["missing"].ComputedHz==null&&n["unknown"].ComputedHz==null&&n["orphan"].
 Check(n["cycle1"].ComputedHz==null&&n["cycle2"].ComputedHz==null,"cycle rejected, no recursion leak");
 Check(!snapshot.CanEdit&&snapshot.Nodes.All(x=>!x.CanEdit),"unverified HAL2 writes always disabled");
 Check(snapshot.Diagnostics.Any(x=>x.Code=="DeclaredFrequencyConflict")&&snapshot.Diagnostics.Any(x=>x.Code=="DefaultValueConflict")&&snapshot.Diagnostics.Any(x=>x.Code=="UnpairedMuxInput"),"explicit useful diagnostics");
-using var inlineDoc=JsonDocument.Parse(fixture.Replace("\"outputTargets\":[\"mult\"]},\n{\"id\":\"frac\"","\"outputTargets\":[\"frac\"]},\n{\"id\":\"frac\""));
+var inlineTree=System.Text.Json.Nodes.JsonNode.Parse(fixture)!;
+var divider=inlineTree["tree"]!["elements"]!.AsArray().Single(x=>x?["id"]?.GetValue<string>()=="div")!;
+divider["outputTargets"]![0]="frac";
+using var inlineDoc=JsonDocument.Parse(inlineTree.ToJsonString());
 var inline=Stm32Hal2Clock.Parse(inlineDoc.RootElement).Nodes.ToDictionary(x=>x.Id);
 Check(inline["frac"].Fraction==0.5m&&inline["frac"].ComputedHz==8_000_000m&&inline["pllOut"].ComputedHz==84_000_000m,"HAL2 inline M -> FRACN -> N carries input frequency and exact fraction");
 var actionFixture = n["muxOut"] with {

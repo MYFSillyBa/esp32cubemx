@@ -16,6 +16,7 @@ namespace ESP32CubeMX.Desktop;
 internal sealed partial class Stm32OfficialWindow : Window
 {
     private readonly Stm32OfficialDatabase database;
+    private readonly Stm32Hal2Catalog? hal2Catalog;
     private readonly Stm32NativeEngine engine;
     private Stm32OfficialProject? project;
     private Stm32OfficialDevice? device;
@@ -47,9 +48,10 @@ internal sealed partial class Stm32OfficialWindow : Window
     private bool busy;
     private bool closingApproved;
 
-    public Stm32OfficialWindow(Stm32OfficialDatabase db, string? path = null)
+    public Stm32OfficialWindow(Stm32OfficialDatabase db, string? path = null):this(db,path,null){}
+    public Stm32OfficialWindow(Stm32OfficialDatabase db,string? path,Stm32Hal2Catalog? hal2)
     {
-        database = db ?? throw new ArgumentNullException(nameof(db));
+        database = db ?? throw new ArgumentNullException(nameof(db));hal2Catalog=hal2;
         engine = new Stm32NativeEngine(database);
         Title = "SECubemx — STM32 原生配置";
         Icon = Ui.AppIcon;
@@ -239,61 +241,8 @@ internal sealed partial class Stm32OfficialWindow : Window
         }
     }
 
-    private Control BuildPicker()
-    {
-        var families = new List<string> { "全部系列" };
-        families.AddRange(database.Entries.Select(e => e.Family).Where(f => !string.IsNullOrWhiteSpace(f)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(f => f));
-        var familyBox = new ComboBox { ItemsSource = families, SelectedIndex = 0, Width = 220 };
-        var search = new TextBox { Watermark = "搜索型号 / 封装 / 系列", Width = 320 };
-        var list = new ListBox { Height = 520, ItemsSource = new ObservableCollection<Stm32DeviceEntry>() };
-        list.ItemTemplate = new FuncDataTemplate<Stm32DeviceEntry>((entry, _) => new TextBlock
-        {
-            Text = entry is null ? "" : $"{entry.ReferenceName}  ·  {entry.Package}  ·  {entry.Family}",
-            FontSize = 12.5, Foreground = Ui.Ink, TextTrimming = TextTrimming.CharacterEllipsis
-        });
-        var preview = new Border { Background = Ui.Panel, BorderBrush = Ui.Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(10), MinWidth = 360 };
-        var previewHost = new ContentControl { Content = new TextBlock { Text = "选择型号后显示封装预览", Foreground = Ui.Muted } };
-        preview.Child = previewHost;
-        var confirm = MakeButton("使用该型号", async () =>
-        {
-            if (list.SelectedItem is not Stm32DeviceEntry entry) return;
-            await CreateProjectAsync(entry);
-        }, true);
-        confirm.IsEnabled = false;
-
-        void ApplyFilter()
-        {
-            var family = familyBox.SelectedItem as string ?? "全部系列";
-            var q = (search.Text ?? "").Trim();
-            var items = database.Entries.Where(e =>
-                (family == "全部系列" || string.Equals(e.Family, family, StringComparison.OrdinalIgnoreCase)) &&
-                (q.Length == 0 || e.ReferenceName.Contains(q, StringComparison.OrdinalIgnoreCase) || e.DescriptorName.Contains(q, StringComparison.OrdinalIgnoreCase) || e.Package.Contains(q, StringComparison.OrdinalIgnoreCase) || e.Family.Contains(q, StringComparison.OrdinalIgnoreCase)));
-            list.ItemsSource = new ObservableCollection<Stm32DeviceEntry>(items);
-        }
-        familyBox.SelectionChanged += (_, _) => ApplyFilter();
-        search.TextChanged += (_, _) => ApplyFilter();
-        list.SelectionChanged += async (_, _) =>
-        {
-            confirm.IsEnabled = list.SelectedItem is Stm32DeviceEntry;
-            if (list.SelectedItem is not Stm32DeviceEntry entry) return;
-            previewHost.Content = new TextBlock { Text = "正在加载封装预览…", Foreground = Ui.Muted };
-            try
-            {
-                var dev = await Task.Run(() => database.LoadDevice(entry));
-                previewHost.Content = new Stm32OfficialPackageView(dev, new Dictionary<string, string>(), null, _ => { });
-            }
-            catch (Exception ex) { previewHost.Content = new TextBlock { Text = ex.Message, Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap }; }
-        };
-        ApplyFilter();
-
-        var top = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { familyBox, search } };
-        var body = new Grid { ColumnDefinitions = new("*,12,380"), Margin = new Thickness(0, 8, 0, 0) };
-        body.Children.Add(new Border { Background = Ui.Panel, BorderBrush = Ui.Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(6), Child = list });
-        Grid.SetColumn(preview, 2); body.Children.Add(preview);
-        var panel = new StackPanel { Spacing = 8, Margin = new Thickness(12), Children = { Text("选择精确的 STM32 型号", true), top, body, confirm } };
-        return Scroll(panel);
-    }
-
+    private Control BuildPicker()=>new Stm32CatalogPicker(database,hal2Catalog,CreateProjectAsync,
+        async entry=>{if(hal2Catalog is not null)await new Stm32Hal2DeviceWindow(hal2Catalog,entry).ShowDialog(this);});
     private async Task CreateProjectAsync(Stm32DeviceEntry entry)
     {
         try
@@ -326,11 +275,17 @@ internal sealed partial class Stm32OfficialWindow : Window
         var files = await StorageProvider.OpenFilePickerAsync(new()
         {
             Title = "打开 STM32 工程",
-            FileTypeFilter = [new("STM32 工程") { Patterns = ["*.stmx", "*.ioc"] }]
+            FileTypeFilter = [new("STM32 工程") { Patterns = ["*.stmx", "*.ioc", "*.stm2mx"] }]
         });
         if (files.FirstOrDefault()?.TryGetLocalPath() is not string path) return;
         try
         {
+            if(!Stm32ProjectRouting.IsIoc(path))
+            {
+                var format=Stm32ProjectRouting.Detect(path);
+                if(format==Stm32ProjectFormat.Hal2){await Stm32Hal2DeviceWindow.OpenSavedAsync(this,path,hal2Catalog);return;}
+                if(format==Stm32ProjectFormat.Legacy){await new Stm32Window(path).ShowDialog(this);return;}
+            }
             Stm32OfficialProject loaded = Stm32OfficialProjectStore.IsOfficialProject(path)
                 ? Stm32OfficialProjectStore.Load(path)
                 : Stm32OfficialProjectStore.ImportIoc(path, database);

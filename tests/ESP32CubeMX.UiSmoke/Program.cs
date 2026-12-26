@@ -37,6 +37,12 @@ internal static partial class Program
             { CheckSyntheticModeWorkflow(); Console.WriteLine($"{checks} peripheral mode workflow checks passed."); return 0; }
             if(args.Contains("--pin-resource-synthetic",StringComparer.Ordinal))
             { CheckSyntheticPeripheralSelection(); Console.WriteLine($"{checks} synthetic pin-resource UI checks passed."); return 0; }
+            if(args.Contains("--hal2-unified-ui"))
+            {
+                var root=Path.GetFullPath(after("--output")??throw new ArgumentException("Supply --output"));
+                var dest=Path.Combine(root,"hal2-ui-"+Guid.NewGuid().ToString("N")[..8]);Directory.CreateDirectory(dest);
+                UiSmokeApp.Start();CheckHal2UnifiedUi(dest);Console.WriteLine(checks+" HAL2 unified UI checks passed. "+dest);return 0;
+            }
             var install = Stm32OfficialDatabase.DiscoverInstallation();
             if (install is null) { Console.Error.WriteLine("STM32CubeMX database is required; UI tests were not run."); return 2; }
             var output = Path.Combine(Path.GetFullPath(after("--output") ?? Path.GetTempPath()), "stm32-ui-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N")[..6]);

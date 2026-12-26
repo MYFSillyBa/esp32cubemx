@@ -38,7 +38,7 @@ public sealed class App : Application
                 if(!splash.IsVisible)return;
                 var window=new MainWindow();
                 string? startup=desktop.Args?.FirstOrDefault(File.Exists);
-                bool stm32=startup is not null&&(startup.EndsWith(".stmx",StringComparison.OrdinalIgnoreCase)||startup.EndsWith(".ioc",StringComparison.OrdinalIgnoreCase));
+                bool stm32=startup is not null&&(startup.EndsWith(".stmx",StringComparison.OrdinalIgnoreCase)||startup.EndsWith(".ioc",StringComparison.OrdinalIgnoreCase)||startup.EndsWith(".stm2mx",StringComparison.OrdinalIgnoreCase));
                 if(startup is not null&&!stm32)window.OpenProject(startup);
                 var remaining=TimeSpan.FromSeconds(1)-Stopwatch.GetElapsedTime(started);
                 if(remaining>TimeSpan.Zero)await Task.Delay(remaining);

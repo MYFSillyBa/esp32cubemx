@@ -302,9 +302,19 @@ internal sealed class Stm32Window : Window
     private async Task OpenProjectAsync()
     {
         if(dirty&&!await ConfirmAsync("打开 STM32 工程","当前 STM32 工程有未保存的修改，继续打开其他工程？"))return;
-        var files=await StorageProvider.OpenFilePickerAsync(new(){Title="打开 STM32 工程",FileTypeFilter=[new("STM32 工程"){Patterns=["*.stmx"]}]});
+        var files=await StorageProvider.OpenFilePickerAsync(new(){Title="打开 STM32 工程",FileTypeFilter=[new("STM32 工程"){Patterns=["*.stmx","*.ioc","*.stm2mx"]}]});
         if(files.FirstOrDefault()?.TryGetLocalPath() is not string path)return;
-        try{var loaded=Stm32ProjectStore.Load(path);project=loaded;projectFile=path;dirty=false;selectedPin=project.Pins.FirstOrDefault()?.Pin??"PA9";pinNotice=clockNotice=peripheralNotice=projectNotice="";RefreshAll();SetStatus("已打开 STM32 工程："+path);}catch(Exception ex){await MessageAsync("打开 STM32 工程失败",ex.Message);}
+        try{
+            var ioc=Stm32ProjectRouting.IsIoc(path);
+            var format=ioc?Stm32ProjectFormat.Official:Stm32ProjectRouting.Detect(path);
+            if(format==Stm32ProjectFormat.Hal2){await Stm32Hal2DeviceWindow.OpenSavedAsync(this,path);return;}
+            if(format==Stm32ProjectFormat.Official)
+            {
+                var installed=Stm32OfficialDatabase.DiscoverInstallation()??throw new InvalidDataException("当前缺少此 STM32 工程所需的器件资料。");
+                var db=await Task.Run(()=>Stm32OfficialDatabase.Open(installed));
+                await new Stm32OfficialWindow(db,path).ShowDialog(this);return;
+            }
+            var loaded=Stm32ProjectStore.Load(path);project=loaded;projectFile=path;dirty=false;selectedPin=project.Pins.FirstOrDefault()?.Pin??"PA9";pinNotice=clockNotice=peripheralNotice=projectNotice="";RefreshAll();SetStatus("已打开 STM32 工程："+path);}catch(Exception ex){await MessageAsync("打开 STM32 工程失败",ex.Message);}
     }
     private async Task<bool> SaveProjectAsync()
     {

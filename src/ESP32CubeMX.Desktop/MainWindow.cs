@@ -1087,17 +1087,45 @@ public sealed partial class MainWindow : Window
         if(path is not null&&!File.Exists(path)){SetStatus("找不到 STM32 工程："+path);return;}
         try
         {
-            var isLegacy=path is not null&&path.EndsWith(".stmx",StringComparison.OrdinalIgnoreCase)&&!Stm32OfficialProjectStore.IsOfficialProject(path);
+            var format=path is null||Stm32ProjectRouting.IsIoc(path)?(Stm32ProjectFormat?)null:Stm32ProjectRouting.Detect(path);
+            if(path!=null&&format==Stm32ProjectFormat.Hal2)
+            {
+                await Stm32Hal2DeviceWindow.OpenSavedAsync(this,path);SetStatus("已返回 SECubemx 工作台");return;
+            }
+            var isLegacy=format==Stm32ProjectFormat.Legacy;
             var installation=isLegacy?null:Stm32OfficialDatabase.DiscoverInstallation();
+            // A newly selected HAL2 catalog is independent of HAL1 XML or the legacy F407 fallback.
+            // Existing projects still enter their original parser; do not open HAL2 as a HAL1 project.
+            Stm32Hal2Catalog? hal2=null;
+            if(path is null)try{hal2=await Task.Run(()=>Stm32Hal2Catalog.Discover());}catch(Exception ex){SetStatus("内置芯片资料读取失败："+ex.Message);}
+            Stm32OfficialDatabase? db=null;
+            string? legacyError=null;
             if(installation is not null)
             {
-                SetStatus("正在加载 STM32CubeMX 官方数据库…");
-                var db=await Task.Run(()=>Stm32OfficialDatabase.Open(installation));
+                SetStatus("正在加载 STM32 官方器件目录…");
+                try{db=await Task.Run(()=>Stm32OfficialDatabase.Open(installation));}
+                catch(Exception ex) when(path is null&&hal2!=null){legacyError="本机部分芯片目录不可用："+ex.Message;}
+            }
+            if(db is not null)
+            {
                 SetStatus($"已加载 {db.Entries.Count} 个 STM32 型号记录");
-                await new Stm32OfficialWindow(db,path).ShowDialog(this);
+                await new Stm32OfficialWindow(db,path,hal2).ShowDialog(this);
+            }
+            else if(hal2 is not null&&path is null)
+            {
+                var chooser=new Window{Title="SECubemx · STM32 器件选择",Icon=Ui.AppIcon,Width=1400,Height=880,MinWidth=1100,MinHeight=680,
+                    Background=Ui.Page,Foreground=Ui.Ink,FontFamily=new("Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI")};
+                var layout=new DockPanel();
+                if(legacyError!=null){var note=Stm32CatalogPicker.Message(legacyError);DockPanel.SetDock(note,Dock.Top);layout.Children.Add(note);}
+                var fallback=new Button{Content="打开 F407 快速配置（无本机官方目录）",Margin=new Avalonia.Thickness(12,2,12,8)};
+                fallback.Click+=async(_,_)=>await new Stm32Window(null).ShowDialog(chooser);DockPanel.SetDock(fallback,Dock.Bottom);layout.Children.Add(fallback);
+                layout.Children.Add(new Stm32CatalogPicker(null,hal2,_=>Task.CompletedTask,
+                    async entry=>await new Stm32Hal2DeviceWindow(hal2,entry).ShowDialog(chooser)));
+                chooser.Content=layout;await chooser.ShowDialog(this);
             }
             else
             {
+                if(path!=null&&!isLegacy)throw new InvalidDataException("当前缺少此芯片所需的器件资料，原工程未修改。");
                 await new Stm32Window(path).ShowDialog(this);
                 if(!isLegacy)SetStatus("未找到本机 STM32CubeMX 数据库，已打开 F407 快速配置。");
             }
@@ -1108,7 +1136,7 @@ public sealed partial class MainWindow : Window
 
     private async Task OpenStm32FromPickerAsync()
     {
-        var files=await StorageProvider.OpenFilePickerAsync(new(){Title="打开 STM32 工程",FileTypeFilter=[new("STM32 工程"){Patterns=["*.stmx","*.ioc"]}]});
+        var files=await StorageProvider.OpenFilePickerAsync(new(){Title="打开 STM32 工程",FileTypeFilter=[new("STM32 工程"){Patterns=["*.stmx","*.ioc","*.stm2mx"]}]});
         if(files.FirstOrDefault()?.TryGetLocalPath() is string path)await OpenStm32Async(path);
     }
 

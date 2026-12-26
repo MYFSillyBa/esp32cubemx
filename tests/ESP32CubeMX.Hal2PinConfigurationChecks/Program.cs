@@ -1,7 +1,7 @@
 using ESP32CubeMX.Core;
 using System.Text.Json.Nodes;
 
-if(args.Length != 2) throw new ArgumentException("Usage: Hal2PinConfigurationChecks <dfp-directory> <scratch-directory>");
+if(args.Length is <2 or >3 || args.Length==3&&args[2]!="--all") throw new ArgumentException("Usage: Hal2PinConfigurationChecks <dfp-directory> <scratch-directory> [--all]");
 var cat=Stm32Hal2Catalog.Open(args[0]);
 string scratch=Path.Combine(Path.GetFullPath(args[1]),"config-"+Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(scratch);int count=0;
@@ -102,5 +102,31 @@ foreach(var sku in new[]{"STM32C531CBT6","STM32G553CBT6","STM32H7P4VGT6"})
     cfg.Save(path);json=JsonNode.Parse(File.ReadAllText(path))!;json.AsObject().Remove("Gpio");File.WriteAllText(path,json.ToJsonString());
     Is(Stm32Hal2PinConfiguration.Load(cat,path).GetGpio(pa9)==null,"legacy routes have no implicit settings");
     Console.WriteLine($"{sku}/{entry.Package}: exact explicit electrical GPIO profiles pass");
+}
+if(args.Length==3)
+{
+    int skus=0, options=0, gpioModels=0; var counts=new Dictionary<string,int>();
+    foreach(var entry in cat.Entries)
+    {
+        var pins=Stm32Hal2Metadata.LoadPinout(cat.ResolveDescriptor(entry,"pinout")!);
+        foreach(var sku in entry.OrderCodes)
+        {
+            var profile=Stm32Hal2PinConfiguration.Create(cat,entry,sku,"NoTZ");
+            int n=0; Stm32Hal2Route? probe=null;
+            foreach(var p in pins.Positions)
+            {
+                var candidates=profile.Candidates(p.Position);n+=candidates.Count;
+                probe??=candidates.FirstOrDefault(r=>r.Signal=="GPIO");
+                Is(candidates.All(r=>r.Position==p.Position && p.Bonds.Count==1 && p.Bonds[0].DiePad==r.DiePad),"SKU package positions "+sku);
+            }
+            Is(probe!=null,"SKU exposes at least one ordinary GPIO: "+sku);
+            profile.Assign(probe!);Is(profile.Routes.Contains(probe!),"SKU assign "+sku);
+            if(profile.SupportsGpioSettings(probe!.Position))gpioModels++;
+            options+=n;skus++;
+        }
+        counts[entry.Family]=counts.GetValueOrDefault(entry.Family)+1;
+    }
+    Console.WriteLine($"Exhaustive: {cat.Entries.Count} PPN / {skus} exact order codes; {options} per-order candidate routes; {gpioModels} explicit electrical settings profiles.");
+    Is(cat.Entries.Count==383 && skus==941 && gpioModels==3,"current audited inventory");
 }
 Console.WriteLine($"PASS {count} assertions; real DFPs, transactions, exact identities, persistence. No hardware or firmware tested.");

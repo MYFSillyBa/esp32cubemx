@@ -2,7 +2,7 @@
 New rows are candidates, not supported firmware, until the generation checks
 perform an actual configuration/export/build for each order code.
 """
-import argparse, hashlib, json, xml.etree.ElementTree as E
+import argparse, fnmatch, hashlib, json, xml.etree.ElementTree as E
 from pathlib import Path
 
 def target_rows(root):
@@ -17,6 +17,8 @@ def target_rows(root):
         p=E.fromstring(raw);db={}
         def visit(el,ctx):
             ctx={k:dict(v) for k,v in ctx.items()}
+            if el.get('Dname'): ctx.setdefault('identity',{})['Dname']=el.get('Dname')
+            if el.get('Dvendor'): ctx.setdefault('identity',{})['Dvendor']=el.get('Dvendor')
             for e in el:
                 if e.tag in ('compile','memory','processor'):
                     ctx.setdefault(e.tag,{})[e.get('name',e.get('Pname',''))]=dict(e.attrib)
@@ -32,8 +34,20 @@ def target_rows(root):
         def profile(t):
             return [t.get(k) for k in ('compile','memory','processor','engines')]+[t['descriptors'][k] for k in ('peripherals','clock')]
         template=db[sku];base=profile(template)
+        files={'c5':('stm32c531xx','stm32c531xb_flash'),'g5':('stm32g553xx','stm32g553xb_flash'),'h7p':('stm32h7p4xx','stm32h7p4xg_flash')}[fam]
+        names=['Source/startup_'+files[0]+'.c','Source/Templates/gcc/linker/'+files[1]+'.ld']
+        def file_applies(ctx,name):
+            options={f.get('condition') for f in p.findall('.//file') if f.get('name')==name}
+            if len(options)!=1: raise ValueError('Ambiguous/missing startup or linker condition: '+name)
+            cond=p.find("./conditions/condition[@id='%s']"%options.pop())
+            if cond is None or not len(cond): raise ValueError('Missing explicit CMSIS condition')
+            identity=dict(ctx['identity'],Tcompiler='GCC',Dsecure=ctx.get('engines',{}).get('NoTZ',{}).get('Dsecure',''))
+            for rule in cond:
+                if rule.tag!='require' or set(rule.attrib)-{'Dname','Dvendor','Tcompiler','Dsecure'}:raise ValueError('Unknown condition rule')
+                if not all(fnmatch.fnmatchcase(identity[k],v) for k,v in rule.attrib.items()):return False
+            return True
         for order,c in sorted(db.items()):
-            if profile(c)!=base:continue
+            if profile(c)!=base or not all(file_applies(c,n) for n in names):continue
             pin=c['descriptors']['pinout']['path'];pb=(d/pin).read_bytes()
             if hashlib.sha256(pb).hexdigest()!=expected[pin]:raise ValueError(pin)
             props=json.loads(pb)['characteristics']

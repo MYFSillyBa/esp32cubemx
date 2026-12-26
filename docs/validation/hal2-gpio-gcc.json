@@ -1,0 +1,505 @@
+{
+  "compiler": "arm-none-eabi-gcc 14.3.1",
+  "hardwareTested": false,
+  "defaultClockOnly": true,
+  "securityContext": "NoTZ",
+  "totalOrders": 55,
+  "checks": 1046,
+  "orders": [
+    {
+      "order": "STM32C531CBT3",
+      "ppn": "STM32C531CBTx",
+      "package": "LQFP48",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 2344,
+      "binarySha256": "7ebaed67aaca950884b3a6b6543c8f4f7396b4b64f63459b7630755b1fcce58f"
+    },
+    {
+      "order": "STM32C531CBT3TR",
+      "ppn": "STM32C531CBTx",
+      "package": "LQFP48",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 2344,
+      "binarySha256": "7ebaed67aaca950884b3a6b6543c8f4f7396b4b64f63459b7630755b1fcce58f"
+    },
+    {
+      "order": "STM32C531CBT6",
+      "ppn": "STM32C531CBTx",
+      "package": "LQFP48",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 2344,
+      "binarySha256": "7ebaed67aaca950884b3a6b6543c8f4f7396b4b64f63459b7630755b1fcce58f"
+    },
+    {
+      "order": "STM32C531CBT6TR",
+      "ppn": "STM32C531CBTx",
+      "package": "LQFP48",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 2344,
+      "binarySha256": "7ebaed67aaca950884b3a6b6543c8f4f7396b4b64f63459b7630755b1fcce58f"
+    },
+    {
+      "order": "STM32C531CBU3",
+      "ppn": "STM32C531CBUx",
+      "package": "UFQFPN48",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 2344,
+      "binarySha256": "7ebaed67aaca950884b3a6b6543c8f4f7396b4b64f63459b7630755b1fcce58f"
+    },
+    {
+      "order": "STM32C531CBU3TR",
+      "ppn": "STM32C531CBUx",
+      "package": "UFQFPN48",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 2344,
+      "binarySha256": "7ebaed67aaca950884b3a6b6543c8f4f7396b4b64f63459b7630755b1fcce58f"
+    },
+    {
+      "order": "STM32C531CBU6",
+      "ppn": "STM32C531CBUx",
+      "package": "UFQFPN48",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 2344,
+      "binarySha256": "7ebaed67aaca950884b3a6b6543c8f4f7396b4b64f63459b7630755b1fcce58f"
+    },
+    {
+      "order": "STM32C531CBU6TR",
+      "ppn": "STM32C531CBUx",
+      "package": "UFQFPN48",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 2344,
+      "binarySha256": "7ebaed67aaca950884b3a6b6543c8f4f7396b4b64f63459b7630755b1fcce58f"
+    },
+    {
+      "order": "STM32C531KBT3",
+      "ppn": "STM32C531KBTx",
+      "package": "LQFP32",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 2344,
+      "binarySha256": "7ebaed67aaca950884b3a6b6543c8f4f7396b4b64f63459b7630755b1fcce58f"
+    },
+    {
+      "order": "STM32C531KBT3TR",
+      "ppn": "STM32C531KBTx",
+      "package": "LQFP32",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 2344,
+      "binarySha256": "7ebaed67aaca950884b3a6b6543c8f4f7396b4b64f63459b7630755b1fcce58f"
+    },
+    {
+      "order": "STM32C531KBT6",
+      "ppn": "STM32C531KBTx",
+      "package": "LQFP32",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 2344,
+      "binarySha256": "7ebaed67aaca950884b3a6b6543c8f4f7396b4b64f63459b7630755b1fcce58f"
+    },
+    {
+      "order": "STM32C531KBT6TR",
+      "ppn": "STM32C531KBTx",
+      "package": "LQFP32",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 2344,
+      "binarySha256": "7ebaed67aaca950884b3a6b6543c8f4f7396b4b64f63459b7630755b1fcce58f"
+    },
+    {
+      "order": "STM32C531KBU3",
+      "ppn": "STM32C531KBUx",
+      "package": "UFQFPN32",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 2344,
+      "binarySha256": "7ebaed67aaca950884b3a6b6543c8f4f7396b4b64f63459b7630755b1fcce58f"
+    },
+    {
+      "order": "STM32C531KBU3TR",
+      "ppn": "STM32C531KBUx",
+      "package": "UFQFPN32",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 2344,
+      "binarySha256": "7ebaed67aaca950884b3a6b6543c8f4f7396b4b64f63459b7630755b1fcce58f"
+    },
+    {
+      "order": "STM32C531KBU6",
+      "ppn": "STM32C531KBUx",
+      "package": "UFQFPN32",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 2344,
+      "binarySha256": "7ebaed67aaca950884b3a6b6543c8f4f7396b4b64f63459b7630755b1fcce58f"
+    },
+    {
+      "order": "STM32C531KBU6TR",
+      "ppn": "STM32C531KBUx",
+      "package": "UFQFPN32",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 2344,
+      "binarySha256": "7ebaed67aaca950884b3a6b6543c8f4f7396b4b64f63459b7630755b1fcce58f"
+    },
+    {
+      "order": "STM32C531RBT3",
+      "ppn": "STM32C531RBTx",
+      "package": "LQFP64",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 2344,
+      "binarySha256": "7ebaed67aaca950884b3a6b6543c8f4f7396b4b64f63459b7630755b1fcce58f"
+    },
+    {
+      "order": "STM32C531RBT3TR",
+      "ppn": "STM32C531RBTx",
+      "package": "LQFP64",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 2344,
+      "binarySha256": "7ebaed67aaca950884b3a6b6543c8f4f7396b4b64f63459b7630755b1fcce58f"
+    },
+    {
+      "order": "STM32C531RBT6",
+      "ppn": "STM32C531RBTx",
+      "package": "LQFP64",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 2344,
+      "binarySha256": "7ebaed67aaca950884b3a6b6543c8f4f7396b4b64f63459b7630755b1fcce58f"
+    },
+    {
+      "order": "STM32C531RBT6TR",
+      "ppn": "STM32C531RBTx",
+      "package": "LQFP64",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 2344,
+      "binarySha256": "7ebaed67aaca950884b3a6b6543c8f4f7396b4b64f63459b7630755b1fcce58f"
+    },
+    {
+      "order": "STM32G553CBT3",
+      "ppn": "STM32G553CBTx",
+      "package": "LQFP48",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 3784,
+      "binarySha256": "3c92d38ac1ec08d32c3599f427cd95835b3fa318660a187e3e90ea58adb3af71"
+    },
+    {
+      "order": "STM32G553CBT6",
+      "ppn": "STM32G553CBTx",
+      "package": "LQFP48",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 3784,
+      "binarySha256": "3c92d38ac1ec08d32c3599f427cd95835b3fa318660a187e3e90ea58adb3af71"
+    },
+    {
+      "order": "STM32G553CBT7",
+      "ppn": "STM32G553CBTx",
+      "package": "LQFP48",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 3784,
+      "binarySha256": "3c92d38ac1ec08d32c3599f427cd95835b3fa318660a187e3e90ea58adb3af71"
+    },
+    {
+      "order": "STM32G553CBU3",
+      "ppn": "STM32G553CBUx",
+      "package": "UFQFPN48",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 3784,
+      "binarySha256": "3c92d38ac1ec08d32c3599f427cd95835b3fa318660a187e3e90ea58adb3af71"
+    },
+    {
+      "order": "STM32G553CBU6",
+      "ppn": "STM32G553CBUx",
+      "package": "UFQFPN48",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 3784,
+      "binarySha256": "3c92d38ac1ec08d32c3599f427cd95835b3fa318660a187e3e90ea58adb3af71"
+    },
+    {
+      "order": "STM32G553CBU7",
+      "ppn": "STM32G553CBUx",
+      "package": "UFQFPN48",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 3784,
+      "binarySha256": "3c92d38ac1ec08d32c3599f427cd95835b3fa318660a187e3e90ea58adb3af71"
+    },
+    {
+      "order": "STM32G553CBZ3",
+      "ppn": "STM32G553CBZx",
+      "package": "TQFP48-EP",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 3784,
+      "binarySha256": "3c92d38ac1ec08d32c3599f427cd95835b3fa318660a187e3e90ea58adb3af71"
+    },
+    {
+      "order": "STM32G553HBU3",
+      "ppn": "STM32G553HBUx",
+      "package": "UFQFPN40",
+      "outputPullupHigh": "PA0",
+      "inputPulldown": "PB0",
+      "binaryBytes": 3776,
+      "binarySha256": "813e43b17df127181daf8591678989fefe94f6a3f85672de9bb2bf0607fe875f"
+    },
+    {
+      "order": "STM32G553HBU6",
+      "ppn": "STM32G553HBUx",
+      "package": "UFQFPN40",
+      "outputPullupHigh": "PA0",
+      "inputPulldown": "PB0",
+      "binaryBytes": 3776,
+      "binarySha256": "813e43b17df127181daf8591678989fefe94f6a3f85672de9bb2bf0607fe875f"
+    },
+    {
+      "order": "STM32G553HBU7",
+      "ppn": "STM32G553HBUx",
+      "package": "UFQFPN40",
+      "outputPullupHigh": "PA0",
+      "inputPulldown": "PB0",
+      "binaryBytes": 3776,
+      "binarySha256": "813e43b17df127181daf8591678989fefe94f6a3f85672de9bb2bf0607fe875f"
+    },
+    {
+      "order": "STM32G553MBT3",
+      "ppn": "STM32G553MBTx",
+      "package": "LQFP80",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 3784,
+      "binarySha256": "3c92d38ac1ec08d32c3599f427cd95835b3fa318660a187e3e90ea58adb3af71"
+    },
+    {
+      "order": "STM32G553MBT6",
+      "ppn": "STM32G553MBTx",
+      "package": "LQFP80",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 3784,
+      "binarySha256": "3c92d38ac1ec08d32c3599f427cd95835b3fa318660a187e3e90ea58adb3af71"
+    },
+    {
+      "order": "STM32G553MBT7",
+      "ppn": "STM32G553MBTx",
+      "package": "LQFP80",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 3784,
+      "binarySha256": "3c92d38ac1ec08d32c3599f427cd95835b3fa318660a187e3e90ea58adb3af71"
+    },
+    {
+      "order": "STM32G553MBZ3",
+      "ppn": "STM32G553MBZx",
+      "package": "LQFP80-EP",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 3784,
+      "binarySha256": "3c92d38ac1ec08d32c3599f427cd95835b3fa318660a187e3e90ea58adb3af71"
+    },
+    {
+      "order": "STM32G553PBI3",
+      "ppn": "STM32G553PBIx",
+      "package": "UFBGA121",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 3784,
+      "binarySha256": "3c92d38ac1ec08d32c3599f427cd95835b3fa318660a187e3e90ea58adb3af71"
+    },
+    {
+      "order": "STM32G553PBI6",
+      "ppn": "STM32G553PBIx",
+      "package": "UFBGA121",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 3784,
+      "binarySha256": "3c92d38ac1ec08d32c3599f427cd95835b3fa318660a187e3e90ea58adb3af71"
+    },
+    {
+      "order": "STM32G553PBI7",
+      "ppn": "STM32G553PBIx",
+      "package": "UFBGA121",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 3784,
+      "binarySha256": "3c92d38ac1ec08d32c3599f427cd95835b3fa318660a187e3e90ea58adb3af71"
+    },
+    {
+      "order": "STM32G553QBT3",
+      "ppn": "STM32G553QBTx",
+      "package": "LQFP128",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 3784,
+      "binarySha256": "3c92d38ac1ec08d32c3599f427cd95835b3fa318660a187e3e90ea58adb3af71"
+    },
+    {
+      "order": "STM32G553QBT6",
+      "ppn": "STM32G553QBTx",
+      "package": "LQFP128",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 3784,
+      "binarySha256": "3c92d38ac1ec08d32c3599f427cd95835b3fa318660a187e3e90ea58adb3af71"
+    },
+    {
+      "order": "STM32G553QBT7",
+      "ppn": "STM32G553QBTx",
+      "package": "LQFP128",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 3784,
+      "binarySha256": "3c92d38ac1ec08d32c3599f427cd95835b3fa318660a187e3e90ea58adb3af71"
+    },
+    {
+      "order": "STM32G553QBZ3",
+      "ppn": "STM32G553QBZx",
+      "package": "LQFP128-EP",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 3784,
+      "binarySha256": "3c92d38ac1ec08d32c3599f427cd95835b3fa318660a187e3e90ea58adb3af71"
+    },
+    {
+      "order": "STM32G553RBT3",
+      "ppn": "STM32G553RBTx",
+      "package": "LQFP64",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 3784,
+      "binarySha256": "3c92d38ac1ec08d32c3599f427cd95835b3fa318660a187e3e90ea58adb3af71"
+    },
+    {
+      "order": "STM32G553RBT6",
+      "ppn": "STM32G553RBTx",
+      "package": "LQFP64",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 3784,
+      "binarySha256": "3c92d38ac1ec08d32c3599f427cd95835b3fa318660a187e3e90ea58adb3af71"
+    },
+    {
+      "order": "STM32G553RBT7",
+      "ppn": "STM32G553RBTx",
+      "package": "LQFP64",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 3784,
+      "binarySha256": "3c92d38ac1ec08d32c3599f427cd95835b3fa318660a187e3e90ea58adb3af71"
+    },
+    {
+      "order": "STM32G553RBZ3",
+      "ppn": "STM32G553RBZx",
+      "package": "TQFP64-EP",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 3784,
+      "binarySha256": "3c92d38ac1ec08d32c3599f427cd95835b3fa318660a187e3e90ea58adb3af71"
+    },
+    {
+      "order": "STM32G553VBT3",
+      "ppn": "STM32G553VBTx",
+      "package": "LQFP100",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 3784,
+      "binarySha256": "3c92d38ac1ec08d32c3599f427cd95835b3fa318660a187e3e90ea58adb3af71"
+    },
+    {
+      "order": "STM32G553VBT6",
+      "ppn": "STM32G553VBTx",
+      "package": "LQFP100",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 3784,
+      "binarySha256": "3c92d38ac1ec08d32c3599f427cd95835b3fa318660a187e3e90ea58adb3af71"
+    },
+    {
+      "order": "STM32G553VBT7",
+      "ppn": "STM32G553VBTx",
+      "package": "LQFP100",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 3784,
+      "binarySha256": "3c92d38ac1ec08d32c3599f427cd95835b3fa318660a187e3e90ea58adb3af71"
+    },
+    {
+      "order": "STM32G553VBZ3",
+      "ppn": "STM32G553VBZx",
+      "package": "LQFP100-EP",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 3784,
+      "binarySha256": "3c92d38ac1ec08d32c3599f427cd95835b3fa318660a187e3e90ea58adb3af71"
+    },
+    {
+      "order": "STM32H7P4IGK6",
+      "ppn": "STM32H7P4IGKx",
+      "package": "UFBGA176 +25",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 4240,
+      "binarySha256": "c02c055d46e381aca4991b2969289bde286ad264108398ebca5cadbeda3c2c42"
+    },
+    {
+      "order": "STM32H7P4IGT6",
+      "ppn": "STM32H7P4IGTx",
+      "package": "LQFP176",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 4240,
+      "binarySha256": "c02c055d46e381aca4991b2969289bde286ad264108398ebca5cadbeda3c2c42"
+    },
+    {
+      "order": "STM32H7P4QGT6",
+      "ppn": "STM32H7P4QGTx",
+      "package": "LQFP128",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 4240,
+      "binarySha256": "c02c055d46e381aca4991b2969289bde286ad264108398ebca5cadbeda3c2c42"
+    },
+    {
+      "order": "STM32H7P4VGH6",
+      "ppn": "STM32H7P4VGHx",
+      "package": "TFBGA100",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 4240,
+      "binarySha256": "c02c055d46e381aca4991b2969289bde286ad264108398ebca5cadbeda3c2c42"
+    },
+    {
+      "order": "STM32H7P4VGT6",
+      "ppn": "STM32H7P4VGTx",
+      "package": "LQFP100",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 4240,
+      "binarySha256": "c02c055d46e381aca4991b2969289bde286ad264108398ebca5cadbeda3c2c42"
+    },
+    {
+      "order": "STM32H7P4ZGT6",
+      "ppn": "STM32H7P4ZGTx",
+      "package": "LQFP144",
+      "outputPullupHigh": "PA9",
+      "inputPulldown": "PB0",
+      "binaryBytes": 4240,
+      "binarySha256": "c02c055d46e381aca4991b2969289bde286ad264108398ebca5cadbeda3c2c42"
+    }
+  ]
+}

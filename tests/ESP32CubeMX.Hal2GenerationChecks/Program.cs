@@ -17,26 +17,32 @@ string Run(string dir,string command,params string[] arguments)
 }
 var supported=catalog.Entries.SelectMany(e=>e.OrderCodes.Where(s=>Stm32Hal2ProjectGenerator.IsSupported(e.Ppn,s,"NoTZ"))).Order().ToArray();
 Check(supported.Length==55,"expected 55 exact orders");
+var failed=new System.Collections.Concurrent.ConcurrentQueue<string>();
 Parallel.ForEach(supported,new ParallelOptions{MaxDegreeOfParallelism=3},sku=>
 {
+    try {
     var entry=catalog.Entries.Single(x=>x.OrderCodes.Contains(sku));
     Check(Stm32Hal2ProjectGenerator.IsSupported(entry.ReferenceName,sku,"NoTZ"),sku);
     Check(!Stm32Hal2ProjectGenerator.IsSupported(entry.ReferenceName,sku,"Secure"),"no guessed secure mode");
     Check(!Stm32Hal2ProjectGenerator.IsSupported(entry.ReferenceName,"invalid","NoTZ"),"exact order");
     var doc=Stm32Hal2PinConfiguration.Create(catalog,entry,sku,"NoTZ");
     var pinout=Stm32Hal2Metadata.LoadPinout(catalog.ResolveDescriptor(entry,"pinout")!);
-    var routes=pinout.Positions.SelectMany(p=>doc.Candidates(p.Position)).ToArray();var a=routes.Single(x=>x.DiePad=="PA9"&&x.Signal=="GPIO");
-    var b=routes.First(x=>x.DiePad.StartsWith("PB")&&x.Signal=="GPIO");
+    var routes=pinout.Positions.SelectMany(p=>doc.Candidates(p.Position)).ToArray();
+    var gpios=routes.Where(x=>x.Signal=="GPIO").ToArray();
+    var a=gpios.Where(g=>routes.Any(x=>x.Position==g.Position && x.Alternate!=null))
+               .OrderBy(g=>g.DiePad=="PA9"?0:1).ThenBy(g=>g.DiePad,StringComparer.Ordinal).First();
+    var b=gpios.Where(g=>g.DiePad[1]!=a.DiePad[1]).OrderBy(g=>g.DiePad.StartsWith("PB",StringComparison.Ordinal)?0:1)
+               .ThenBy(g=>g.DiePad,StringComparer.Ordinal).First();
     var path=Path.Combine(scratch,sku+" GPIO project");
     Reject(()=>Stm32Hal2ProjectGenerator.Generate(doc,path));Check(!Directory.Exists(path),"empty route produced no files");
     doc.Assign(a);Reject(()=>Stm32Hal2ProjectGenerator.Generate(doc,path));Check(!Directory.Exists(path),"missing intent produced no files");
     doc.SetGpio(a.Position,new("OutputPushPull","Up",true));doc.Assign(b);doc.SetGpio(b.Position,new("Input","Down",null));
-    var af=routes.Single(x=>x.DiePad=="PA9"&&x.Signal=="USART1_TX");doc.Assign(af);
+    var af=routes.First(x=>x.Position==a.Position && x.Alternate!=null);doc.Assign(af);
     Reject(()=>Stm32Hal2ProjectGenerator.Generate(doc,path));Check(!Directory.Exists(path),"unsupported AF produced no files");doc.Undo();
     Stm32Hal2ProjectGenerator.Generate(doc,path);var main=File.ReadAllText(Path.Combine(path,"Core","Src","main.c"));
     Check(main.Contains("HAL_GPIO_PIN_SET")&&main.Contains("HAL_GPIO_PULL_UP")&&main.Contains("HAL_GPIO_PULL_DOWN"),"explicit choices");
     Check(main.Contains("HAL_GPIO_MODE_INPUT")&&main.Contains("HAL_GPIO_MODE_OUTPUT"),"both modes");
-    Check(main.Contains("HAL_RCC_GPIOB_EnableClock")&&main.Contains("HAL_GPIOA, HAL_GPIO_PIN_9"),"actual pins");
+    Check(main.Contains($"HAL_RCC_GPIO{b.DiePad[1]}_EnableClock")&&main.Contains($"HAL_GPIO{a.DiePad[1]}, HAL_GPIO_PIN_{a.DiePad[2..]}"),"actual pins");
     Reject(()=>Stm32Hal2ProjectGenerator.Generate(doc,path));Check(File.ReadAllText(Path.Combine(path,"Core","Src","main.c"))==main,"preserved existing output");
     string snap=Path.Combine(path,sku+".stmx");var reopened=Stm32Hal2PinConfiguration.Load(catalog,snap);
     Check(reopened.GetGpio(a.Position)==doc.GetGpio(a.Position) && reopened.GetGpio(b.Position)==doc.GetGpio(b.Position),"reopen");
@@ -48,5 +54,7 @@ Parallel.ForEach(supported,new ParallelOptions{MaxDegreeOfParallelism=3},sku=>
     var bytes=File.ReadAllBytes(bin);Check(bytes.Length>100 && bytes.Length<128*1024,"reasonable actual binary size");
     Check((BitConverter.ToUInt32(bytes,4)&0xff000001)==0x08000001,"Thumb Reset vector in flash");
     Console.WriteLine($"{sku} {a.DiePad}=output-high/pull-up, {b.DiePad}=input/pull-down; ELF {new FileInfo(elf).Length}, BIN {bytes.Length} bytes.");
+    } catch(Exception ex){failed.Enqueue(sku+": "+ex);Console.Error.WriteLine(sku+": "+ex.Message);}
 });
+if(!failed.IsEmpty) throw new Exception(string.Join("\n",failed));
 Console.WriteLine($"{checks} checks; artifacts: {scratch}");

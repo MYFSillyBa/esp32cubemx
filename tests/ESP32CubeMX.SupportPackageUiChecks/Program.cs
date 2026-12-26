@@ -52,6 +52,7 @@ internal static class Program
             Click(window,Find<Button>(window,"SupportPackRefresh"));
             Wait(()=>Find<Button>(window,"SupportPackRefresh").IsEnabled,"finish supported index refresh");
             Check(Find<TextBlock>(window,"SupportPackStatus").Text!.Contains("目录已刷新"),"refresh really ran through manager and returned inventory");
+            Check(tree.Items.OfType<TreeViewItem>().SelectMany(f=>f.Items.OfType<TreeViewItem>()).SelectMany(p=>p.Items.OfType<TreeViewItem>()).Any(x=>x.Header?.ToString() is {} h&&(h.Contains("在线可下载")||h.Contains("链接不可用")||h.Contains("离线索引"))),"actual link-probe status visible (offline results are explicitly undetermined)");
 
             Click(window,Find<Button>(window,"SupportPackCollapse"));
             Check(tree.Items.OfType<TreeViewItem>().All(x=>!x.IsExpanded),"collapse series");

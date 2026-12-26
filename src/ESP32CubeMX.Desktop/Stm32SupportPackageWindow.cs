@@ -185,7 +185,7 @@ internal sealed class Stm32SupportPackageWindow : Window
     {
         if (row.Bundled) return row.State.Contains("外部", StringComparison.Ordinal) ? "外部已安装 · 只读" : "内置 · 只读";
         if (row.Installed) return "已安装";
-        return row.State switch { "在线可下载" => "在线可下载", "官方链接当前不可用" => "链接不可用", _ => row.Available ? "可安装" : "不可用" };
+        return row.State switch { "在线可下载" => "在线可下载", "官方链接当前不可用" => "链接不可用", var s when s.Contains("离线索引", StringComparison.Ordinal) => "离线索引 · 待验证", _ => row.Available ? "可安装" : "不可用" };
     }
     private static Version? NumericVersion(string version) => Version.TryParse(version.TrimStart('v', 'V'), out var parsed) ? parsed : null;
     private void Rebuild()

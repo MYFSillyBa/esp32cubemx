@@ -23,6 +23,7 @@ $output = Join-Path $outdir 'ESP32CubeMX-Setup.exe'
 $null=New-Item -ItemType Directory -Force -Path $publish
 dotnet publish $project -c Release -r win-x64 --self-contained true -p:DebugType=None -p:DebugSymbols=false -o $publish
 if ($LASTEXITCODE -ne 0) { throw 'Publishing the application failed.' }
+& (Join-Path $PSScriptRoot 'Test-Hal2PublishPayload.ps1') -PublishRoot $publish
 & $Makensis '/INPUTCHARSET' 'UTF8' "/DPUBLISH=$publish" "/DOUTPUT=$output" "/DPRODUCT_VERSION=$version" "/DPRODUCT_VERSION_FULL=$version.0" "/DAPP_ICON=$icon" (Join-Path $root 'installer\ESP32CubeMX.nsi')
 if ($LASTEXITCODE -ne 0 -or !(Test-Path $output)) { throw 'Installer build failed.' }
 $sha=(Get-FileHash -LiteralPath $output -Algorithm SHA256).Hash.ToLowerInvariant()
